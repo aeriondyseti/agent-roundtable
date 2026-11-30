@@ -8,9 +8,10 @@ recipient's own agy process. See that task's Notes and Evidence.
 ## What was run
 
 - `agy --version` → `1.5.20`; `agy --help`; `agy help remote-control|conversations|acp|mcp`; `agy changelog`.
-- `node attachments/probes/acp-client.mjs list <cwd>`: spawns `agy acp`, sends `initialize` and `session/list`,
-  prints capabilities and session metadata, kills the server. The list mode never sends `session/prompt`, `load` or
-  `resume`.
+- `node attachments/acp-list-probe.mjs <cwd>` (deleted since; it is in git at `2c02a99`): spawns `agy acp`, sends
+  `initialize` and `session/list`, prints capabilities and session metadata, kills the server. It never sends
+  `session/prompt`, `load` or `resume`. 008.01's `attachments/probes/acp-client.mjs list` replaces it, with a filter
+  to the probe folder, so it does not print what this survey saw.
 
 ## Findings
 
