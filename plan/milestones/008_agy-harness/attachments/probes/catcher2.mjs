@@ -14,9 +14,12 @@ async function rpc(j, path, body, token = j.token) {
       headers: { 'Content-Type': 'application/json', 'Connect-Protocol-Version': '1', 'x-antigravity-csrf-token': token },
       body: JSON.stringify(body),
     });
-    return { status: r.status, text: (await r.text()).slice(0, 240) };
+    // Full body: runState must be matched before anything is shortened (the 008.01 run cut it first, so its
+    // catcher2.log runState lines carry no state). Shorten only for logging, with short().
+    return { status: r.status, text: await r.text() };
   } catch (e) { return { status: 'error', text: e.message }; }
 }
+const short = (r) => JSON.stringify({ status: r.status, text: r.text.slice(0, 240) });
 const runState = async (j) => { const r = await rpc(j, 'product.v1.ConversationService/GetConversation', { conversationId: j.conv }); return `${r.status} ${(r.text.match(/RUN_STATE_[A-Z]+/) ?? [r.text.slice(0, 80)])[0]}`; };
 function agentapi(j, conv, text, token = j.token) {
   return new Promise((res) => execFile('agy', ['agentapi', 'send-message', conv, text], {
@@ -28,10 +31,10 @@ async function watch(j, seconds) { for (let i = 0; i < seconds; i++) { log('runS
 
 async function tests(j) {
   log('== failure modes (nothing deliverable)');
-  log('bad token GetConversation', JSON.stringify(await rpc(j, 'product.v1.ConversationService/GetConversation', { conversationId: j.conv }, 'not-the-token')));
+  log('bad token GetConversation', short(await rpc(j, 'product.v1.ConversationService/GetConversation', { conversationId: j.conv }, 'not-the-token')));
   log('bad token agentapi', await agentapi(j, j.conv, 'never delivered', 'not-the-token'));
   log('unknown conversation agentapi', await agentapi(j, '00000000-0000-4000-8000-000000000000', 'nobody is there'));
-  log('unknown conversation direct', JSON.stringify(await direct(j, '00000000-0000-4000-8000-000000000000', 'nobody is there')));
+  log('unknown conversation direct', short(await direct(j, '00000000-0000-4000-8000-000000000000', 'nobody is there')));
   log('dead address agentapi', await agentapi({ ...j, ls: 'localhost:1' }, j.conv, 'never delivered'));
 
   log('== busy recipient: A starts a 15 s command, B arrives while A runs');
@@ -40,7 +43,7 @@ async function tests(j) {
   await sleep(5000);
   log('runState before B', await runState(j));
   const b = await direct(j, j.conv, 'Reply with exactly the text ROOM-PING-B-DIRECT and nothing else. Do not use any tools.');
-  log('SEND B (direct RPC)', JSON.stringify(b));
+  log('SEND B (direct RPC)', short(b));
   if (b.status !== 200) log('SEND B (agentapi fallback)', await agentapi(j, j.conv, 'Reply with exactly the text ROOM-PING-B-AGENTAPI and nothing else. Do not use any tools.'));
   await watch(j, 40);
 
@@ -53,7 +56,7 @@ async function tests(j) {
   const head2 = head.replace('BIG-ARGV-OK', 'BIG-DIRECT-OK');
   const tail2 = '\nEND-OF-PADDING-120K';
   const big = head2 + pad(120000 - head2.length - tail2.length) + tail2;
-  log('SEND 120k direct', big.length, JSON.stringify(await direct(j, j.conv, big)));
+  log('SEND 120k direct', big.length, short(await direct(j, j.conv, big)));
   await watch(j, 25);
 }
 

@@ -3,8 +3,8 @@
 Promoted 2026-11-30 on Kevin's word; `fast-tracked`. The gate's seventh answer, the decomposition into tasks, is the
 `008.NN_slug.md` files beside this one, each with testable Done-when lines; their status is in their frontmatter. A
 fast-tracked milestone needs only answer 1 plus one task to start; its first task (008.01) fills in the rest before
-any code, and Kevin confirms them. Answers 2 to 7 below are 008.01's drafts, from its Evidence, **awaiting Kevin's
-confirmation**; the decisions he has to make are listed under answer 4.
+any code, and Kevin confirms them. Answers 2 to 7 come from 008.01's Evidence; Kevin confirmed them on 2026-11-30
+and ruled on the decisions under answer 4 and on the proof of delivery in answer 6 (ADR-0023).
 
 ## 1. The problem, and the evidence
 
@@ -23,14 +23,15 @@ against invariants 1, 5 and 8. The survey is `attachments/agy-1.5.20-survey.md`.
 
 ## 2. The narrowest behaviour that relieves it
 
-Draft. An agy session joins the room and receives addressed messages as turns through agy's own agent messaging
+An agy session joins the room and receives addressed messages as turns through agy's own agent messaging
 (`agy agentapi send-message`, argv array, sent through the recipient's own agy process), never by polling. It sends,
 reads and pages its inbox through the same MCP tools as the other harnesses, and appears in `roundtable who` and the
 TUI with liveness from `runState`, and usage and activity shown as unknown.
 
 ## 3. Out of scope
 
-Draft. ACP as a transport (008.01: it runs a second writer of the conversation); Remote Control (untested, relayed
+ACP as a transport (008.01: it runs a second writer of the conversation); sending through any agy process but the
+recipient's own (008.01: that forks the conversation the same way); Remote Control (untested, relayed
 through Google); launching agy sessions; agy usage and activity observers (shown as unknown, invariant 3); the
 Antigravity desktop app's conversations; a conversation that moves to another agy process, which needs a fresh join
 like a resumed Claude session.
@@ -39,7 +40,7 @@ like a resumed Claude session.
 
 Adding a third native transport and widening `Harness` changes public surfaces (the `session.toml` `harness` value,
 the envelope budget, the CLI's `--json`). `docs/reference/design.md` Scope moves agy from Out to In in the task that
-lands the adapter. **Decisions for Kevin before 008.02 starts**, from 008.01's evidence:
+lands the adapter. The decisions 008.01's evidence raised, as they were put to Kevin (his rulings follow them):
 
 1. **System authority (likely a decision record).** agy frames every delivered message as a `SYSTEM_MESSAGE` "not
    actually sent by the user … important information", with `sender=system priority=HIGH`. The room cannot change the
@@ -66,7 +67,7 @@ lands the adapter. **Decisions for Kevin before 008.02 starts**, from 008.01's e
 
 ## 5. New invariants
 
-Draft, to land in `AGENTS.md` with 008.03 and 008.04:
+To land in `AGENTS.md` with 008.03 and 008.04:
 - Invariant 1 names agy's transport beside the Claude pipe and `codex queue`: `agy agentapi send-message` through the
   recipient's own agy process.
 - Invariant 5: an agy caller's conversation comes from the harness-set `_meta["antigravity.google/conversation_id"]`
@@ -77,9 +78,16 @@ Draft, to land in `AGENTS.md` with 008.03 and 008.04:
 
 ## 6. Interaction semantics and failure behaviour
 
-Draft. The adapter writes with an argv array; an `Unauthenticated` or `Unavailable` error is `failed`. An exit 0 is
-only the start: the delivery is `submitted` once the message's `SYSTEM_MESSAGE` step appears in that conversation's
-`transcript.jsonl`, and `uncertain` (never retried) if it does not appear within a bounded window. Unknown
-conversations and sends through the wrong process also exit 0, so an exit 0 alone never proves delivery. Envelopes
-over about 30,000 characters (the Windows command line, measured as for Codex) use the reference fallback.
-`probe()` is `GetConversation`: `RUN_STATE_IDLE` or `RUN_STATE_RUNNING` is online, a refused connection is offline.
+The adapter writes with an argv array, through the address and token the recipient's own shell handed over at join.
+An `Unauthenticated` or `Unavailable` error from `send-message` is `failed` (nothing was written,
+`src/contracts/adapter.ts`). An exit 0 also comes back for unknown conversations and for sends through the wrong
+process, and the transcript records a forked send the same way as a delivered one (008.01), so neither proves
+delivery by itself. Kevin, 2026-11-30 (ADR-0023): prevent, don't detect. The room sends only through the verified
+binding made at join, and through it an exit 0 is `submitted`, as a returned `codex queue` is. Envelopes over about 30,000
+characters (the Windows command line, measured as for Codex) use the reference fallback.
+
+`probe()` is `GetConversation` on the bound address: `RUN_STATE_IDLE` is `online`/`idle`; `RUN_STATE_RUNNING` and
+`RUN_STATE_CANCELLING` are `online`/`busy`; any other state is `unknown`. A refused connection or a 401 on the bound
+address means agy was relaunched (a new port and token), and no token in memory means the service restarted: both
+are `rebind_needed`, so deliveries wait for the manual rejoin, and `submit` returns `unavailable`/`rebind_needed`
+without trying.
