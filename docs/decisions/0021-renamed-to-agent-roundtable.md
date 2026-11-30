@@ -1,6 +1,6 @@
 ---
 id: ADR-0021
-status: accepted
+status: active
 date: 2026-11-13
 made-in: trunk
 supersedes: []

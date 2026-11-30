@@ -1,6 +1,6 @@
 ---
 id: ADR-0018
-status: proposed
+status: active
 date: 2026-11-03
 made-in: trunk
 supersedes: [ADR-0003]

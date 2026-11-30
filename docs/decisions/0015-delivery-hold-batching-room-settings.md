@@ -1,6 +1,6 @@
 ---
 id: ADR-0015
-status: accepted
+status: active
 date: 2026-09-28
 made-in: "7.6"
 supersedes: []

@@ -1,6 +1,6 @@
 ---
 id: ADR-0007
-status: accepted
+status: retired
 date: 2026-09-28
 made-in: "2.2"
 supersedes: []
@@ -29,3 +29,7 @@ batched verifier).
 Lower cost and latency; somewhat lower recall than the 5-dimension fan-out, mitigated by cross-agent review (Kevin:
 "feel free to code review each other's work") and tests. The in-repo `local-code-review` skill texts describe the
 original shape; this ADR supersedes their fan-out size.
+
+## Changes
+
+- 2026-11-30: retired at grooming: the shared task-review skill defines the review, and its verdicts (confirmed, unconfirmed, refuted) replace the confidence score (Kevin's ruling).

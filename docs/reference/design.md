@@ -108,6 +108,40 @@ Key design choices:
 Runtime data lives under `<room>/.roundtable/` and the registry in `<room>/session.toml`, both git-ignored. The room root
 is the checkout that owns the repository's common git directory, or `ROUNDTABLE_ROOT`.
 
+## The TUI's usage bars and top bar
+
+How the TUI looks is paint: it is described here and held by its tests, not by a decision record (the bar records
+ADR-0009 to ADR-0012 and ADR-0019 were retired at grooming on 2026-11-30, and this section carries their text).
+
+Layouts:
+- Two layouts, the top bar and the left panel, over one shared metric model (`bars.ts`, `accountWindows`,
+  `workspaceSegments`), so the values can't diverge between them.
+- The viewer's choice lives in `tui.json` in the room's `.roundtable/` folder (a UI preference, not harness config). A
+  narrow terminal falls back automatically without changing the preference.
+- The top bar is two labelled grids, AGENTS and BUDGETS, with measured columns. Like pieces line up: values, reset
+  times and caveats each get a column. The grid falls back to the wrapping lines when it doesn't fit in width or
+  height, or while an overlay is open.
+- Compact density is only ever explicit (`/compact`, Ctrl+T) and is remembered.
+
+Colour and text:
+- Bars take state colours: green below 70%, amber 70–90%, red above 90%, plus a bold "!" from 70%. Model, branch and
+  reset are quiet. Agent names keep their per-agent colour, the colour their messages use in the conversation.
+- Status is always textual (`n/a`, `(stale)`, `(last known)`, `?`, bold `!`), so NO_COLOR loses nothing. A missing
+  value is "—".
+- The "login unverified" caveat is hidden on screen (Kevin: almost always true); it stays in the data.
+
+The bar:
+- The number sits inside the bar, centred, padded per column so decimals align. Bar size is the largest that fits
+  (monotonic in width); caveats go inline or wrap.
+- A bar cell is a surface (`Segment.surface`). In colour, the fill is a solid background in the state colour
+  (`STALE_FILL` grey when stale) with dark label text (`TEXT_ON_FILL`), and the track is a solid dim background
+  (`TRACK_BG`, ansi256 237) with an explicit light foreground (`TEXT_ON_TRACK`); label glyphs have no background of
+  their own. In monochrome, a reverse-video fill and a ░ track, so the extent (and a 0% bar) stays visible.
+- Rendering is centralised in `surfaceStyle` and the app's `SegmentText`.
+
+Tests assert bars through the monochrome rendering, plus rendered colour and mono frames: `src/tui/topbar.test.ts`,
+`src/tui/topgrid.test.tsx`, `src/tui/layout.test.tsx`.
+
 ## What is built
 
 As of v0.9.0 (details per release in `CHANGELOG.md`):

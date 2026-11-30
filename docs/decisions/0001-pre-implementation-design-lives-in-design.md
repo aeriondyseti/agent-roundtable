@@ -1,6 +1,6 @@
 ---
 id: ADR-0001
-status: accepted
+status: retired
 date: 2026-09-28
 made-in: trunk
 supersedes: []
@@ -27,3 +27,7 @@ DESIGN.md or the proposal, the ADR records the deviation and DESIGN.md is update
 ## More Information
 
 Decision-makers, as first recorded: Claude.
+
+## Changes
+
+- 2026-11-30: retired at grooming: where the design and records live is set by the shared planning skill, and the one repo fact (the pre-build proposal is history at `v0.9.0`) is in `docs/reference/design.md` (Kevin's ruling).
