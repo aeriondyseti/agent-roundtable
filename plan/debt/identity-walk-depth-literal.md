@@ -18,4 +18,4 @@ Ancestors must be start-time verified; codex and gemini stop the walk (agy leave
 node-based harness risk only applies to the CLI environment fallback, which excludes node.
 
 Suggested fix: consider an allowlist of intermediate executables for the walk; making the depth a `ROUNDTABLE_*`
-tunable is part of `mcp-literals-not-tunable.md`.
+tunable is part of `literals-not-tunable.md`.
