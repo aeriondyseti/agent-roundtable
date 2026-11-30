@@ -85,8 +85,8 @@ process, and the transcript records a forked send the same way as a delivered on
 delivery by itself. Kevin, 2026-11-30 (ADR-0023): prevent, don't detect. The room sends only through the verified
 binding made at join, and through it an exit 0 is `submitted`, as a returned `codex queue` is. Envelopes over the agy budget use
 the reference fallback: derived from the Windows command line as for Codex, allowing for quoting to double the
-envelope, about 15,000 characters. Any other failure after `send-message` started (a timeout or kill, another
-nonzero exit, or stdout that is not the `{recipientId, content}` echo for the target) is `uncertain`, never retried.
+envelope, about 15,000 characters. Any other failure after `send-message` started (a timeout or kill, or a
+nonzero exit other than those two errors) is `uncertain`, never retried.
 
 `probe()` is `GetConversation` on the bound address: `RUN_STATE_IDLE` is `online`/`idle`; `RUN_STATE_RUNNING` and
 `RUN_STATE_CANCELLING` are `online`/`busy`; any other state is `unknown`. A refused connection or a 401 on the bound
