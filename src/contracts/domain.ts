@@ -2,11 +2,20 @@ import type { WorkspaceInfo } from './workspace.js';
 // Domain contract: the shapes every module (core, adapters, IPC, CLI, MCP, TUI) agrees on.
 // Changes here are coordinated between agents (AGENTS.md "Contracts are shared").
 
-export const HARNESSES = ['claude', 'codex'] as const;
+export const HARNESSES = ['claude', 'codex', 'agy'] as const;
 export type Harness = (typeof HARNESSES)[number];
 
 export function isHarness(value: unknown): value is Harness {
   return typeof value === 'string' && (HARNESSES as readonly string[]).includes(value);
+}
+
+/**
+ * Every branch on the harness is exhaustive (Kevin, 2026-11-30): a `switch` over `Harness` ends in
+ * `default: return unhandledHarness(h)`, or a `Record<Harness, …>` is used, so adding a harness is a compile error
+ * everywhere it must be handled, never a silent fall-through to another harness.
+ */
+export function unhandledHarness(harness: never): never {
+  throw new Error(`Unhandled harness: ${String(harness)}`);
 }
 
 /** Reserved participant name for the human directing the room. Agents address it as `@human`. */
@@ -29,7 +38,7 @@ export type MessageId = string;
 export interface ParticipantRegistration {
   name: string;
   harness: Harness;
-  /** Claude sessionId or Codex thread id. */
+  /** Claude sessionId, Codex thread id or agy conversation id. */
   sessionId: string;
 }
 
@@ -46,6 +55,8 @@ export type IdentitySource =
   | 'codex-env' // CLI: CODEX_THREAD_ID
   | 'claude-ancestry' // CLI: ancestor process -> ~/.claude/sessions
   | 'claude-env-verified' // CLI from a shell whose process chain is broken: CLAUDE_PID + session id, both verified
+  | 'agy-mcp-meta' // MCP tools/call _meta["antigravity.google/conversation_id"] (agy), with agy as the server's parent
+  | 'agy-env' // CLI: ANTIGRAVITY_CONVERSATION_ID, with agy as an ancestor of the shell
   | 'declared' // explicit --as fallback when detection is unavailable
   | 'tui' // the human's TUI
   | 'service'; // service-authored messages
@@ -165,7 +176,7 @@ export type Liveness = 'online' | 'offline' | 'rebind_needed' | 'unknown';
 export type Activity = 'idle' | 'busy' | 'waiting_permission' | 'unknown';
 
 export interface UsageSnapshot {
-  source: 'claude-transcript' | 'codex-token-count';
+  source: 'claude-transcript' | 'codex-token-count' | 'agy-transcript';
   status: 'ok' | 'stale' | 'unavailable';
   /** When the underlying record was observed (null when unavailable). */
   observedAt: string | null;

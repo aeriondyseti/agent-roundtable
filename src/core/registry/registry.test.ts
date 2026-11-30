@@ -130,3 +130,11 @@ test('registry errors expose recovery codes and reject a file as room root', asy
   await assert.rejects(joinParticipant(root,'missing',two,{expectedPrevious:one}),{code:'rebind_conflict'});
   await assert.rejects(resolveRoomRoot(root,path.join(root,'session.toml')),{code:'bad_request'});
 });
+
+test('an agy participant round-trips with only harness and session_id; an unknown harness is refused by name', async t => {
+  const root = await fixture(t);
+  const agy = { harness: 'agy', session_id: '3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0' } as const;
+  await joinParticipant(root, 'agy1', agy);
+  assert.deepEqual((await readRegistry(root)).agy1, agy);
+  assert.throws(() => parseRegistry('[participants.gem]\nharness = "gemini"\nsession_id = "00000000-0000-4000-8000-000000000009"\n'), /claude, codex, agy/);
+});

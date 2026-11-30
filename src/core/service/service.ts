@@ -7,7 +7,7 @@ import { Dispatcher } from '../dispatch/dispatcher.js';
 import type { DeliveryAdapter } from '../../contracts/adapter.js';
 import { Ledger, type HumanKickIntent } from '../ledger/ledger.js';
 import { joinParticipant, readRegistry, renameParticipant, removeRegistryParticipant, type Registry } from '../registry/registry.js';
-import { HUMAN, SYSTEM, isValidParticipantName, type Delivery, type MessageWithDeliveries, type ParticipantRegistration, type ParticipantState, type TargetSnapshot } from '../../contracts/domain.js';
+import { HUMAN, SYSTEM, isHarness, isValidParticipantName, type Delivery, type Harness, type MessageWithDeliveries, type ParticipantRegistration, type ParticipantState, type TargetSnapshot } from '../../contracts/domain.js';
 import { MAX_FRAME_BYTES, type ClientKind, type RequestFrame, type RoomEvent } from '../../contracts/ipc.js';
 import { RoomError } from '../../contracts/errors.js';
 import { loadConfig } from '../config.js';
@@ -23,6 +23,12 @@ import { openKickProposal, voteKickProposal } from './kick-vote.js';
 
 const OBSERVER_CURSORS='usage-observer';
 const ACTIVITY_CURSORS='activity-reader';
+
+/** A stream's harness, as sent; an unknown value is refused, never coerced to another harness. */
+function streamHarness(value: unknown): Harness {
+  if (!isHarness(value)) throw new RoomError('bad_request', 'stream.harness must be a known harness.');
+  return value;
+}
 
 export class RoomService {
   readonly ledger: Ledger;
@@ -219,7 +225,7 @@ export class RoomService {
         const name=text(p.name,'name');if(!isValidParticipantName(name))throw new RoomError('bad_request','Choose a valid lowercase participant name.');
         const native=nativeEvidence(p.native);const prior=await readRegistry(this.root);
         const expected=p.expectedPrevious===undefined||p.expectedPrevious===null?undefined:record(p.expectedPrevious);
-        if(expected && (expected.harness!=='codex'&&expected.harness!=='claude'||typeof expected.sessionId!=='string'))throw new RoomError('bad_request','expectedPrevious must include harness and sessionId.');
+        if(expected && (!isHarness(expected.harness)||typeof expected.sessionId!=='string'))throw new RoomError('bad_request','expectedPrevious must include harness and sessionId.');
         const registry=await joinParticipant(this.root,name,{harness:native.harness,session_id:native.sessionId},expected?{expectedPrevious:{harness:expected.harness as TargetSnapshot['harness'],session_id:expected.sessionId as string}}:{});
         const binding=registry[name]!;const registration={name,harness:binding.harness,sessionId:binding.session_id};
         const state=(await this.participants()).find(participant=>participant.name===name)!;
@@ -308,7 +314,7 @@ export class RoomService {
         if(after!==null&&before!==null)throw new RoomError('bad_request','Use afterSeq or beforeSeq, not both.');
         if(after!==null)req.afterSeq=after;if(before!==null)req.beforeSeq=before;
         if(p.limit!==undefined&&p.limit!==null)req.limit=integer(p.limit,'limit',50,1);
-        if(p.stream!==undefined&&p.stream!==null){const s=record(p.stream);req.stream={participant:text(s.participant,'stream.participant'),harness:s.harness==='codex'?'codex':'claude',sessionId:text(s.sessionId,'stream.sessionId'),generation:integer(s.generation,'stream.generation',1)};}
+        if(p.stream!==undefined&&p.stream!==null){const s=record(p.stream);req.stream={participant:text(s.participant,'stream.participant'),harness:streamHarness(s.harness),sessionId:text(s.sessionId,'stream.sessionId'),generation:integer(s.generation,'stream.generation',1)};}
         if(!this.activity)return{stream:null,items:[],earliestSeq:null,lastSeq:null,hasMore:false,olderEvicted:false,reset:false,coverage:'unavailable',reason:'activity observation is not enabled in this service',checkedAt:null,backlog:false};
         return this.activity.page(req);
       }

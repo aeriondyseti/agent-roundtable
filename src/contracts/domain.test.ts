@@ -11,7 +11,8 @@ import {
 test('isHarness accepts only known harnesses', () => {
   assert.equal(isHarness('claude'), true);
   assert.equal(isHarness('codex'), true);
-  assert.equal(isHarness('agy'), false);
+  assert.equal(isHarness('agy'), true);
+  assert.equal(isHarness('gemini'), false);
   assert.equal(isHarness(undefined), false);
 });
 

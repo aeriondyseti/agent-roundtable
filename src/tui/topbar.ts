@@ -1,6 +1,6 @@
 // Top bar (6.6): participants as compact chips across the top, replacing the left sidebar (Kevin: "the sidebar is a
 // lot of empty space"). Pure line model so layout is testable; the conversation gets the full terminal width.
-import type { ParticipantState } from '../contracts/domain.js';
+import type { Harness, ParticipantState } from '../contracts/domain.js';
 import type { AccountUsage, UsageBucket, UsageWindow } from '../contracts/account.js';
 import type { GitInfo, WorkspaceInfo } from '../contracts/workspace.js';
 import { colorFor, cols, fitLine, lineCols, relativeTime, sanitize, type Line, type Segment } from './format.js';
@@ -182,7 +182,7 @@ function packChips(chips: readonly Line[], width: number, maxLines: number): { l
 }
 // ---- subscription usage (6.6) ------------------------------------------------------------------------------
 
-const HARNESS_LABEL: Record<string, string> = { claude: 'Claude', codex: 'Codex' };
+const HARNESS_LABEL: Record<Harness, string> = { claude: 'Claude', codex: 'Codex', agy: 'agy' };
 /** Kevin pinned the display to these two windows for every subscription. */
 const PINNED: ReadonlyArray<{ minutes: number; label: string }> = [{ minutes: 300, label: '5h' }, { minutes: 10_080, label: 'weekly' }];
 
@@ -197,8 +197,8 @@ export function resetHint(iso: string | null, now: number = Date.now()): string 
   return `${d.toLocaleDateString('en-US', { weekday: 'short' })} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
-export function harnessLabel(harness: string): string {
-  return HARNESS_LABEL[harness] ?? harness;
+export function harnessLabel(harness: Harness): string {
+  return HARNESS_LABEL[harness];
 }
 
 /** One quota window: the metric (`5h ▓░░░░░░░░░ 7.0%`) and its reset hint (`↻ 2h10m`, quiet), kept apart so the left

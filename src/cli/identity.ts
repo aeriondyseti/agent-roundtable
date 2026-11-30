@@ -1,7 +1,7 @@
 import type { Caller } from '../contracts/ipc.js';
 import { RoomError } from '../contracts/errors.js';
 import { lookupByPid } from '../adapters/claude/registry.js';
-import { resolveCaller, type IdentityDeps } from '../mcp/identity.js';
+import { HARNESS_EXECUTABLE, UNSUPPORTED_HARNESS, resolveCaller, type IdentityDeps } from '../mcp/identity.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -21,8 +21,17 @@ export async function cliCaller(name: string | null, deps: IdentityDeps, note: (
     if (seen.has(pid)) break;
     seen.add(pid);
     const info = await deps.processInfo(pid);
-    // A nested Codex without its identity must not inherit a Claude ancestor's identity.
-    if (info?.name && /^(codex|agy|gemini)(\.exe)?$/i.test(info.name)) {
+    // agy gives its shells ANTIGRAVITY_CONVERSATION_ID; it counts only with agy itself as an ancestor.
+    if (info?.name && HARNESS_EXECUTABLE.agy.test(info.name)) {
+      const conversation = deps.env.ANTIGRAVITY_CONVERSATION_ID;
+      if (conversation && UUID.test(conversation)) {
+        return { kind: 'agent', native: { harness: 'agy', sessionId: conversation.toLowerCase(), source: 'agy-env' }, declaredName: name };
+      }
+      agentDetected = true;
+      break;
+    }
+    // A nested Codex (or an unsupported harness) without its identity must not inherit a Claude ancestor's identity.
+    if (info?.name && (HARNESS_EXECUTABLE.codex.test(info.name) || UNSUPPORTED_HARNESS.test(info.name))) {
       agentDetected = true;
       break;
     }
@@ -33,7 +42,7 @@ export async function cliCaller(name: string | null, deps: IdentityDeps, note: (
       return { kind: 'agent', native: { harness: 'claude', sessionId: found.record.sessionId, source: 'claude-ancestry' }, declaredName: name };
     }
     if (found.status === 'error' || found.status === 'stale') throw new RoomError('identity_unresolved', found.detail);
-    if (info?.name && /^claude(\.exe)?$/i.test(info.name)) agentDetected = true;
+    if (info?.name && HARNESS_EXECUTABLE.claude.test(info.name)) agentDetected = true;
     // Explorer is the Windows desktop root; its userinit launcher normally exits. Walking above
     // it would reject ordinary Windows Terminal shells. Agent/env evidence always wins first.
     if(info?.name && /^explorer\.exe$/i.test(info.name) && !agentDetected){pid=null;break;}

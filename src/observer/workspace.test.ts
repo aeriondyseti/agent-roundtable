@@ -79,3 +79,8 @@ test('observation deadline bounds a stalled read and coalesces repeated callers'
   assert.equal((await provider.observe(target)).model,null);assert.equal(calls,1);
   finish({model:null,cwd:null,cwdSource:null,git:null,observedAt:null});
 });
+
+test('agy workspace is unknown: no records are parsed as another harness\'s', async () => {
+  const records = [{ sessionId: 's', cwd: 'X:/repo', type: 'assistant', message: { model: 'm' } }, { type: 'session_meta', payload: { id: 's', cwd: 'X:/repo' } }];
+  assert.deepEqual(parseWorkspaceRecords(records, { participant: 'a', harness: 'agy', sessionId: 's' }), { model: null, cwd: null, cwdSource: null });
+});

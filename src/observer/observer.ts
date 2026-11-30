@@ -1,7 +1,7 @@
 // Read-only usage observer (task 2.5). Never writes harness files (invariant 8); never reports usage it
 // didn't observe (invariant 3): missing sources are `unavailable`, old readings are `stale`.
 import { claudeTranscriptPaths, codexRolloutPath } from './locate.js';
-import type { Harness, TargetSnapshot, UsageSnapshot } from '../contracts/domain.js';
+import { unhandledHarness, type Harness, type TargetSnapshot, type UsageSnapshot } from '../contracts/domain.js';
 import { readNew, type TailCursor } from './jsonl-tail.js';
 import { parseClaudeRecord, parseCodexRecord, type TokenCounters } from './parsers.js';
 
@@ -47,6 +47,13 @@ interface FileState {
 
 const ZERO: TokenCounters = Object.freeze({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
 
+/** Where each harness's usage comes from (exhaustive: a new harness must name its source). */
+export const USAGE_SOURCE: Record<Harness, UsageSnapshot['source']> = {
+  claude: 'claude-transcript',
+  codex: 'codex-token-count',
+  agy: 'agy-transcript',
+};
+
 export class UsageObserver {
   private readonly files = new Map<string, FileState>(); // key: `${harness}\0${sessionId}\0${path}`
   private readonly codexPathCache = new Map<string, string>();
@@ -57,19 +64,34 @@ export class UsageObserver {
   }
 
   async snapshot(target: TargetSnapshot): Promise<UsageSnapshot> {
-    const source = target.harness === 'claude' ? 'claude-transcript' : 'codex-token-count';
-    const paths = target.harness === 'claude' ? await this.claudePaths(target.sessionId) : await this.codexPaths(target.sessionId);
-    if (paths.length === 0) {
-      return unavailable(source, target.harness === 'claude' ? 'no Claude transcript found for this session' : 'no Codex rollout found for this thread');
+    const harness = target.harness;
+    const source = USAGE_SOURCE[harness];
+    let paths: string[];
+    // Claude counters are per-response and summed across the session's files; Codex reports a running total.
+    let combine: (withUsage: FileState[]) => TokenCounters;
+    switch (harness) {
+      case 'claude':
+        paths = await this.claudePaths(target.sessionId);
+        if (paths.length === 0) return unavailable(source, 'no Claude transcript found for this session');
+        combine = (withUsage) => withUsage.reduce((acc, s) => addCounters(acc, s.counters), { ...ZERO });
+        break;
+      case 'codex':
+        paths = await this.codexPaths(target.sessionId);
+        if (paths.length === 0) return unavailable(source, 'no Codex rollout found for this thread');
+        combine = (withUsage) => newestBy(withUsage, (s) => s.lastAt).counters;
+        break;
+      case 'agy':
+        // agy records per-step token counts in its transcript; no reader for them yet (unknown is shown as unknown).
+        return unavailable(source, 'agy usage is not read yet');
+      default:
+        return unhandledHarness(harness);
     }
     const states: FileState[] = [];
     for (const path of paths) states.push(await this.advance(target, path));
     const withUsage = states.filter((s) => s.sawUsage);
     if (withUsage.length === 0) return unavailable(source, 'no usage recorded yet');
 
-    // Claude counters are per-response and summed across the session's files; Codex reports a running total.
-    const cumulative =
-      target.harness === 'claude' ? withUsage.reduce((acc, s) => addCounters(acc, s.counters), { ...ZERO }) : newestBy(withUsage, (s) => s.lastAt).counters;
+    const cumulative = combine(withUsage);
     const latest = newestBy(withUsage, (s) => s.context?.at ?? s.lastAt);
     const lastAt = newestBy(withUsage, (s) => s.lastAt).lastAt;
     const stale = lastAt === null || this.now() - Date.parse(lastAt) > this.options.staleMs;
@@ -136,8 +158,19 @@ export class UsageObserver {
         this.files.set(key, state);
       }
       for (const record of read.records) {
-        if (target.harness === 'claude') applyClaude(state, record, this.options.contextLimits ?? {});
-        else applyCodex(state, record);
+        const harness = target.harness;
+        switch (harness) {
+          case 'claude':
+            applyClaude(state, record, this.options.contextLimits ?? {});
+            break;
+          case 'codex':
+            applyCodex(state, record);
+            break;
+          case 'agy':
+            break; // not read yet: snapshot() returns before reading any agy file
+          default:
+            unhandledHarness(harness);
+        }
       }
       if (!read.exists || state.cursor.offset === before) break;
     }
