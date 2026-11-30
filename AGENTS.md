@@ -15,7 +15,6 @@ picture is in `docs/reference/design.md`.
 src/             the room: contracts/, core/ (service), adapters/, ipc/, cli/, mcp/, tui/, observer/, presentation/
 scripts/         live checks, acceptance fixtures, TUI previews, the local checkout migration
 probes/          standalone identity probes and their README (live checks, not the room)
-poc/             pair-poc, the interim messaging tool from before the room
 plan/            work that comes and goes; an item leaves when it finishes
 docs/            what is in force or true now: decisions/ and reference/
 .claude/skills/  roundtable/: the Claude room skill, part of the product
