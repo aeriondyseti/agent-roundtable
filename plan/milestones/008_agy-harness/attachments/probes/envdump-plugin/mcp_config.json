@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "envdump": {
+      "command": "node",
+      "args": ["X:/tmp/agy-008-scratch/.agents/plugins/envdump/server.mjs"]
+    }
+  }
+}

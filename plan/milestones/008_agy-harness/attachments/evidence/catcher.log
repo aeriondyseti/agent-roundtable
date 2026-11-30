@@ -1,0 +1,30 @@
++0.0s listening on 47811 delay 20000
++8.0s JOIN conv 3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0 ls localhost:51656 token <36 chars> pid 10516
++8.0s runState at join 200 RUN_STATE_RUNNING
++28.0s runState before send (joining command has ended) 200 RUN_STATE_IDLE
++28.0s SEND exit 0 stdout "{\n  \"response\": {\n    \"sendMessage\": {\n      \"recipientId\": \"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0\",\n      \"content\": \"Reply with exactly the text ROOM-PING-1 and nothing else. Do not u stderr ""
++28.2s runState 200 RUN_STATE_RUNNING
++29.2s runState 200 RUN_STATE_RUNNING
++30.2s runState 200 RUN_STATE_IDLE
++31.2s runState 200 RUN_STATE_IDLE
++32.3s runState 200 RUN_STATE_IDLE
++33.3s runState 200 RUN_STATE_IDLE
++34.3s runState 200 RUN_STATE_IDLE
++35.3s runState 200 RUN_STATE_IDLE
++36.4s runState 200 RUN_STATE_IDLE
++37.4s runState 200 RUN_STATE_IDLE
++38.4s runState 200 RUN_STATE_IDLE
++39.4s runState 200 RUN_STATE_IDLE
++40.5s runState 200 RUN_STATE_IDLE
++41.5s runState 200 RUN_STATE_IDLE
++42.5s runState 200 RUN_STATE_IDLE
++43.5s runState 200 RUN_STATE_IDLE
++44.6s runState 200 RUN_STATE_IDLE
++45.6s runState 200 RUN_STATE_IDLE
++46.6s runState 200 RUN_STATE_IDLE
++47.6s runState 200 RUN_STATE_IDLE
++48.7s runState 200 RUN_STATE_IDLE
++49.7s runState 200 RUN_STATE_IDLE
++50.7s runState 200 RUN_STATE_IDLE
++51.7s runState 200 RUN_STATE_IDLE
++52.8s runState 200 RUN_STATE_IDLE

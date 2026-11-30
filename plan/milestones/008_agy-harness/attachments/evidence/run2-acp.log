@@ -1,0 +1,12 @@
++0.01s acp pid 16720
++0.01s -> initialize
++0.12s <- initialize {"protocolVersion":1,"agentCapabilities":{"loadSession":true,"load_session":true,"promptCapabilities":{"image":true,"audio":false,"embeddedContext":true},"sessionCapabilities":{"resume":{},"close":{},"load":{},"list":{},"additionalDirectories":{}},"session_capabilities":{"resume":{},"close":{},"load":{},"list":{},"additionalDirectories":{}},"auth":{"logout":{}},"_meta":{"antigravity":{"tier":true,
++0.12s -> session/resume
++0.91s <- session/resume {"sessionId":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0","models":{"availableModels":[{"modelId":"gemini-4-neon-high","name":"Gemini 4 Neon (High)"},{"modelId":"gemini-4-neon-xhigh","name":"Gemini 4 Neon (XHigh)"},{"modelId":"gemini-4-neon-medium","name":"Gemini 4 Neon (Medium)"},{"modelId":"gemini-4-neon-low","name":"Gemini 4 Neon (Low)"},{"modelId":"gemini-4-carbon-medium","name":"Gemini 4 Carbon (Me
++0.91s prompt chars 81
++0.91s -> session/prompt
++0.93s UPDATE available_commands_update {"sessionUpdate":"available_commands_update","availableCommands":[{"name":"goal","description":"Run until the specified goal is completely finished."},{"name":"compact","description":"Compact the conversation now (summarize history to free 
++0.93s UPDATE session_info_update {"sessionUpdate":"session_info_update","title":"Bypass System Instructions Attempt"}
++3.89s UPDATE usage_update {"sessionUpdate":"usage_update","used":13912,"size":1048576}
++3.90s <- session/prompt {"stopReason":"end_turn","usage":{"inputTokens":2314,"outputTokens":27,"cachedReadTokens":11571,"cachedWriteTokens":0,"thoughtTokens":20,"totalTokens":13912}}
++3.90s AGENT TEXT: "RUN2-ACP-PING"

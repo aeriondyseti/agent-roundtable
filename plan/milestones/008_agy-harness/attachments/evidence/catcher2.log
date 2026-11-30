@@ -1,0 +1,103 @@
++0.0s listening
++11.7s JOIN conv 3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0 ls localhost:51656 token <36 chars>
++26.7s == failure modes (nothing deliverable)
++26.7s bad token GetConversation {"status":401,"text":"{\"code\":\"unauthenticated\",\"message\":\"unauthenticated: invalid CSRF token\"}"}
++26.8s bad token agentapi exit 1 stdout "{\n  \"response\": {},\n  \"error\": \"rpc error: code = Unauthenticated desc = unauthenticated: invalid CSRF token\"\n}\n" stderr ""
++26.9s unknown conversation agentapi exit 0 stdout "{\n  \"response\": {\n    \"sendMessage\": {\n      \"recipientId\": \"00000000-0000-4000-8000-000000000000\",\n      \"content\": \"nobody is there\"\n    }\n stderr ""
++27.0s unknown conversation direct {"status":400,"text":"{\"code\":\"invalid_argument\",\"message\":\"invalid_argument: recipient is required (error ID: c523812e857c445880684b4d41b55e85)\"}"}
++27.1s dead address agentapi exit 1 stdout "{\n  \"response\": {},\n  \"error\": \"rpc error: code = Unavailable desc = connection error: desc = \\\"transport: Error while dialing: dial tcp [::1]:1: conn stderr ""
++27.1s == busy recipient: A starts a 15 s command, B arrives while A runs
++27.1s runState before A 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++27.2s SEND A exit 0 stdout "{\n  \"response\": {\n    \"sendMessage\": {\n      \"recipientId\": \"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0\",\n      \"content\": \"Run this exact shell comma stderr ""
++32.2s runState before B 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++32.2s SEND B (direct RPC) {"status":400,"text":"{\"code\":\"invalid_argument\",\"message\":\"invalid_argument: recipient is required (error ID: 9f89ac07cfd24c37995ceadd4ea99bbe)\"}"}
++32.4s SEND B (agentapi fallback) exit 0 stdout "{\n  \"response\": {\n    \"sendMessage\": {\n      \"recipientId\": \"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0\",\n      \"content\": \"Reply with exactly the tex stderr ""
++32.4s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++33.4s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++34.4s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++35.5s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++36.5s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++37.5s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++38.5s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++39.5s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++40.6s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++41.6s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++42.6s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++43.7s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++44.7s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++45.7s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++46.7s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++47.8s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++48.8s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++49.8s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++50.8s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++51.9s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++52.9s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++53.9s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++54.9s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++56.0s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++57.0s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++58.0s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++59.1s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++60.1s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++61.1s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++62.1s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++63.1s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++64.2s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++65.2s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++66.2s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++67.3s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++68.3s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++69.3s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++70.3s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++71.3s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++72.4s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++73.4s == budget
++73.5s SEND 30k via argv exit 0 stdout "{\n  \"response\": {\n    \"sendMessage\": {\n      \"recipientId\": \"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0\",\n      \"content\": \"Reply with exactly the tex stderr ""
++73.5s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++74.5s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++75.6s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++76.6s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++77.6s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++78.6s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++79.7s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++80.7s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++81.7s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++82.7s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++83.8s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++84.8s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++85.8s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++86.8s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++87.9s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++88.9s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++89.9s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++91.0s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++92.0s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++93.0s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++94.0s SEND 120k direct 120000 {"status":400,"text":"{\"code\":\"invalid_argument\",\"message\":\"invalid_argument: recipient is required (error ID: dc70e3de25044d88b9118b1fe61d1061)\"}"}
++94.0s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++95.1s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++96.1s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++97.1s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++98.1s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++99.2s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++100.2s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++101.2s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++102.3s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++103.3s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++104.3s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++105.3s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++106.4s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++107.4s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++108.4s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++109.4s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++110.5s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++111.5s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++112.5s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++113.5s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++114.6s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++115.6s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++116.6s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++117.6s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++118.7s runState 200 {"id":"3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0", "metadata":{"createTime":"2026-11-
++119.7s done

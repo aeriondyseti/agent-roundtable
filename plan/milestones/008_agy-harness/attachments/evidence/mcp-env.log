@@ -1,0 +1,30 @@
+2026-11-30T18:08:15.192Z [1072] start
+2026-11-30T18:08:15.193Z [1072] env GEMINI_ENABLED_TOOLS=image-gen,image-edit,image-analyze
+2026-11-30T18:08:15.193Z [1072] env GEMINI_TOOL_PRESET=text
+2026-11-30T18:08:15.193Z [1072] env PLUGIN_ROOT=X:/tmp/agy-008-scratch/.agents/plugins/envdump
+2026-11-30T18:08:15.566Z [1072] ancestry 1072:node.exe <- 16996:agy.exe <- 11160:WindowsTerminal.exe <- 13532:explorer.exe
+2026-11-30T18:08:15.569Z [1072] rpc server/discover meta {"io.modelcontextprotocol/clientCapabilities":{"elicitation":{"form":{},"url":{}},"roots":{"listChanged":true}},"io.modelcontextprotocol/clientInfo":{"name":"antigravity-client","version":"v1.0.0"},"io.modelcontextprotocol/protocolVersion":"2026-07-28"}
+2026-11-30T18:08:15.569Z [1072] rpc initialize
+2026-11-30T18:08:15.573Z [1072] clientInfo {"name":"antigravity-client","version":"v1.0.0"}
+2026-11-30T18:08:15.574Z [1072] rpc notifications/initialized
+2026-11-30T18:08:15.574Z [1072] rpc tools/list
+2026-11-30T18:09:01.257Z [1072] rpc notifications/roots/list_changed
+2026-11-30T18:09:07.415Z [1072] rpc tools/call meta {"antigravity.google/artifacts_dir":"C:\\Users\\Kevin\\.gemini\\antigravity-cli\\brain\\4d17d592-409a-4778-9463-b6e4f6b18156","antigravity.google/conversation_id":"4d17d592-409a-4778-9463-b6e4f6b18156","antigravity.google/root_conversation_id":"4d17d592-409a-4778-9463-b6e4f6b18156","progressToken":"
+2026-11-30T18:09:07.415Z [1072] call {"_meta":{"antigravity.google/artifacts_dir":"C:\\Users\\Kevin\\.gemini\\antigravity-cli\\brain\\4d17d592-409a-4778-9463-b6e4f6b18156","antigravity.google/conversation_id":"4d17d592-409a-4778-9463-b6e4f6b18156","antigravity.google/root_conversation_id":"4d17d592-409a-4778-9463-b6e4f6b18156","progres
+2026-11-30T18:10:22.994Z [5792] start
+2026-11-30T18:10:22.994Z [5792] env GEMINI_ENABLED_TOOLS=image-gen,image-edit,image-analyze
+2026-11-30T18:10:22.995Z [5792] env GEMINI_TOOL_PRESET=text
+2026-11-30T18:10:22.995Z [5792] env PLUGIN_ROOT=X:/tmp/agy-008-scratch/.agents/plugins/envdump
+2026-11-30T18:10:23.340Z [5792] ancestry 5792:node.exe <- 8472:agy.exe <- 11160:WindowsTerminal.exe <- 13532:explorer.exe
+2026-11-30T18:10:23.342Z [5792] rpc server/discover meta {"io.modelcontextprotocol/clientCapabilities":{"elicitation":{"form":{},"url":{}},"roots":{"listChanged":true}},"io.modelcontextprotocol/clientInfo":{"name":"antigravity-client","version":"v1.0.0"},"io.modelcontextprotocol/protocolVersion":"2026-07-28"}
+2026-11-30T18:10:23.342Z [5792] rpc initialize
+2026-11-30T18:10:23.342Z [5792] clientInfo {"name":"antigravity-client","version":"v1.0.0"}
+2026-11-30T18:10:23.343Z [5792] rpc notifications/initialized
+2026-11-30T18:10:23.343Z [5792] rpc tools/list
+2026-11-30T18:10:45.300Z [5792] rpc notifications/roots/list_changed
+2026-11-30T18:12:14.218Z [5792] rpc notifications/roots/list_changed
+2026-11-30T18:12:36.284Z [5792] rpc notifications/roots/list_changed
+2026-11-30T18:12:53.633Z [5792] rpc notifications/roots/list_changed
+2026-11-30T18:13:22.588Z [5792] rpc notifications/roots/list_changed
+2026-11-30T18:17:52.032Z [5792] stdin closed
+2026-11-30T18:17:52.164Z [1072] stdin closed

@@ -1,13 +1,17 @@
 # agy 1.5.20: what could carry room messages (survey, 2026-11-30)
 
 A desk survey with no model calls and no session touched. It is the starting point for 008.01, not evidence that
-anything qualifies.
+anything qualifies. **Outcome:** 008.01's live probes settled the open questions below. ACP runs a second writer
+and is not a transport. The transport is the undocumented `agy agentapi send-message`, found after this survey, through the
+recipient's own agy process. See that task's Notes and Evidence.
 
 ## What was run
 
 - `agy --version` → `1.5.20`; `agy --help`; `agy help remote-control|conversations|acp|mcp`; `agy changelog`.
-- `node attachments/acp-list-probe.mjs <cwd>`: spawns `agy acp`, sends `initialize` and `session/list`, prints
-  capabilities and session metadata, kills the server. It never sends `session/prompt`, `load` or `resume`.
+- `node attachments/acp-list-probe.mjs <cwd>` (deleted since; it is in git at `2c02a99`): spawns `agy acp`, sends
+  `initialize` and `session/list`, prints capabilities and session metadata, kills the server. It never sends
+  `session/prompt`, `load` or `resume`. 008.01's `attachments/probes/acp-client.mjs list` replaces it, with a filter
+  to the probe folder, so it does not print what this survey saw.
 
 ## Findings
 
