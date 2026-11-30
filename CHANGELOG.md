@@ -12,6 +12,12 @@ scheme is semver; versions follow semver from the next release.
 
 ## [Unreleased]
 
+### Fixed
+
+- `roundtable_read` without `after`: when the room returned fewer messages than the requested limit (it caps a page
+  at `ROUNDTABLE_READ_PAGE_SIZE`, 50 by default), the "older messages exist" hint stepped back by the requested
+  limit and skipped messages; it now steps back by what was returned. The tool's description names the cap.
+
 ## [1.0.0] - 2026-11-13
 
 ### Added
