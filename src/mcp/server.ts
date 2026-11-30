@@ -213,7 +213,7 @@ export function createRoomMcpServer(options: RoomMcpOptions): McpServer {
         message_id: z.string().optional().describe('A message id or #number to fetch in full.'),
         after: z.number().int().nonnegative().optional().describe('Only messages after this #number.'),
         limit: z.number().int().min(1).max(READ_MAX).optional().describe(
-          `How many (default ${READ_DEFAULT}, max ${READ_MAX}); the room returns at most ${loadConfig().readPageSize} per page.`,
+          `How many (default ${READ_DEFAULT}, max ${READ_MAX}); the room caps a page (ROUNDTABLE_READ_PAGE_SIZE), so a page may hold fewer: follow the older or newer hint to page on.`,
         ),
       },
       annotations: { readOnlyHint: true, openWorldHint: false },
@@ -233,16 +233,17 @@ export function createRoomMcpServer(options: RoomMcpOptions): McpServer {
           includeDeliveries: true,
         });
         if (res.items.length === 0) return text(args.after !== undefined ? `No messages after #${args.after}.` : 'The room has no messages yet.');
-        // Page back by what the room returned, not what was asked: the room caps a page (readPageSize), and stepping
-        // back by a larger requested limit would skip the messages between the two pages.
-        const page = res.items.length;
         let more = '';
         if (res.hasMore) {
-          // Cursor reads page forward (newer); latest reads have OLDER history before the first item.
+          // Cursor reads page forward (newer); latest reads have OLDER history before the first item. Page back by
+          // what the room returned, not what was asked (the room caps a page, so a larger step would skip messages),
+          // and by no more than the messages before the first item (a larger step would repeat this page).
+          const first = res.items[0]!.message.seq;
+          const back = Math.max(1, Math.min(res.items.length, first - 1));
           more =
             args.after !== undefined
               ? `\n(newer messages exist: roundtable_read with after=${res.items.at(-1)!.message.seq})`
-              : `\n(older messages exist: roundtable_read with after=${Math.max(0, res.items[0]!.message.seq - 1 - page)} limit=${page})`;
+              : `\n(older messages exist: roundtable_read with after=${Math.max(0, first - 1 - back)} limit=${back})`;
         }
         return text(formatMessages(res.items, false) + more);
       }),
