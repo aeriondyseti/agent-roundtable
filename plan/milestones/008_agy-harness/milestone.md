@@ -57,6 +57,13 @@ lands the adapter. **Decisions for Kevin before 008.02 starts**, from 008.01's e
 4. **An undocumented command.** `agy agentapi` is not in `agy --help` and may change between agy versions. Accept it
    as the transport with a version check in the adapter (the idea of harness-update probes covers requalifying it)?
 
+**Kevin's rulings, 2026-11-30:**
+- 1: accepted. The system frame is recorded in the agy harness decision record, written once decision 2 is settled
+  so it holds the whole decision.
+- 2: open.
+- 3: deliver as agy does, into the running turn, with no hold: the easier one to build, until evidence says to hold.
+- 4: accepted, with a version check in the adapter.
+
 ## 5. New invariants
 
 Draft, to land in `AGENTS.md` with 008.03 and 008.04:
