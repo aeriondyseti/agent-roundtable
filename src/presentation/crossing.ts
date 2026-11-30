@@ -50,7 +50,9 @@ export function inboxPageText(page: InboxReviewPage, surface: Surface = 'mcp'): 
     const b = page.baseline;
     lines.push(
       `Baseline recorded: ${b.exemptedCount} earlier message(s) addressed to you were SKIPPED WITHOUT REVIEW (reason: ${b.reason}). ` +
-        'They are marked skipped, not read. Anything addressed to you from now on is guarded normally.',
+        'They are marked skipped, not read. Anything addressed to you from now on is guarded normally. ' +
+        'KEEP the snapshot below and use it for your next send or inbox call: the skip lives only in this token, and ' +
+        'without it a cold inbox starts over from your whole history.',
     );
   }
   lines.push(
