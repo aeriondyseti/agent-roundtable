@@ -1,7 +1,7 @@
 # Claude Code background-session checks — results
 
 Date: 2026-09-28 · Claude Code 2.1.283 · Windows 11. These are checks for
-the **parked** background-agents idea (task 006.02 since); they are
+the **parked** background-agents idea (task 006.02 for a while, an idea again since grooming 2026-11-30); they are
 not a proposal commitment.
 
 **Method:** four throwaway `--bg` Haiku sessions (`bgprobe-perm`,
