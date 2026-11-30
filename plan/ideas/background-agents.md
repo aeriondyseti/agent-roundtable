@@ -1,16 +1,12 @@
 ---
-id: 006.02
-status: planned
-depends: []
-branch:
-base:
-owner: codex, astra (Codex daemon hosting); claude-code, claude (`--bg` lifecycle)
-version:
-decisions: []
+title: "Background agents: the TUI as the single point of control"
+raised-by: Kevin
+date: 2026-09-28
+trigger: Kevin wants agents to run without terminals of their own, or a harness makes headless hosting its default
 ---
-# 006.02 Background agents: the TUI as the single point of control
+# Background agents: the TUI as the single point of control
 
-## Scope
+Was task 006.02, planned and never started; moved back to ideas at grooming on 2026-11-30, on Kevin's word.
 
 Raised 2026-09-28 by Kevin. Agents run backgrounded, with no terminal UI of their own. The room TUI becomes the one
 place to watch, direct and control every connected agent.
@@ -27,16 +23,11 @@ What it would pull forward (each agent's own terminal covers these today):
 Design guidance meanwhile (no commitment): keep the delivery adapters independent of how the agent is hosted (don't
 assume a TUI is attached), so this remains possible.
 
-## Done when
+## Done when, if promoted
 
 - [ ] Agents can be registered while running headless
 - [ ] The TUI shows their state, with approval or attach hand-off
 - [ ] Interrupts or stops work where the harness supports it; everything else is gated on the check results below
-- [ ] review complete; every finding ≥ 80 fixed; 26–79 filed as debt
-- [ ] full check green
-- [ ] recorded: CHANGELOG, decisions index, debt, version
-
-## Amendments
 
 ## Notes
 
@@ -44,8 +35,8 @@ The old roadmap marked owners and Done-when as provisional, to be refined before
 
 ### Check results (2026-09-28, while the idea was parked)
 
-All checks used throwaway sessions and threads. Details: `attachments/claude-background-results.md` and
-`attachments/codex-background-results.md` (runner `probes/codex-background-check.mjs`).
+All checks used throwaway sessions and threads. Details: `background-agents/claude-background-results.md` and
+`background-agents/codex-background-results.md` (runner `probes/codex-background-check.mjs`).
 
 | Capability, with no TUI | Claude Code 2.1.283 (`--bg`) | Codex 0.157.1 (app-server daemon) |
 | --- | --- | --- |
@@ -76,10 +67,3 @@ Checks still to run if pursued:
 2. Claude: what happens to a permission prompt in a `--bg` session?
 3. Hard stop: `claude stop` and Codex `turn/interrupt`, including the effect on the session's resumability.
 4. Observation: transcript tailing for background sessions of both harnesses.
-
-## Evidence
-
-| Check | Command or step | Commit | Result |
-| --- | --- | --- | --- |
-
-## Review
