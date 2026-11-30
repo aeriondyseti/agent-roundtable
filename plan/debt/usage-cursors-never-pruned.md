@@ -4,6 +4,7 @@ where: src/core/service/monitor.ts
 source: task 2.5b review
 date: 2026-09-28
 confidence: 40
+revisit-when: when the saved cursor blob is seen holding sessions of long-gone participants, or an agy usage reader is added
 ---
 # Persisted usage-observer cursors are never pruned
 

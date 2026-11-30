@@ -3,6 +3,7 @@ title: pair-poc duplicates the room's messaging
 where: poc/pair-mcp.mjs
 source: shortcut at bootstrap
 date: 2026-09-28
+revisit-when: pair-poc is retired and nothing uses `poc/` (grooming 2026-11-30): fixed now
 ---
 # pair-poc duplicates the room's messaging
 

@@ -4,6 +4,7 @@ where: src/adapters/claude/registry.ts
 source: task 2.2 cross-review (Astra)
 date: 2026-09-28
 confidence: 50
+revisit-when: when `unknown` liveness or "start time could not be verified" is seen often in use
 ---
 # Claude delivery proceeds when the process start time can't be verified
 
