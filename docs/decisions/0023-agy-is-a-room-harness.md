@@ -55,8 +55,8 @@ Kevin, 2026-11-30:
 
 ### Consequences
 
-The envelope budget for agy is bounded by the Windows command line, about 30,000 characters, with the reference
-fallback above it. Each agy release may need requalifying before the room accepts it.
+The envelope budget for agy is bounded by the Windows command line and derived as for Codex, allowing for quoting
+to double an envelope (about 15,000 characters), with the reference fallback above it. Each agy release may need requalifying before the room accepts it.
 
 ## Changes
 
