@@ -4,6 +4,7 @@ where: src/tui/topgrid.ts
 source: task 6.10 cross-review (Astra)
 date: 2026-09-28
 confidence: 30
+revisit-when: when a caveat or "usage unavailable" reason is seen cut mid-token in the BUDGETS grid
 ---
 # An over-long token in a caveat is cut, not wrapped
 

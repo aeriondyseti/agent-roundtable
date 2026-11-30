@@ -4,6 +4,7 @@ where: scripts/acceptance/run.mjs
 source: task 4.1 review (lean)
 date: 2026-09-28
 confidence: 40
+revisit-when: when 008.05 extends `scripts/acceptance/` for agy idle-wake trials, or a recorded run shows a "not idle before" error
 ---
 # A wake trial counts even if the fixture never became idle
 

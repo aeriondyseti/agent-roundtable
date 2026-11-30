@@ -4,6 +4,7 @@ where: [src/tui/topbar.ts, src/tui/sidepanel.ts]
 source: task 6.8 review (lean)
 date: 2026-09-28
 confidence: 30
+revisit-when: the next change to the `participantChip`, `accountLines` or `sidePanelLines` signatures
 ---
 # The mono parameter is no longer used by the bar renderers
 

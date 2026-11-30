@@ -4,6 +4,7 @@ where: src/adapters/claude/pipe.ts
 source: task 2.2 review
 date: 2026-09-28
 confidence: 55
+revisit-when: when a Claude Code release adds an auth acknowledgement or status frame to the messaging pipe (re-probe its frames)
 ---
 # A Claude auth rejection is reported uncertain, not failed
 

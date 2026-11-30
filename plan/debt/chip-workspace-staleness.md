@@ -4,6 +4,7 @@ where: src/tui/topbar.ts
 source: task 6.7 review (lean)
 date: 2026-09-28
 confidence: 30
+revisit-when: when a chip is seen showing a branch or model that `/who` reports as old
 ---
 # The participant chip shows a stale workspace without a marker
 

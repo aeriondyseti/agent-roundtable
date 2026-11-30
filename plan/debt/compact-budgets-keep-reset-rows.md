@@ -4,6 +4,7 @@ where: src/tui/sidepanel.ts
 source: task 6.16 cross-review (Astra)
 date: 2026-09-28
 confidence: 30
+revisit-when: when a narrow panel is seen showing "+ more usage" while it still shows rows that hold only reset times
 ---
 # Compact budgets keep own-row resets before quotas
 

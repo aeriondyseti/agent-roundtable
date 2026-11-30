@@ -4,6 +4,7 @@ where: src/core/ledger/ledger.ts
 source: task 8.1 review (lean) and Astra
 date: 2026-09-28
 confidence: 30
+revisit-when: when the reconcile's stranded-row line appears on stderr in a real room
 ---
 # A relabel collision leaves a row queued under a departed name
 

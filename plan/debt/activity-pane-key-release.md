@@ -4,6 +4,7 @@ where: src/tui/activity.tsx
 source: task 7.6 review (lean, adjacent)
 date: 2026-09-28
 confidence: 40
+revisit-when: when the activity pane is seen acting twice per keypress in a terminal that reports key releases, or the next change to its input handler
 ---
 # The activity pane acts on key release events
 
