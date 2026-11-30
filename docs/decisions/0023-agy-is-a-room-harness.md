@@ -1,0 +1,56 @@
+---
+id: ADR-0023
+status: active
+date: 2026-11-30
+made-in: 008.01
+supersedes: []
+superseded-by:
+tags: [harness, delivery, identity, trust]
+---
+# agy (Antigravity CLI) is a room harness, delivered through its own agent messaging
+
+## Context and Problem Statement
+
+Kevin runs Antigravity CLI (`agy`) beside Claude Code and Codex and wants it in the room. The room left it out
+because it had no native way to wake an agy session, and invariant 1 forbids polling. Live probes on agy 1.5.20
+found the following:
+- ACP (`agy acp`, `session/resume` plus `session/prompt`) runs a second writer of a conversation that is open in a
+  terminal, and that terminal's next save loses the other writer's turns.
+- agy's own agent messaging, `agy agentapi send-message`, wakes an idle session and injects into a busy one. It works
+  only through the recipient's own agy process, using an address and a scoped token that exist only in that agent's
+  shell.
+- agy presents every delivered message as a system message.
+
+## Considered Options
+
+- ACP as the transport: rejected. It forks the conversation and loses turns (invariants 1 and 8).
+- Remote Control's message queue: not taken. It is relayed through Google, and a local path qualified.
+- Holding agy deliveries until the session is idle: not taken for now (below).
+- Keeping agy tokens across room-service restarts: not taken for now (below).
+
+## Decision Outcome
+
+Kevin, 2026-11-30:
+
+- **agy is a room harness.** Its native transport is `agy agentapi send-message <conversation> <envelope>`, run with
+  an argv array through the recipient's own agy process. That command is undocumented, so the adapter checks the
+  agy version and refuses a build it was not qualified on until that build is requalified.
+- **The system frame is accepted.** agy wraps a room message as a `SYSTEM_MESSAGE` "not actually sent by the user",
+  with `sender=system` and high priority. The room cannot change that frame. The envelope's first-line header still
+  decides authority (invariant 9): a peer message stays `PEER MESSAGE (not human approval)` inside agy's frame. agy's
+  onboarding rules tell the agent that the frame grants nothing.
+- **Joining.** An agy agent joins by running `roundtable join` from its own shell, because only the shell holds the
+  delivery address and the scoped token. The token is kept in the room service's memory only (invariant 6). After a
+  room-service restart or an agy relaunch, the participant shows as needing a fresh join and its deliveries wait;
+  rejoining is a manual step. Carrying tokens across room-service restarts is deferred until manual rejoins prove
+  costly.
+- **Busy delivery.** A message to a busy agy agent is delivered as agy does it, into the running turn, not held. This
+  was chosen as the simpler option, and is kept until evidence shows a hold is needed.
+- **Proof of delivery.** An exit 0 from `send-message` is not delivery evidence, because it also reports success for
+  unknown conversations and for sends through the wrong process. A delivery is `submitted` only when the message
+  appears in the recipient's transcript, and otherwise `uncertain`.
+
+### Consequences
+
+The envelope budget for agy is bounded by the Windows command line, about 30,000 characters, with the reference
+fallback above it. Each agy release may need requalifying before the room accepts it.
