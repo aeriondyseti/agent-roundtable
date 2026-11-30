@@ -3,7 +3,7 @@
 // usage observer never message or modify a session (invariant 8). Unknown stays unknown (invariant 3).
 import type { DeliveryAdapter } from '../../contracts/adapter.js';
 import type { Harness, ParticipantState, UsageSnapshot } from '../../contracts/domain.js';
-import type { UsageCursor as ObserverCursor } from '../../observer/observer.js';
+import { USAGE_SOURCE, type UsageCursor as ObserverCursor } from '../../observer/observer.js';
 import type { WorkspaceProvider } from '../../contracts/workspace.js';
 import { DEFAULT_CONFIG } from '../config.js';
 import { settleWithin } from './settle.js';
@@ -174,7 +174,7 @@ export class ParticipantMonitor {
       usage = await this.deps.observer.snapshot(target);
     } catch (err) {
       usage = {
-        source: p.harness === 'claude' ? 'claude-transcript' : 'codex-token-count',
+        source: USAGE_SOURCE[p.harness],
         status: 'unavailable',
         observedAt: null,
         cumulative: null,

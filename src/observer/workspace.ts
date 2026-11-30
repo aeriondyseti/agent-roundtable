@@ -4,6 +4,7 @@ import path from 'node:path';
 import { homedir } from 'node:os';
 import type { WorkspaceInfo, WorkspaceProvider } from '../contracts/workspace.js';
 import type { RoomConfig } from '../core/config.js';
+import { unhandledHarness } from '../contracts/domain.js';
 import { WorkspaceGit } from './workspace-git.js';
 type Target=Parameters<WorkspaceProvider['observe']>[0];
 const object=(v:unknown):Record<string,unknown>|null=>v!==null&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:null;
@@ -23,15 +24,24 @@ export function parseWorkspaceRecords(records:unknown[],target:Target):Pick<Work
   let model:string|null=null,cwd:string|null=null;
   for(const value of records) {
     const r=object(value);if(!r)continue;
-    if(target.harness==='codex') {
-      const p=object(r.payload);if(!p)continue;
-      if(r.type==='session_meta') {if(p.id!==target.sessionId)return {model:null,cwd:null,cwdSource:null};cwd=directory(p.cwd)??cwd;}
-      if(r.type==='turn_context') {model=safeString(p.model);cwd=directory(p.cwd)??cwd;}
-    } else {
-      if(r.sessionId!==target.sessionId || r.isSidechain===true || r.isApiErrorMessage===true)continue;
-      // cwd is a top-level harness field, never extracted from tool arguments/results.
-      cwd=directory(r.cwd)??cwd;
-      if(r.type==='assistant') {const m=safeString(object(r.message)?.model);if(m&&m!=='<synthetic>')model=m;}
+    const harness=target.harness;
+    switch(harness) {
+      case 'codex': {
+        const p=object(r.payload);if(!p)continue;
+        if(r.type==='session_meta') {if(p.id!==target.sessionId)return {model:null,cwd:null,cwdSource:null};cwd=directory(p.cwd)??cwd;}
+        if(r.type==='turn_context') {model=safeString(p.model);cwd=directory(p.cwd)??cwd;}
+        break;
+      }
+      case 'claude':
+        if(r.sessionId!==target.sessionId || r.isSidechain===true || r.isApiErrorMessage===true)continue;
+        // cwd is a top-level harness field, never extracted from tool arguments/results.
+        cwd=directory(r.cwd)??cwd;
+        if(r.type==='assistant') {const m=safeString(object(r.message)?.model);if(m&&m!=='<synthetic>')model=m;}
+        break;
+      case 'agy':
+        break; // no agy workspace reader yet (layout() returns null, so no records reach here)
+      default:
+        return unhandledHarness(harness);
     }
   }
   return {model,cwd,cwdSource:cwd?`${target.harness}-transcript`:null};
@@ -91,9 +101,20 @@ export class NativeWorkspaceProvider implements WorkspaceProvider {
       return {...fields,git:fields.cwd?await this.git.sample(fields.cwd):null,observedAt:new Date().toISOString()};
     } catch {return empty;}
   }
+  /** Where each harness keeps a session's records: the folder, how deep to look, and the file that matches. */
+  private layout(target:Target):{base:string;maxDepth:number;matches:(name:string)=>boolean}|null {
+    const harness=target.harness;
+    switch(harness) {
+      case 'claude': return {base:this.options.claudeProjectsDir,maxDepth:1,matches:(name)=>name===`${target.sessionId}.jsonl`};
+      case 'codex': return {base:this.options.codexSessionsDir,maxDepth:3,matches:(name)=>name.startsWith('rollout-')&&name.endsWith(`-${target.sessionId}.jsonl`)};
+      case 'agy': return null; // no agy workspace reader yet: model, cwd and git stay unknown
+      default: return unhandledHarness(harness);
+    }
+  }
   private async locate(target:Target):Promise<string|null> {
-    const base=target.harness==='codex'?this.options.codexSessionsDir:this.options.claudeProjectsDir;
-    const queue=[{dir:base,depth:0}];let remaining=this.options.scanEntries;const deadline=Date.now()+this.options.timeoutMs;
+    const layout=this.layout(target);
+    if(!layout)return null;
+    const queue=[{dir:layout.base,depth:0}];let remaining=this.options.scanEntries;const deadline=Date.now()+this.options.timeoutMs;
     while(queue.length&&remaining>0&&Date.now()<deadline) {
       const current=queue.shift()!;
       try {
@@ -101,8 +122,8 @@ export class NativeWorkspaceProvider implements WorkspaceProvider {
         for await(const entry of dir) {
           if(--remaining<0 || Date.now()>=deadline)break;
           const file=path.join(current.dir,entry.name);
-          if(entry.isFile() && (target.harness==='claude'?entry.name===`${target.sessionId}.jsonl`:entry.name.startsWith('rollout-')&&entry.name.endsWith(`-${target.sessionId}.jsonl`)))return file;
-          if(entry.isDirectory()&&current.depth<(target.harness==='codex'?3:1))queue.push({dir:file,depth:current.depth+1});
+          if(entry.isFile() && layout.matches(entry.name))return file;
+          if(entry.isDirectory()&&current.depth<layout.maxDepth)queue.push({dir:file,depth:current.depth+1});
         }
       }catch{/* absent or unreadable source */}
     }

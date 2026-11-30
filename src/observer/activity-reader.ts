@@ -7,7 +7,7 @@
 //  - retained window is bounded; evicted history is reported as `olderEvicted`, never as empty.
 import { stat } from 'node:fs/promises';
 import type { ActivityItem, ActivityPage, ActivityParser, ActivityRequest, ActivityStreamId } from '../contracts/activity.js';
-import type { Harness } from '../contracts/domain.js';
+import { unhandledHarness, type Harness } from '../contracts/domain.js';
 import { claudeTranscriptPaths, codexRolloutPath } from './locate.js';
 import { newCursor, readRecords, type RecordCursor } from './record-tail.js';
 
@@ -246,7 +246,16 @@ export class ActivityReader {
   }
 
   private async locate(target: ActivityTarget): Promise<string | null> {
-    if (target.harness === 'claude') return (await claudeTranscriptPaths(this.options.claudeProjectsDir, target.sessionId))[0] ?? null;
-    return codexRolloutPath(this.options.codexSessionsDir, target.sessionId, this.codexCache);
+    const harness = target.harness;
+    switch (harness) {
+      case 'claude':
+        return (await claudeTranscriptPaths(this.options.claudeProjectsDir, target.sessionId))[0] ?? null;
+      case 'codex':
+        return codexRolloutPath(this.options.codexSessionsDir, target.sessionId, this.codexCache);
+      case 'agy':
+        return null; // no agy activity reader yet: the view shows the activity as unavailable
+      default:
+        return unhandledHarness(harness);
+    }
   }
 }
