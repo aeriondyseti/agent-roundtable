@@ -46,11 +46,18 @@ Kevin, 2026-11-30:
   costly.
 - **Busy delivery.** A message to a busy agy agent is delivered as agy does it, into the running turn, not held. This
   was chosen as the simpler option, and is kept until evidence shows a hold is needed.
-- **Proof of delivery.** An exit 0 from `send-message` is not delivery evidence, because it also reports success for
-  unknown conversations and for sends through the wrong process. A delivery is `submitted` only when the message
-  appears in the recipient's transcript, and otherwise `uncertain`.
+- **Proof of delivery: prevent, don't detect.** Sending through any agy process but the recipient's own forks the
+  conversation, and `send-message` exits 0 for that and for unknown conversations; the transcript records a forked send
+  just as it records a delivered one. So the room sends only through a verified binding: the address and token the
+  recipient's own shell handed over at join, with the conversation checked then. Through that binding, an exit 0
+  from `send-message` is `submitted`, as a returned `codex queue` is for Codex. An error before the write is
+  `failed`.
 
 ### Consequences
 
 The envelope budget for agy is bounded by the Windows command line, about 30,000 characters, with the reference
 fallback above it. Each agy release may need requalifying before the room accepts it.
+
+## Changes
+
+- 2026-11-30: proof of delivery changed from "the message appears in the transcript" to "an exit 0 through a verified binding", after review found that a send through the wrong agy process is recorded in the transcript too (Kevin's ruling).
