@@ -1,6 +1,6 @@
 ---
 id: ADR-0011
-status: accepted
+status: retired
 date: 2026-09-28
 made-in: "6.14"
 supersedes: []
@@ -30,3 +30,7 @@ Kevin asked for the percentages inside the progress bars and chose the htop/btop
 ## More Information
 
 Decision-makers, as first recorded: Kevin, Claude.
+
+## Changes
+
+- 2026-11-30: retired at grooming as paint (how the TUI looks); the current design is in `docs/reference/design.md` (Kevin's ruling).

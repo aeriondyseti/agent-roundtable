@@ -1,9 +1,9 @@
 ---
 id: ADR-0020
-status: proposed
+status: retired
 date: 2026-11-03
 made-in: trunk
-supersedes: [ADR-0001]
+supersedes: []
 superseded-by:
 tags: [process, design]
 ---
@@ -30,3 +30,7 @@ tree.
 ## More Information
 
 Drafted at the docs migration of 2026-11-03. Proposed: ADR-0001 stays in force until Kevin accepts this record.
+
+## Changes
+
+- 2026-11-30: retired at grooming, never made active, with ADR-0001, which it was to supersede: the shared planning skill holds the rule and `docs/reference/design.md` the repo facts (Kevin's ruling).

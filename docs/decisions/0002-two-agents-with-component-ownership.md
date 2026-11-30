@@ -1,6 +1,6 @@
 ---
 id: ADR-0002
-status: accepted
+status: retired
 date: 2026-09-28
 made-in: trunk
 supersedes: []
@@ -30,3 +30,7 @@ overwriting the other agent's rows. Ownership can change by agreement, noted in 
 ## More Information
 
 Decision-makers, as first recorded: Kevin, Claude.
+
+## Changes
+
+- 2026-11-30: retired at grooming: the two-agent split, `sprint/<id>` branches and merges over pair-poc are gone; ownership lives in task files and `AGENTS.md` (Kevin's ruling).
