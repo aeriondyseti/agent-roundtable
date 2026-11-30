@@ -146,7 +146,8 @@ export function createRoomMcpServer(options: RoomMcpOptions): McpServer {
         'addressed to you. If the result says Incomplete, call again with the given cursor and snapshot. Use the final ' +
         'snapshot with roundtable_send. Keep your latest snapshot so you never start over.\n' +
         'baseline (a reason) instead skips everything addressed to you so far WITHOUT reviewing it, e.g. when joining a ' +
-        'long history. It is recorded and visible as skipped, never as read; use it only deliberately.',
+        'long history. It is recorded and visible as skipped, never as read; use it only deliberately. Keep the snapshot ' +
+        'it returns: the skip lives only in that token, and a later call without it starts over from the whole history.',
       inputSchema: {
         snapshot: z.string().optional().describe('Your latest snapshot token; omit to review from the start.'),
         baseline: z.string().optional().describe('Reason for skipping everything addressed to you so far without review. Not with snapshot or cursor.'),
@@ -212,7 +213,9 @@ export function createRoomMcpServer(options: RoomMcpOptions): McpServer {
       inputSchema: {
         message_id: z.string().optional().describe('A message id or #number to fetch in full.'),
         after: z.number().int().nonnegative().optional().describe('Only messages after this #number.'),
-        limit: z.number().int().min(1).max(READ_MAX).optional().describe(`How many (default ${READ_DEFAULT}, max ${READ_MAX}).`),
+        limit: z.number().int().min(1).max(READ_MAX).optional().describe(
+          `How many (default ${READ_DEFAULT}, max ${READ_MAX}); the room caps a page (ROUNDTABLE_READ_PAGE_SIZE), so a page may hold fewer: follow the older or newer hint to page on.`,
+        ),
       },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -231,14 +234,17 @@ export function createRoomMcpServer(options: RoomMcpOptions): McpServer {
           includeDeliveries: true,
         });
         if (res.items.length === 0) return text(args.after !== undefined ? `No messages after #${args.after}.` : 'The room has no messages yet.');
-        const limit = args.limit ?? READ_DEFAULT;
         let more = '';
         if (res.hasMore) {
-          // Cursor reads page forward (newer); latest reads have OLDER history before the first item.
+          // Cursor reads page forward (newer); latest reads have OLDER history before the first item. Page back by
+          // what the room returned, not what was asked (the room caps a page, so a larger step would skip messages),
+          // and by no more than the messages before the first item (a larger step would repeat this page).
+          const first = res.items[0]!.message.seq;
+          const back = Math.max(1, Math.min(res.items.length, first - 1));
           more =
             args.after !== undefined
               ? `\n(newer messages exist: roundtable_read with after=${res.items.at(-1)!.message.seq})`
-              : `\n(older messages exist: roundtable_read with after=${Math.max(0, res.items[0]!.message.seq - 1 - limit)} limit=${limit})`;
+              : `\n(older messages exist: roundtable_read with after=${Math.max(0, first - 1 - back)} limit=${back})`;
         }
         return text(formatMessages(res.items, false) + more);
       }),

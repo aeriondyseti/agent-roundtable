@@ -15,7 +15,6 @@ picture is in `docs/reference/design.md`.
 src/             the room: contracts/, core/ (service), adapters/, ipc/, cli/, mcp/, tui/, observer/, presentation/
 scripts/         live checks, acceptance fixtures, TUI previews, the local checkout migration
 probes/          standalone identity probes and their README (live checks, not the room)
-poc/             pair-poc, the interim messaging tool from before the room
 plan/            work that comes and goes; an item leaves when it finishes
 docs/            what is in force or true now: decisions/ and reference/
 .claude/skills/  roundtable/: the Claude room skill, part of the product
@@ -31,13 +30,13 @@ docs/            what is in force or true now: decisions/ and reference/
 | Chores | Kevin's own acts and live checks, one file each | `plan/chores/` |
 | Roadmap | Committed milestones not started, no order | `plan/roadmap/` |
 | Milestones | Started, not finished: `milestone.md` plus one file per task | `plan/milestones/` |
-| Decisions in force | The rules in force, plus "Awaiting Kevin" | `docs/decisions/index.md` |
-| Decision history | Superseded, rejected and deprecated records | `docs/decisions/history.md` |
+| Decisions in force | The active records | `docs/decisions/index.md` |
+| Decision history | Superseded and retired records | `docs/decisions/history.md` |
 | Design | Purpose, scope, public API, architecture, what is built | `docs/reference/design.md` |
 | Glossary | The domain terms, and the words not to use | `docs/reference/glossary.md` |
 | Operations | Install, connect agents, run and check a room | `docs/reference/operations.md` |
 | Room skill | How a Claude agent uses the room (copied into other repos) | `.claude/skills/roundtable/SKILL.md` |
-| Owner | Accepts proposed records | Kevin |
+| Owner | Rules on records: writes, changes, supersedes or retires them | Kevin |
 
 ## Commands
 
@@ -142,7 +141,7 @@ keep theirs too): never edit, move or commit them by hand; the room's own comman
 
 ### Review
 
-The review is lean (ADR-0007): two focused reviewers (correctness and invariants; contracts, Done-when and
+The review is lean (the `task-review` skill): two focused reviewers (correctness and invariants; contracts, Done-when and
 conventions), each capped at about six findings, plus one batched adversarial verifier that tries to refute
 every finding and returns confirmed, unconfirmed or refuted (skipped when there are none): at most three agents.
 The `task-review` skill has the rest. A failed or empty reviewer is not a clean review. A Codex agent
@@ -164,8 +163,9 @@ Known false positives (reviewers skip them; discard any that slip through):
 - One file per discrete thing; finished things leave the tree. No file holds a count or a status another file
   derives.
 - Links point from temporary things to permanent ones: decision records and CHANGELOG never cite plan/.
-- Decision records are written on Kevin's instruction; an agent may suggest one. `proposed` means on trial. An
-  accepted record is superseded, never amended.
+- Decision records are written on Kevin's instruction; an agent may suggest one. A record is `active`, `superseded`
+  or `retired`. An active record is changed in place only on Kevin's word, with a dated line under its `## Changes`;
+  a superseded or retired record is never edited again.
 - Every change that lands on `main` writes its CHANGELOG lines under `[Unreleased]`; only the release command writes
   a version heading.
 - Run `bun X:\Development\scripts\docs-check.ts` before every commit that touches docs; `--write` regenerates the
@@ -240,4 +240,4 @@ only as an argv array.
 - Versions: semver, tagged `vX.Y.Z`. 1.x: in use (ADR-0022); a breaking change to the public API named in
   `docs/reference/design.md` is a major version. A release, its version and its tag are cut only on Kevin's word, by
   the release command. The old tags (`v0.0.1`–`v0.0.23` per sprint, then `v0.1.0`–`v0.9.0`) stay; they counted
-  sprints and milestones, not semver (ADR-0018, proposed, replacing ADR-0003).
+  sprints and milestones, not semver (ADR-0018, which superseded ADR-0003).

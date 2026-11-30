@@ -4,6 +4,7 @@ where: src/contracts/domain.ts
 source: task 2.5b review
 date: 2026-09-28
 confidence: 30
+revisit-when: when 008.04's agy probe ships (it maps unrecognised run states to unknown), or someone asks why an agent shows unknown
 ---
 # Unknown liveness carries no reason
 

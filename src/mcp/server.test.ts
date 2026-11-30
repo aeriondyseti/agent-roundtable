@@ -143,6 +143,7 @@ test('roundtable_read formats messages and a full fetch by #N', async () => {
       const q = p as Params<'read'>;
       if (q.messageId) return { items: [msg(5, { body: 'the full text' })], lastSeq: 25, hasMore: false };
       if (q.afterSeq !== undefined && q.afterSeq !== null && q.limit === 1) return { items: [msg(q.afterSeq + 1)], lastSeq: 25, hasMore: true };
+      if ((q.afterSeq === undefined || q.afterSeq === null) && q.limit === 3) return { items: [msg(2), msg(3), msg(4)], lastSeq: 4, hasMore: true };
       return { items: [msg(24), msg(25)], lastSeq: 25, hasMore: true };
     },
   });
@@ -150,6 +151,10 @@ test('roundtable_read formats messages and a full fetch by #N', async () => {
   const list = await call('roundtable_read', { limit: 2 });
   assert.match(list.text, /#24 .* astra → claude\nbody 24/);
   assert.match(list.text, /older messages exist: roundtable_read with after=21 limit=2/, 'latest reads point at OLDER history');
+  const capped = await call('roundtable_read', { limit: 100 });
+  assert.match(capped.text, /older messages exist: roundtable_read with after=21 limit=2/, 'a capped page steps back by what came back, not by the 100 asked');
+  const nearStart = await call('roundtable_read', { limit: 3 });
+  assert.match(nearStart.text, /older messages exist: roundtable_read with after=0 limit=1/, 'near #1 it steps back only over what exists, so it never repeats this page');
   const forward = await call('roundtable_read', { after: 3, limit: 2 });
   assert.match(forward.text, /newer messages exist: roundtable_read with after=25/);
   const one = await call('roundtable_read', { message_id: '#5' });

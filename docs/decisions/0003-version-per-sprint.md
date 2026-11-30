@@ -1,10 +1,10 @@
 ---
 id: ADR-0003
-status: accepted
+status: superseded
 date: 2026-09-28
 made-in: trunk
 supersedes: []
-superseded-by:
+superseded-by: [ADR-0018]
 tags: [versions]
 ---
 # Version scheme: v0.0.N per sprint, v0.1.0 = MVP + polish

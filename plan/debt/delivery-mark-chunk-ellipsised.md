@@ -4,6 +4,7 @@ where: src/tui/format.ts
 source: task 7.4 review (lean)
 date: 2026-09-28
 confidence: 35
+revisit-when: when a delivery state or name is seen cut off with an ellipsis in a narrow conversation pane
 ---
 # A wide delivery-mark chunk is ellipsised instead of wrapped
 

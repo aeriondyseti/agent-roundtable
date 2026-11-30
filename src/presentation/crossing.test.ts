@@ -134,3 +134,9 @@ test('withdraw of selected recipients scopes every claim to them', () => {
   const some = withdrawText({ messageId: 'm', recipients: [{ recipient: 'a', disposition: 'withdrawn' }, { recipient: 'b', disposition: 'submitted' }] }, 4, true);
   assert.match(some, /^Withdrew #4 for 1 of 2 requested recipients only\./);
 });
+test('a baseline page tells the agent to keep its token (the skip lives only there)', () => {
+  const t = inboxPageText(page({ items: [], baseline: { attemptId: 'b', exemptedCount: 213, reason: 'r' } }));
+  assert.match(t, /KEEP the snapshot below/);
+  assert.match(t, /without it a cold inbox starts over from your whole history/);
+  assert.match(t, /snapshot: snap-1/);
+});

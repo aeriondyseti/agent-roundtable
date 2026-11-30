@@ -4,6 +4,7 @@ where: src/observer/parsers.ts
 source: task 2.5 review
 date: 2026-09-28
 confidence: 45
+revisit-when: when a screen or report starts showing or adding up `UsageSnapshot.cumulative`, or Codex adds a cache-write counter
 ---
 # Codex usage reports cacheWrite as 0
 

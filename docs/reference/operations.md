@@ -87,7 +87,7 @@ claude mcp remove pair-poc -s local
 codex mcp remove pair-poc
 ```
 
-The `poc/` folder itself is still in the repo; removing it is open debt.
+The `poc/` folder was removed from the repo at grooming on 2026-11-30.
 
 ## Where things live
 

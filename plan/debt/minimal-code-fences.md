@@ -4,6 +4,7 @@ where: src/tui/format.ts
 source: task 5.1 review (lean)
 date: 2026-09-28
 confidence: 30
+revisit-when: when a real agent message renders wrong because of indented code, inline backticks or an unclosed fence
 ---
 # Code-fence handling is minimal
 

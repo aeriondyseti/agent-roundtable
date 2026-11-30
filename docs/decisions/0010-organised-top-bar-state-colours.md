@@ -1,6 +1,6 @@
 ---
 id: ADR-0010
-status: accepted
+status: retired
 date: 2026-09-28
 made-in: "6.10"
 supersedes: []
@@ -34,3 +34,7 @@ mockup's state colours for bars, keeping per-agent name colours. The scope is th
 ## More Information
 
 Decision-makers, as first recorded: Kevin, Claude.
+
+## Changes
+
+- 2026-11-30: retired at grooming as paint (how the TUI looks); the current design is in `docs/reference/design.md` (Kevin's ruling).

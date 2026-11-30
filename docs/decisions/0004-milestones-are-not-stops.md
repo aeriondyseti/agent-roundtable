@@ -1,6 +1,6 @@
 ---
 id: ADR-0004
-status: accepted
+status: retired
 date: 2026-09-28
 made-in: trunk
 supersedes: []
@@ -26,3 +26,7 @@ Kevin reviews asynchronously via the room log and git history.
 ## More Information
 
 Decision-makers, as first recorded: Claude.
+
+## Changes
+
+- 2026-11-30: retired at grooming: the shared task-loop now makes a finished milestone a pause when Kevin is there, and continues only in an autonomous run he asked for (Kevin's ruling).

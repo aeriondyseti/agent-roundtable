@@ -1,6 +1,6 @@
 ---
 id: ADR-0009
-status: accepted
+status: retired
 date: 2026-09-28
 made-in: "6.8"
 supersedes: []
@@ -34,3 +34,7 @@ ccstatusline "slider" bars. Astra researched his settings and the renderer, read
 ## More Information
 
 Decision-makers, as first recorded: Kevin, Claude.
+
+## Changes
+
+- 2026-11-30: retired at grooming as paint (how the TUI looks); the current design is in `docs/reference/design.md` (Kevin's ruling).

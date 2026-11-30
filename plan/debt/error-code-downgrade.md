@@ -4,6 +4,7 @@ where: src/contracts/errors.ts
 source: task 0.1 review
 date: 2026-09-28
 confidence: 35
+revisit-when: when `PROTOCOL_VERSION` is raised while older clients must still be served
 ---
 # Unknown error codes are downgraded to internal
 

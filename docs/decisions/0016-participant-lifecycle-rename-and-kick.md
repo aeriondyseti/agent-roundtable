@@ -1,6 +1,6 @@
 ---
 id: ADR-0016
-status: accepted
+status: active
 date: 2026-09-28
 made-in: M8
 supersedes: []

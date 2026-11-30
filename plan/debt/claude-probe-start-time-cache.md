@@ -4,6 +4,7 @@ where: src/adapters/claude/registry.ts
 source: task 2.5b review
 date: 2026-09-28
 confidence: 35
+revisit-when: when a dead Claude session is seen as `online` in the TUI or `/who`
 ---
 # The Claude liveness probe trusts a cached start time
 

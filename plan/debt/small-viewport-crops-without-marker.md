@@ -4,6 +4,7 @@ where: src/tui/app.tsx
 source: task 6.18 review (lean)
 date: 2026-09-28
 confidence: 40
+revisit-when: when /who or the activity pane is seen cropped on a short terminal, or the next task touches `WhoOverlay` or `ActivityPane`
 ---
 # Small viewports crop overlays without a "more" marker
 
