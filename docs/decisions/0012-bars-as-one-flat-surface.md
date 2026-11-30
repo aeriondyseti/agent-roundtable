@@ -1,6 +1,6 @@
 ---
 id: ADR-0012
-status: accepted
+status: retired
 date: 2026-09-28
 made-in: "6.15"
 supersedes: []
@@ -34,3 +34,7 @@ The old log titled this record "amends ADR-0011's rendering". Records are no lon
 states the bar decisions of ADR-0009 to ADR-0012 as one record.
 
 Decision-makers, as first recorded: Kevin, Claude.
+
+## Changes
+
+- 2026-11-30: retired at grooming as paint (how the TUI looks); the current design is in `docs/reference/design.md` (Kevin's ruling).

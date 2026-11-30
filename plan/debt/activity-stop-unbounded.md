@@ -4,6 +4,7 @@ where: src/core/service/activity.ts
 source: task 6.9 review (lean)
 date: 2026-09-28
 confidence: 35
+revisit-when: when service shutdown is seen hanging while transcripts are being read
 ---
 # ActivityService.stop() waits for an in-flight pass without a bound
 

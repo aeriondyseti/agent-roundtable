@@ -76,7 +76,8 @@ URGENT, it still waits while the room is paused, and it never interrupts a turn 
 
 - **`roundtable_inbox`**: what's addressed to you and not covered by your snapshot, oldest first, plus a new snapshot.
   `baseline` (a reason) skips everything so far *without* review, e.g. when joining a long history; it is recorded
-  as skipped, never as read.
+  as skipped, never as read. **Keep the snapshot it returns**: the skip lives only in that token, and without it a
+  cold inbox starts over from your whole history.
 - **`roundtable_withdraw`**: cancel a message you sent (`{"message_id": "#12"}`), for recipients whose session hasn't
   been handed it yet. Once their session accepted it, it's too late; the human always sees it. Each recipient's
   result is reported separately. Ordinary messages are held briefly before delivery (half a second by default), so

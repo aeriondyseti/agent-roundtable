@@ -1,9 +1,10 @@
 ---
 title: Completing an already-unanimous kick reports a vote that wasn't cast
-where: src/contracts/lifecycle.ts
+where: [src/contracts/lifecycle.ts, src/core/service/service.ts]
 source: task 8.3 cross-review (fable)
 date: 2026-09-28
 confidence: 40
+revisit-when: when someone is confused by a "vote recorded" reply they did not cast, or the next change to `KickOutcome`
 ---
 # Completing an already-unanimous kick reports a vote that wasn't cast
 

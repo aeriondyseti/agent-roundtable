@@ -4,6 +4,7 @@ where: src/tui/topbar.ts
 source: task 7.4 review (lean)
 date: 2026-09-28
 confidence: 35
+revisit-when: when someone misreads a blank top-bar inbox in use (for example once agy agents join in 008.05)
 ---
 # The top bar shows "inbox covered" and "no inbox info" the same way
 

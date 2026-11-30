@@ -2,6 +2,7 @@
 title: "Compaction notice: tell the room when an agent is compacting"
 raised-by: Kevin
 date: 2026-09-28
+trigger: a room message is seen lost or ignored because its recipient was compacting
 ---
 # Compaction notice: tell the room when an agent is compacting
 

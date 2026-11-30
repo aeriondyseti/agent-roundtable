@@ -4,6 +4,7 @@ where: src/tui/sidepanel.ts
 source: task 6.16 review (lean)
 date: 2026-09-28
 confidence: 35
+revisit-when: when a usage source reports a main-bucket window that is neither 5h nor weekly
 ---
 # Extra main-bucket usage windows are not shown
 

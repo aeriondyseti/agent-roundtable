@@ -56,7 +56,7 @@ lands the adapter. The decisions 008.01's evidence raised, as they were put to K
    hold agy deliveries until `runState` is `IDLE` (ADR-0015 already holds deliveries; the check and the send can
    race)?
 4. **An undocumented command.** `agy agentapi` is not in `agy --help` and may change between agy versions. Accept it
-   as the transport with a version check in the adapter (the idea of harness-update probes covers requalifying it)?
+   as the transport with a version check in the adapter (milestone 009, harness-update probes, covers requalifying it)?
 
 **Kevin's rulings, 2026-11-30:**
 - 1: accepted. All four rulings are in ADR-0023.

@@ -1,9 +1,9 @@
 ---
 id: ADR-0019
-status: proposed
+status: retired
 date: 2026-11-03
 made-in: trunk
-supersedes: [ADR-0009, ADR-0010, ADR-0011, ADR-0012]
+supersedes: []
 superseded-by:
 tags: [tui]
 ---
@@ -61,3 +61,7 @@ Drafted at the docs migration of 2026-11-03 to consolidate the chain. Proposed: 
 until Kevin accepts this record.
 
 Decision-makers, as first recorded: Kevin, Claude.
+
+## Changes
+
+- 2026-11-30: retired at grooming as paint, never made active, with ADR-0009 to ADR-0012, which it was to supersede; its text, corrected to `.roundtable/`, is in `docs/reference/design.md` (Kevin's ruling).

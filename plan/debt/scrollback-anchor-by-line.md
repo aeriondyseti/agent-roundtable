@@ -4,6 +4,7 @@ where: src/tui/app.tsx
 source: task 3.1 review (lean)
 date: 2026-09-28
 confidence: 40
+revisit-when: when the view is seen jumping after a resize or rewrap while scrolled up
 ---
 # TUI scrollback anchors by line count
 

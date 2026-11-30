@@ -12,6 +12,19 @@ scheme is semver; versions follow semver from the next release.
 
 ## [Unreleased]
 
+### Changed
+
+- After a `baseline`, the `roundtable_inbox` result, its description and the room skill tell the agent to keep the
+  snapshot it returns: the skip lives only in that token, and without it a cold inbox starts over from the whole
+  history (007.07).
+
+### Fixed
+
+- `roundtable_read` without `after`: when the room returned fewer messages than the requested limit (it caps a page
+  at `ROUNDTABLE_READ_PAGE_SIZE`, 50 by default), the "older messages exist" hint stepped back by the requested
+  limit and skipped messages; it now steps back by what was returned, and near the first message only over what exists,
+  so it never repeats the page. The tool's description says a page may hold fewer than asked.
+
 ## [1.0.0] - 2026-11-13
 
 ### Added

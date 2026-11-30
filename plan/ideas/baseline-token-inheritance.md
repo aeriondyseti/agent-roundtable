@@ -1,56 +1,41 @@
 ---
-id: 007.07
-status: started
-depends: []
-branch: sprint/7.7
-base: 8fb35f7
-owner: claude-code, fable (sprint/7.7 text); codex, astra (sprint/7.7-token delivery-token frontier)
-version:
-decisions: [ADR-0013, ADR-0014]
+title: "Delivery tokens inherit explicit review and baseline (Astra's sprint/7.7-token)"
+raised-by: Astra and fable, in Milestone 7; kept as an idea by Kevin at grooming 2026-11-30
+date: 2026-09-28
+trigger: agents are seen re-reviewing or re-baselining history they already covered, or the crossing guard is next changed
 ---
-# 007.07 Baseline text and the delivery-token frontier
+# Delivery tokens inherit explicit review and baseline
 
-## Scope
-
-A Milestone 7 follow-up, on hold for Astra's delivery-token frontier. Two live branches, both cut from v0.8.1
-(`8fb35f7`) and not merged:
+Was task 007.07, started and on hold since 2026-09-28. At grooming on 2026-11-30 Kevin moved it here: fable's wording
+(`sprint/7.7`) was re-applied on the trunk then, and Astra's token fix (`sprint/7.7-token`) waits here. Both
+branches stay; neither is merged. The original two branches, both cut from v0.8.1 (`8fb35f7`):
 
 - `sprint/7.7` (4c01ce7, fable): the baseline result, the `roundtable_inbox` description and the room skill tell an agent
   to keep the snapshot token a baseline returns, since the skip lives only in that token.
 - `sprint/7.7-token` (f9a669f, Astra): carry explicit inbox review into delivery tokens, so later native envelope
   tokens inherit explicit review and baseline state.
 
-## Done when
+## Done when, if promoted
 
-The old roadmap had no Done-when line for 7.7; these are taken from the branches' own records and are for Kevin to
-confirm.
+Taken from the branches' own records, for Kevin to confirm. The first line, the wording, is done on the trunk.
 
-- [ ] The baseline, `roundtable_inbox` and skill text say to keep the returned token (`sprint/7.7`)
 - [ ] Envelope tokens inherit explicit review and baseline state, never credit for native delivery alone
   (`sprint/7.7-token`)
 - [ ] `sprint/7.7`'s MCP and tool wording is updated to match the token branch, and the combined suite passes
-- [ ] review complete; every finding ≥ 80 fixed; 26–79 filed as debt
-- [ ] full check green
-- [ ] recorded: CHANGELOG, decisions index, debt, version
-
-## Amendments
 
 ## Notes
 
 - Both branches still use the old docs layout (TECH-DEBT, the spec under `docs/`); rebasing them onto this layout
-  means moving their doc edits: the spec is now `attachments/CROSSING-GUARD-SPEC.md`.
-- `sprint/7.7` adds a row to the old debt ledger, never on the trunk. File it as a debt file when the branch lands:
+  means moving their doc edits: the spec is now `baseline-token-inheritance/CROSSING-GUARD-SPEC.md`, and the
+  room skill is `.claude/skills/roundtable/SKILL.md`.
+- `sprint/7.7` adds a row to the old debt ledger. Filed on the trunk with its wording, at grooming on 2026-11-30, as
+  `plan/debt/baseline-skip-only-in-token.md`. Its text:
   a baseline's exemption exists only in the token it returns, so an agent that loses it (between shell calls, for
   example) gets its whole history back from a cold `roundtable inbox` and must record another audited baseline (Claude
   recorded three). Confidence 50, severity medium; behaviour as designed for v0.8.1. Suggested fix: a cold
   `roundtable_inbox` starts from the binding's latest explicit baseline (a durable per-binding pointer, separate from the
   display snapshot; a guarded send still needs the token it supplies; messages after the cutoff stay uncovered),
   covering restart and rebind.
-
-## Evidence
-
-| Check | Command or step | Commit | Result |
-| --- | --- | --- | --- |
 
 ## Review
 
@@ -70,4 +55,4 @@ combined suite passes. Its record says `npm test` passed 484 tests on that branc
 
 ### sprint/7.7
 
-No review recorded on the branch.
+No review recorded on the branch. Its wording was re-applied on the trunk and reviewed there (grooming 2026-11-30).
