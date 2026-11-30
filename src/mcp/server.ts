@@ -146,7 +146,8 @@ export function createRoomMcpServer(options: RoomMcpOptions): McpServer {
         'addressed to you. If the result says Incomplete, call again with the given cursor and snapshot. Use the final ' +
         'snapshot with roundtable_send. Keep your latest snapshot so you never start over.\n' +
         'baseline (a reason) instead skips everything addressed to you so far WITHOUT reviewing it, e.g. when joining a ' +
-        'long history. It is recorded and visible as skipped, never as read; use it only deliberately.',
+        'long history. It is recorded and visible as skipped, never as read; use it only deliberately. Keep the snapshot ' +
+        'it returns: the skip lives only in that token, and a later call without it starts over from the whole history.',
       inputSchema: {
         snapshot: z.string().optional().describe('Your latest snapshot token; omit to review from the start.'),
         baseline: z.string().optional().describe('Reason for skipping everything addressed to you so far without review. Not with snapshot or cursor.'),

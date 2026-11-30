@@ -12,6 +12,12 @@ scheme is semver; versions follow semver from the next release.
 
 ## [Unreleased]
 
+### Changed
+
+- After a `baseline`, the `roundtable_inbox` result, its description and the room skill tell the agent to keep the
+  snapshot it returns: the skip lives only in that token, and without it a cold inbox starts over from the whole
+  history (007.07).
+
 ### Fixed
 
 - `roundtable_read` without `after`: when the room returned fewer messages than the requested limit (it caps a page
