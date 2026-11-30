@@ -150,6 +150,8 @@ test('roundtable_read formats messages and a full fetch by #N', async () => {
   const list = await call('roundtable_read', { limit: 2 });
   assert.match(list.text, /#24 .* astra → claude\nbody 24/);
   assert.match(list.text, /older messages exist: roundtable_read with after=21 limit=2/, 'latest reads point at OLDER history');
+  const capped = await call('roundtable_read', { limit: 100 });
+  assert.match(capped.text, /older messages exist: roundtable_read with after=21 limit=2/, 'a capped page steps back by what came back, not by the 100 asked');
   const forward = await call('roundtable_read', { after: 3, limit: 2 });
   assert.match(forward.text, /newer messages exist: roundtable_read with after=25/);
   const one = await call('roundtable_read', { message_id: '#5' });
