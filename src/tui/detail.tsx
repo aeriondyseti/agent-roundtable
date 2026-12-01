@@ -104,7 +104,18 @@ function attemptLines(a: DeliveryAttempt, wrapped: (text: string, indent: string
 }
 
 export function evidenceText(e: SubmitEvidence): string {
-  return e.kind === 'codex-queue' ? `codex queue${e.nativeId ? ` ${sanitize(shortId(e.nativeId))}` : ''}` : `pipe write to pid ${e.pid}`;
+  switch (e.kind) {
+    case 'codex-queue':
+      return `codex queue${e.nativeId ? ` ${sanitize(shortId(e.nativeId))}` : ''}`;
+    case 'claude-pipe-write':
+      return `pipe write to pid ${e.pid}`;
+    case 'agy-agentapi':
+      return `agy agentapi send-message${e.recipientId ? ` to ${sanitize(shortId(e.recipientId))}` : ''}`;
+    default: {
+      const never: never = e;
+      return String(never);
+    }
+  }
 }
 
 function shortId(id: string): string {

@@ -77,9 +77,10 @@ node probes/smoke-test.mjs                     the identity probe's own plumbing
 
 ### Load-bearing invariants (never violate)
 
-1. **No model-side waking.** Delivery happens only through a native harness transport (the Claude messaging pipe,
-   or `codex queue` via an argv array). Nothing may require an agent to poll or re-arm a listener to receive a
-   message.
+1. **No model-side waking.** Delivery happens only through a native harness transport (the Claude messaging pipe;
+   `codex queue` via an argv array; or `agy agentapi send-message` via an argv array, run with the recipient's own
+   language-server address and token in the child's environment only, since through any other agy process it forks
+   the conversation). Nothing may require an agent to poll or re-arm a listener to receive a message.
 2. **One delivery path, no duplicates.** Each (message, recipient) delivery has exactly one owner and transport;
    never also inject it through hooks. Client retries are deduplicated by `client_message_id` (scoped to room and
    sender). An `uncertain` attempt is never retried automatically.

@@ -28,6 +28,12 @@ export interface RoomConfig {
   agyRpcTimeoutMs: number;
   /** Max envelope characters for `agy agentapi send-message` (Windows command line, worst-case quoting). */
   agyMaxEnvelopeChars: number;
+  /** The native agy executable (null: `agy.exe` / `agy` on PATH). */
+  agyExecutable: string | null;
+  /** Windows command-line budget for `agy agentapi send-message` (the envelope is halved for worst-case quoting). */
+  agyCommandLineBudget: number;
+  /** Most stdout and stderr bytes read from one `agy agentapi` run. */
+  agyMaxOutputBytes: number;
   /** Preview length used by the oversized-message reference fallback. */
   oversizePreviewChars: number;
   /** M7: cap the reason repeated in urgent native envelopes. */
@@ -139,6 +145,9 @@ export const DEFAULT_CONFIG: Readonly<RoomConfig> = Object.freeze({
   agyQualifiedVersions: '1.5.20',
   agyRpcTimeoutMs: 3000,
   agyMaxEnvelopeChars: 15_000,
+  agyExecutable: null,
+  agyCommandLineBudget: 30000,
+  agyMaxOutputBytes: 65536,
   oversizePreviewChars: 2_000,
   urgentReasonMaxChars: 500,
   serviceStartTimeoutMs: 10_000,
@@ -202,6 +211,9 @@ const ENV_KEYS: Record<keyof RoomConfig, string> = {
   agyQualifiedVersions: 'ROUNDTABLE_AGY_QUALIFIED_VERSIONS',
   agyRpcTimeoutMs: 'ROUNDTABLE_AGY_RPC_TIMEOUT_MS',
   agyMaxEnvelopeChars: 'ROUNDTABLE_AGY_MAX_ENVELOPE_CHARS',
+  agyExecutable: 'ROUNDTABLE_AGY_EXECUTABLE',
+  agyCommandLineBudget: 'ROUNDTABLE_AGY_COMMAND_LINE_BUDGET',
+  agyMaxOutputBytes: 'ROUNDTABLE_AGY_MAX_OUTPUT_BYTES',
   oversizePreviewChars: 'ROUNDTABLE_OVERSIZE_PREVIEW_CHARS',
   urgentReasonMaxChars: 'ROUNDTABLE_URGENT_REASON_MAX_CHARS',
   serviceStartTimeoutMs: 'ROUNDTABLE_SERVICE_START_TIMEOUT_MS',

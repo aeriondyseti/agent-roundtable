@@ -25,7 +25,7 @@ In:
 - **One room service per repo:** SQLite ledger, local named-pipe IPC, single owner, auto-started detached by any
   client. Linked worktrees share their repository's room.
 - **Native delivery:** Claude through the session's messaging pipe; Codex through `codex queue` with an argument
-  array. A full message envelope; oversized messages get a bounded preview plus a `roundtable read <id>` reference.
+  array; agy through `agy agentapi send-message` with an argument array, through the session's own language server. A full message envelope; oversized messages get a bounded preview plus a `roundtable read <id>` reference.
 - **Agent access:** MCP tools (preferred) and a CLI fallback, with per-call caller identity.
 - **Ink TUI in its own pane:** room messages, broadcast by default and `@name` to target; participant state, usage
   and workspace; per-recipient delivery detail; `/pause` and `/resume`; the activity view of each agent's tool calls.
@@ -66,7 +66,8 @@ not a public surface on its own.
                                                            │  registry ◄── session.toml (repo root)
                                                            ├── dispatcher (per-recipient serialized)
                                                            │     ├── Claude adapter → cc-msg named pipe
-                                                           │     └── Codex adapter  → `codex queue` (argv)
+                                                           │     ├── Codex adapter  → `codex queue` (argv)
+                                                           │     └── agy adapter    → `agy agentapi send-message` (argv)
                                                            └── observers (read-only transcript and usage readers)
 ```
 
@@ -75,7 +76,7 @@ not a public surface on its own.
 | `src/contracts/` | Shared types: the owner of cross-module shapes |
 | `src/core/` (service) | Owns all behaviour: message persistence, recipient resolution, dedup, delivery states, pause and stop, recovery, the event stream |
 | `src/core/registry/` | Room-root resolution (the git common dir) and the `session.toml` read and atomic write |
-| `src/adapters/claude/`, `src/adapters/codex/` | Native submission only. Version-sensitive details are isolated here |
+| `src/adapters/claude/`, `src/adapters/codex/`, `src/adapters/agy/` | Native submission and liveness only. Version-sensitive details are isolated here |
 | `src/ipc/` | The named-pipe client and server. The TUI, CLI and MCP server are thin clients |
 | `src/mcp/` | Official MCP SDK server; resolves caller identity per call, forwards to the service |
 | `src/cli/` | The `roundtable` command |
@@ -84,8 +85,8 @@ not a public surface on its own.
 
 Key design choices:
 
-1. **Native wake, one path.** The Claude pipe and `codex queue` are the only normal delivery paths. No hook
-   reinjection, no doorbell, no polling by the model.
+1. **Native wake, one path.** The Claude pipe, `codex queue` and `agy agentapi send-message` are the only normal
+   delivery paths. No hook reinjection, no doorbell, no polling by the model.
 2. **The service owns behaviour.** Clients (TUI, CLI, MCP) never write the database or call adapters directly.
 3. **The ledger is the truth.** A message and all its per-recipient deliveries commit in one transaction before the
    service reports it accepted.
