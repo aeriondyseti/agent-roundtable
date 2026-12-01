@@ -92,7 +92,8 @@ Key design choices:
    service reports it accepted.
    - Delivery states: `queued → submitted → replied`, plus `failed`, `uncertain`, `withdrawn` (a terminal
      tombstone), and an independent `held` flag.
-   - `submitted` records its evidence kind (Codex queue id versus Claude pipe write).
+   - `submitted` records its evidence kind (Codex queue id, Claude pipe write, or agy `agentapi send-message` with
+     the recipient conversation agy echoed).
 4. **Caller identity is derived, never trusted from input.**
    - Codex MCP: `params._meta.threadId` on each call.
    - Claude MCP: the parent pid's `~/.claude/sessions` entry, with `CLAUDE_CODE_SESSION_ID` as a cross-check.
@@ -103,7 +104,8 @@ Key design choices:
 5. **Minimal registry.** `session.toml` holds only harness and session id. Everything else (pids, pipes, keys,
    executables, cwd) is derived at send time, except agy's delivery address and scoped token, which only the agent's
    own shell holds: `roundtable join` from that shell hands them to the service, whose agy adapter checks the build
-   (`ROUNDTABLE_AGY_QUALIFIED_VERSIONS`) and the conversation, then keeps them in memory only (ADR-0023). After a
+   (`ROUNDTABLE_AGY_QUALIFIED_VERSIONS`) and the conversation, then keeps them in memory only (ADR-0023). Before a
+   send it also checks the build of the `agy` executable it runs, which can update in place. After a
    service restart or an agy relaunch the participant shows `rebind_needed`, its deliveries wait held, and the same
    session's next join from its shell releases them.
 6. **Pause is cooperative.** It holds future deliveries and sends one stop-request message, which is exempt from the

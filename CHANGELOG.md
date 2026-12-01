@@ -24,7 +24,8 @@ scheme is semver; versions follow semver from the next release.
   (008.03).
 - Messages reach agy agents through their own agy process (`agy agentapi send-message`), into a running turn if the
   agent is busy, and the room shows an agy agent idle or busy from its conversation's run state. A refused token or a
-  closed agy shows `rebind_needed` until the agent joins again from its shell. New tunables:
+  closed agy shows `rebind_needed` until the agent joins again from its shell. A send is refused, with nothing sent,
+  when the `agy` executable the room runs is not a qualified build (`ROUNDTABLE_AGY_QUALIFIED_VERSIONS`). New tunables:
   `ROUNDTABLE_AGY_EXECUTABLE`, `ROUNDTABLE_AGY_COMMAND_LINE_BUDGET` and `ROUNDTABLE_AGY_MAX_OUTPUT_BYTES` (008.04).
 
 ### Changed
