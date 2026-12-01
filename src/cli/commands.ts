@@ -217,7 +217,10 @@ export async function runCommand(command: string, argv: string[], deps: CommandD
           expectedPrevious={harness:current.harness,sessionId:current.sessionId};
         }
       }
-      print(await link.request('join',{name,native:caller.native,expectedPrevious}));return 0;
+      // agy delivers only through the agent's own language server, whose address and scoped token exist only in its
+      // shell (ADR-0023): hand them over here. The service holds them in memory only.
+      const handoff=caller.native.harness==='agy'?(e=>({address:e.ANTIGRAVITY_LS_ADDRESS,token:e.ANTIGRAVITY_CSRF_TOKEN,version:e.ANTIGRAVITY_LS_VERSION}))(deps.env??process.env):undefined;
+      print(await link.request('join',{name,native:caller.native,expectedPrevious,...(handoff?{handoff}:{})}));return 0;
     }
     if(caller.kind!=='human')throw new RoomError('identity_mismatch',`${command} is human-only; agent context detected.`);
     if(command==='retry'){

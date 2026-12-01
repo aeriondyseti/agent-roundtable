@@ -301,7 +301,13 @@ export function createRoomMcpServer(options: RoomMcpOptions): McpServer {
         }
         const res = await r.request('join', { name: args.name, native: who.native, expectedPrevious });
         const verb = res.created ? 'Joined' : res.rebound ? 'Rebound' : 'Already joined';
-        return text(`${verb} as "${res.registration.name}" (${res.registration.harness}). Others can now reach you with to: "${res.registration.name}".${who.note ? `\nNote: ${who.note}` : ''}`);
+        // agy: the room can only deliver through the agent's own language server, whose address and token exist in its
+        // shell, not here (ADR-0023). Until the agent joins from that shell, its deliveries wait.
+        const agyHint =
+          res.registration.harness === 'agy'
+            ? `\nTo receive room messages, also run \`roundtable join --as ${res.registration.name}\` from your shell (it hands the room your delivery address); until then, messages to you wait.`
+            : '';
+        return text(`${verb} as "${res.registration.name}" (${res.registration.harness}). Others can now reach you with to: "${res.registration.name}".${agyHint}${who.note ? `\nNote: ${who.note}` : ''}`);
       }),
   );
 
