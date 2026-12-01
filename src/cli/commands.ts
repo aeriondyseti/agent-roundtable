@@ -10,11 +10,18 @@ import { windowsProcessInfo } from '../mcp/identity.js';
 import { cliCaller } from './identity.js';
 import { RoomError, toErrorInfo } from '../contracts/errors.js';
 import { MAX_FRAME_BYTES, type Caller } from '../contracts/ipc.js';
+import type { Harness } from '../contracts/domain.js';
 import { sanitize } from '../tui/format.js';
 import {formatResult} from './format.js';
 import {guardedSendText, inboxPageText, withdrawText} from '../presentation/crossing.js';
 import {kickText, renameNoop, renameText} from '../presentation/lifecycle.js';
 
+/** What a join from each harness's shell hands the service (exhaustive; agy only: ADR-0023). */
+const JOIN_HANDOFF:Record<Harness,(env:NodeJS.ProcessEnv)=>unknown>={
+  claude:()=>undefined,
+  codex:()=>undefined,
+  agy:env=>({address:env.ANTIGRAVITY_LS_ADDRESS,token:env.ANTIGRAVITY_CSRF_TOKEN,version:env.ANTIGRAVITY_LS_VERSION}),
+};
 export const COMMANDS = ['send','reply','read','inbox','withdraw','rename','kick','who','join','doctor','pause','resume','retry','shutdown','migrate'];
 export const COMMAND_HELP = `roundtable send [--as NAME] [--to NAME,NAME|all|human] [--reply-to ID|#N]
           [--snapshot TOKEN] [--urgent --reason TEXT] [--revises ATTEMPT]
@@ -217,7 +224,10 @@ export async function runCommand(command: string, argv: string[], deps: CommandD
           expectedPrevious={harness:current.harness,sessionId:current.sessionId};
         }
       }
-      print(await link.request('join',{name,native:caller.native,expectedPrevious}));return 0;
+      // agy delivers only through the agent's own language server, whose address and scoped token exist only in its
+      // shell (ADR-0023): hand them over here. The service holds them in memory only.
+      const handoff=JOIN_HANDOFF[caller.native.harness](deps.env??process.env);
+      print(await link.request('join',{name,native:caller.native,expectedPrevious,...(handoff?{handoff}:{})}));return 0;
     }
     if(caller.kind!=='human')throw new RoomError('identity_mismatch',`${command} is human-only; agent context detected.`);
     if(command==='retry'){

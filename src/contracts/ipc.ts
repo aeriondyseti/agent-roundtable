@@ -118,6 +118,12 @@ export interface RequestMap {
        * the currently registered target (harness + sessionId), else `rebind_conflict` (no silent clobbering).
        */
       expectedPrevious?: TargetSnapshot | null;
+      /**
+       * Delivery material from the agent's own context, for a harness whose adapter needs it (agy: `{ address, token,
+       * version }` from its shell, ADR-0023). Validated by that adapter and held in the service's memory only; never
+       * persisted, logged or echoed (invariant 6).
+       */
+      handoff?: unknown;
     };
     result: { registration: ParticipantRegistration; created: boolean; rebound: boolean };
   };

@@ -49,6 +49,13 @@ export interface DeliveryAdapter {
   submit(request: SubmitRequest): Promise<SubmitResult>;
   /** Cheap, read-only liveness check. Must never message or modify the session. */
   probe(target: TargetSnapshot): Promise<LivenessProbe>;
+  /**
+   * For a harness whose delivery needs material only the agent's own context holds (agy: its local address and
+   * scoped token, ADR-0023). Validates `handoff` for `target` without storing it, and throws a RoomError when it
+   * doesn't verify; the returned commit stores it, called once the join has succeeded. Secret material stays in
+   * memory only (invariant 6): never persisted, logged or returned.
+   */
+  acceptHandoff?(target: TargetSnapshot, handoff: unknown): Promise<() => void>;
 }
 
 export const SUBMIT_STATUSES = ['submitted', 'unavailable', 'failed', 'uncertain'] as const;
