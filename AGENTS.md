@@ -93,8 +93,9 @@ node probes/smoke-test.mjs                     the identity probe's own plumbing
    or model-supplied text (a verified parent-pid registry lookup is valid), apart from the explicit
    declared-identity fallback, which is labelled. Never post an unbound agent's message as the human. Never redirect
    an already-queued delivery to a different native session; deliveries snapshot their target.
-6. **Secrets never leave memory.** Claude peer tokens (`.key` files, `CLAUDE_CODE_MESSAGING_TOKEN`) are never
-   persisted, logged, returned by tools, or shown in the TUI.
+6. **Secrets never leave memory.** Claude peer tokens (`.key` files, `CLAUDE_CODE_MESSAGING_TOKEN`) and agy scoped
+   tokens (`ANTIGRAVITY_CSRF_TOKEN`, handed to the service by an agy shell's `roundtable join`) are never persisted,
+   logged, returned by tools, or shown in the TUI.
 7. **Minimal registry.** `session.toml` participant sections contain only `harness` and `session_id`. Writes use a
    lock and atomic replace, and preserve every other participant section (ADR-0006). Duplicate names or duplicate
    native bindings are rejected, not clobbered.

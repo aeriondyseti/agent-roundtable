@@ -17,6 +17,11 @@ scheme is semver; versions follow semver from the next release.
 - agy (Antigravity CLI) sessions are recognised as callers: over MCP from the conversation id agy sends with every
   tool call (only when agy launched the room's MCP server), and from the CLI in an agy shell. An agy agent can join
   the room; delivering to it comes in a later change (008.02).
+- `roundtable join` from an agy shell hands the room the session's delivery address and token. The room checks the
+  agy build against `ROUNDTABLE_AGY_QUALIFIED_VERSIONS` (1.5.20) and that the session's own server confirms the
+  conversation, and keeps them in memory only. After a room restart or an agy relaunch the agent shows
+  `rebind_needed` and messages to it wait until it joins again from its shell. `roundtable_join` from agy says so
+  (008.03).
 
 ### Changed
 
