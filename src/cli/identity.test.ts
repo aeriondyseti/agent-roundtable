@@ -50,4 +50,8 @@ test('CLI: an agy shell is identified by ANTIGRAVITY_CONVERSATION_ID, only with 
  // The variable alone, with no agy ancestor (inherited by some other shell), is not agy evidence.
  const noAgy=new Map([[10,{name:'pwsh.exe',ppid:20}],[20,{name:'WindowsTerminal.exe',ppid:30}],[30,{name:'explorer.exe',ppid:40}]]);
  assert.deepEqual(await cliCaller(null,{...deps,processInfo:async pid=>noAgy.get(pid)??null}),{kind:'human'});
+ // A Claude session started from an agy shell inherits the variable; with no live Claude record below agy, the
+ // nearest harness (Claude) is the caller, so this is an agent without an identity, never the agy conversation.
+ const claudeUnderAgy=new Map([[10,{name:'bash.exe',ppid:20}],[20,{name:'claude.exe',ppid:30}],[30,{name:'pwsh.exe',ppid:40}],[40,{name:'agy.exe',ppid:50}]]);
+ await assert.rejects(cliCaller(null,{...deps,processInfo:async pid=>claudeUnderAgy.get(pid)??null}),/Agent context/);
 });

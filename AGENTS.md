@@ -117,6 +117,10 @@ keep theirs too): never edit, move or commit them by hand; the room's own comman
   (ADR-0005). Import paths use `.js` extensions. Tests sit next to the code as `*.test.ts(x)`.
 - The service uses built-ins only (`node:sqlite`, `node:net`, `node:child_process`). The TUI uses Ink and React; the
   MCP server uses `@modelcontextprotocol/sdk`.
+- **Every harness branch is exhaustive** (Kevin, 2026-11-30): code that branches on a `Harness` value is a `switch`
+  ending in `default: return unhandledHarness(h)` (`src/contracts/domain.ts`), or a `Record<Harness, …>`; never a
+  two-way ternary, an `else` that means "the other harness", or a fallback default. A new harness is then a compile
+  error wherever it must be handled.
 - **Tunables in config, not literals:** `src/core/config.ts`, overridable by environment variable (`ROUNDTABLE_*`).
 - **Contracts are shared:** `src/contracts/` owns cross-module shapes. Before changing it, send a heads-up message to
   the other agents through the room; a change stays backward compatible within a milestone, or is coordinated.
