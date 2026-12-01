@@ -99,8 +99,6 @@ Key design choices:
      parent process is agy.
    - CLI: `CODEX_THREAD_ID`; `ANTIGRAVITY_CONVERSATION_ID` with agy as an ancestor; or a walk up the process tree to a
      Claude session. A declared `--as` name is a fallback only when detection is unavailable.
-   - Every branch on the harness is exhaustive (a `switch` with a `never` check, or a `Record<Harness, …>`), so a new
-     harness is a compile error wherever it must be handled.
 5. **Minimal registry.** `session.toml` holds only harness and session id. Everything else (pids, pipes, keys,
    executables, cwd) is derived at send time.
 6. **Pause is cooperative.** It holds future deliveries and sends one stop-request message, which is exempt from the
