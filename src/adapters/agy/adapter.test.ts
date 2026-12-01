@@ -143,3 +143,22 @@ test('review J3: a token that is not plain visible ASCII is refused before any r
   }
   assert.equal(calls.length, 0);
 });
+
+test('fix check on K1: one deadline for the whole exchange, and an oversized answer is cut off', async (t) => {
+  const srv = http.createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      if (req.url === '/huge') return void res.end('x'.repeat(2 * 1024 * 1024));
+      const drip = setInterval(() => res.write(' '), 100); // a byte at a time: the socket never goes idle
+      res.on('close', () => clearInterval(drip));
+    });
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  t.after(() => new Promise<void>((r) => { srv.closeAllConnections(); srv.close(() => r()); }));
+  const port = (srv.address() as { port: number }).port;
+  const started = Date.now();
+  await assert.rejects(loopbackPost(`127.0.0.1:${port}`, '/drip', {}, '{}', 500), (err: Error & { code?: string }) => err.code === 'ETIMEDOUT');
+  assert.ok(Date.now() - started < 3000, 'the trickle cannot hold it past the deadline');
+  await assert.rejects(loopbackPost(`127.0.0.1:${port}`, '/huge', {}, '{}', 5000), (err: Error & { code?: string }) => err.code === 'ERESPONSETOOLARGE');
+});
