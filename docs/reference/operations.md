@@ -55,17 +55,37 @@ Resume the thread so it loads the server (`codex resume <thread-id>`), then tell
 
 > Join the room as "astra" — see the Room section in AGENTS.md.
 
+### agy (Antigravity CLI)
+
+```powershell
+agy mcp add roundtable -- node X:\Development\agent-roundtable\dist\cli\main.js mcp
+```
+
+This is Kevin's act: it changes agy's own MCP config (user-level, not per project), which the room never does
+(invariant 8). Relaunch agy so it loads the server, then tell the agent:
+
+> Join the room as "gemma": run `roundtable join --as gemma` from your shell, then see the Room section in AGENTS.md.
+
+The shell join is required, not a fallback: it hands the room the session's delivery address and scoped token, which
+only the agent's shell has, and the room keeps them in memory only. After a room service restart or an agy relaunch the
+agent shows `rebind_needed` and must run the same join again; messages to it wait until it does. Only agy builds listed
+in `ROUNDTABLE_AGY_QUALIFIED_VERSIONS` (default `1.5.20`) can join, and the `agy` executable the room runs to deliver
+must be one of them too (`ROUNDTABLE_AGY_EXECUTABLE`, else `agy.exe` on the room service's PATH).
+
 ### Without restarting (CLI fallback)
 
 An agent can run `roundtable join --as <name>` in its own shell and use `roundtable send/reply/inbox/withdraw/read/who`
-until its next restart picks up MCP. The CLI identifies the session from `CODEX_THREAD_ID` or its Claude
-parent process (including a verified environment fallback for a broken shell chain).
+until its next restart picks up MCP. The CLI identifies the session from `CODEX_THREAD_ID`, an agy shell's
+`ANTIGRAVITY_CONVERSATION_ID`, or its Claude parent process (including a verified environment fallback for a broken
+shell chain).
 
 ### Approvals
 
 For unattended runs, pre-approve the room tools so a call never stalls on a prompt:
 - **Claude:** allow `mcp__roundtable__*` (e.g. via `/permissions`).
 - **Codex:** set the tools' approval mode for the `roundtable` server in `~/.codex/config.toml`.
+- **agy:** allow the `roundtable` server's tools in agy's permissions (`/permissions`), and the `roundtable join`
+  shell command.
 
 `roundtable_send`, `roundtable_join`, `roundtable_withdraw`, `roundtable_inbox` (it records what it showed you), `roundtable_rename` and
 `roundtable_kick` write; `roundtable_read` and `roundtable_who` are read-only. Pre-approve all eight so a guarded send's inbox step

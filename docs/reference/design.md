@@ -18,27 +18,28 @@ agent at once, watches the conversation and delivery state in a polished TUI, an
 ## Scope
 
 In:
-- **Harnesses:** Claude Code and Codex, including several instances of each. Agents attach from sessions that are
-  already running.
+- **Harnesses:** Claude Code, Codex and agy (Antigravity CLI, qualified builds only; ADR-0023), including several
+  instances of each. Agents attach from sessions that are already running.
 - **Registration:** agents self-register with `roundtable join` (CLI) or `roundtable_join` (MCP) into the repo-root
   `session.toml`. Each `[participants.<name>]` holds **only** `harness` and `session_id`.
 - **One room service per repo:** SQLite ledger, local named-pipe IPC, single owner, auto-started detached by any
   client. Linked worktrees share their repository's room.
 - **Native delivery:** Claude through the session's messaging pipe; Codex through `codex queue` with an argument
-  array; agy through `agy agentapi send-message` with an argument array, through the session's own language server. A full message envelope; oversized messages get a bounded preview plus a `roundtable read <id>` reference.
+  array; agy through `agy agentapi send-message` with an argument array, through the session's own language server.
+  A full message envelope; oversized messages get a bounded preview plus a `roundtable read <id>` reference.
 - **Agent access:** MCP tools (preferred) and a CLI fallback, with per-call caller identity.
 - **Ink TUI in its own pane:** room messages, broadcast by default and `@name` to target; participant state, usage
   and workspace; per-recipient delivery detail; `/pause` and `/resume`; the activity view of each agent's tool calls.
 - **Read-only observers:** Claude JSONL `usage` and Codex `token_count`, subscription usage per account, workspace
   (model, cwd, git), transcripts for the activity view.
 - **Onboarding:** a `/roundtable` skill for Claude (`.claude/skills/roundtable/SKILL.md`) and the Room section of `AGENTS.md`
-  for Codex, plus the install recipe in `operations.md`.
+  for Codex and agy, plus the install recipe in `operations.md`.
 
 Out:
 - launching agents, and background agents (an open task, not yet built);
 - steering, hard stop and approval relay;
 - recalling a message the harness has already accepted;
-- web UI, agy, plugin distribution, file claims.
+- web UI, plugin distribution, file claims.
 
 The qualified platform is native Windows. Other platforms and harness versions need qualification.
 

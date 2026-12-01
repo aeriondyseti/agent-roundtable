@@ -12,13 +12,13 @@ export function report(r) {
   const c = r.config;
   out.push(`# 4.1 acceptance run — ${c.label}`, '');
   out.push(`- Started ${c.startedAt} · finished ${c.finishedAt ?? '(incomplete)'}`);
-  out.push(`- **Throwaway fixture sessions only** (\`claude --bg --model haiku\`${c.codex ? ' and Codex fixture threads' : ''}), in a scratch room (${c.root}); not Kevin's TUI panes and not our work sessions.`);
+  out.push(`- **Throwaway fixture sessions only** (\`claude --bg --model haiku\`${c.codex ? ', Codex fixture threads' : ''}${c.agy ? ', headless agy print-mode sessions' : ''}), in a scratch room (${c.root}); not Kevin's TUI panes and not our work sessions.`);
   out.push(`- Fixtures: ${r.fixtures.map((f) => `${f.name} (${f.harness}, ${f.sessionId.slice(0, 8)})`).join(', ') || 'none'}`);
-  out.push(`- Latencies are measured from the room message's \`createdAt\`: **enqueue** = native submit finished (Claude pipe write / \`codex queue\`), **turn start** = first assistant record after the message entered the transcript, **reply** = the fixture's \`roundtable_send\` reply (\`reply_to\` = the message) was created. Stats are p50 / p90 / max.`, '');
+  out.push(`- Latencies are measured from the room message's \`createdAt\`: **enqueue** = native submit finished (Claude pipe write / \`codex queue\` / \`agy agentapi send-message\`), **turn start** = first assistant record after the message entered the transcript, **reply** = the fixture's \`roundtable_send\` reply (\`reply_to\` = the message) was created. Stats are p50 / p90 / max.`, '');
 
   if (r.trials.length) {
     out.push('## Idle-wake trials', '', '| Harness | Trials | OK | Timeouts / failures | Enqueue (submit done) | Received (transcript) | Turn start | Reply |', '|---|---|---|---|---|---|---|---|');
-    for (const h of ['claude', 'codex']) {
+    for (const h of ['claude', 'codex', 'agy']) {
       const rows = r.trials.filter((t) => t.harness === h); if (!rows.length) continue;
       const ok = rows.filter((t) => t.outcome === 'ok').length;
       out.push(`| ${h} | ${rows.length} | ${ok} | ${rows.length - ok} | ${stats(rows, 'enqueueMs')} | ${stats(rows, 'receivedMs')} | ${stats(rows, 'turnStartMs')} | ${stats(rows, 'replyMs')} |`);

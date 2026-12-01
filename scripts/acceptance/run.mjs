@@ -1,6 +1,8 @@
 // 4.1 acceptance orchestrator (throwaway fixture sessions only — never Kevin's panes or our work sessions).
 //
-//   node scripts/acceptance/run.mjs [--claude 2] [--codex 0] [--trials 20] [--scenarios] [--soak-minutes 0] [--label x]
+//   node scripts/acceptance/run.mjs [--claude 2] [--codex 0] [--agy 0] [--trials 20] [--scenarios] [--soak-minutes 0] [--label x]
+//
+// agy fixtures (scripts/acceptance/agy-fixture.mjs) need VP_FIXTURE_BASE outside every repository.
 //
 // Starts fixtures in a scratch room (non-git dir + ROUNDTABLE_ROOT, see claude-fixture.mjs), acts as the human (client
 // 'tui'), and records per-message evidence: enqueue (createdAt → pipe/queue submit), turn start (transcript), reply
@@ -16,7 +18,7 @@ const argv = process.argv.slice(2);
 const opt = (k, d) => { const i = argv.indexOf(`--${k}`); return i < 0 ? d : argv[i + 1]; };
 const flag = (k) => argv.includes(`--${k}`);
 const cfg = {
-  claude: Number(opt('claude', 2)), codex: Number(opt('codex', 0)), trials: Number(opt('trials', 20)),
+  claude: Number(opt('claude', 2)), codex: Number(opt('codex', 0)), agy: Number(opt('agy', 0)), trials: Number(opt('trials', 20)),
   scenarios: flag('scenarios'), soakMinutes: Number(opt('soak-minutes', 0)), label: opt('label', 'run'),
   replyTimeoutMs: Number(opt('reply-timeout-ms', 180_000)),
 };
@@ -32,7 +34,10 @@ const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const root = makeRoot(cfg.label);
 const client = await RoomClient.connect(root, { client: 'tui' });
 const human = { kind: 'human' };
-const whoIs = async (name, sid) => (await client.request('who', {})).participants.some((p) => p.name === name && p.sessionId === sid);
+const who = async () => (await client.request('who', {})).participants;
+const whoIs = async (name, sid) => (await who()).some((p) => p.name === name && p.sessionId === sid);
+/** Every harness the runner knows, in report order. */
+const HARNESSES = ['claude', 'codex', 'agy'];
 const results = { config: { ...cfg, root, startedAt: new Date().toISOString() }, fixtures: [], trials: [], scenarios: [], soak: [], errors: [] };
 const fixtures = [];
 
@@ -95,16 +100,21 @@ try {
     const codex = await import(pathToFileURL(path).href);
     for (let i = 0; i < cfg.codex; i++) specs.push({ name: `fx${'cd'[i] ?? `c${i}`}`, kind: 'codex', start: codex.start });
   }
+  if (cfg.agy) {
+    if (!process.env.VP_FIXTURE_BASE) throw new Error('--agy needs VP_FIXTURE_BASE: a scratch folder outside every repository');
+    const agy = await import(pathToFileURL(resolve('scripts/acceptance/agy-fixture.mjs')).href);
+    for (let i = 0; i < cfg.agy; i++) specs.push({ name: `fx${'gh'[i] ?? `g${i}`}`, kind: 'agy', start: agy.start });
+  }
   for (const s of specs) {
     log('starting', s.kind, s.name);
-    const fx = s.kind === 'claude' ? await startClaude({ name: s.name, root, dist, whoIs }) : await s.start({ name: s.name, root, dist, whoIs });
+    const fx = s.kind === 'claude' ? await startClaude({ name: s.name, root, dist, whoIs }) : await s.start({ name: s.name, root, dist, whoIs, who, log });
     fixtures.push(fx);
     results.fixtures.push({ name: fx.name, harness: fx.harness, sessionId: fx.sessionId, pid: fx.pid ?? null });
   }
   const byName = (n) => fixtures.find((f) => f.name === n);
 
   // ---- idle-wake trials: N per harness, round-robin over that harness's fixtures ----
-  for (const harness of ['claude', 'codex']) {
+  for (const harness of HARNESSES) {
     const group = fixtures.filter((f) => f.harness === harness);
     for (let i = 0; group.length && i < cfg.trials; i++) results.trials.push(await directTrial(group[i % group.length], `wake trial ${harness} ${i + 1}`));
   }
@@ -176,10 +186,17 @@ try {
     await relay('same-harness reply (claude→claude)', claudes[0], claudes[1]);
     if (codexes.length > 1) await relay('same-harness reply (codex→codex)', codexes[0], codexes[1]);
     if (codexes.length) { await relay('cross-harness reply (claude→codex)', claudes[0], codexes[0]); await relay('cross-harness reply (codex→claude)', codexes[0], claudes[0]); }
+    // agy, mixed with both other harnesses (008.05).
+    const agys = fixtures.filter((f) => f.harness === 'agy');
+    if (agys.length > 1) await relay('same-harness reply (agy→agy)', agys[0], agys[1]);
+    if (agys.length) {
+      await relay('cross-harness reply (claude→agy)', claudes[0], agys[0]); await relay('cross-harness reply (agy→claude)', agys[0], claudes[0]);
+      if (codexes.length) { await relay('cross-harness reply (codex→agy)', codexes[0], agys[0]); await relay('cross-harness reply (agy→codex)', agys[0], codexes[0]); }
+    }
 
     // 5. Busy instance, per harness: a second message sent while the first turn is running is delivered after it
     //    (native queue-after-current-turn), both are answered, and per-recipient order holds (invariant 4).
-    for (const harness of ['claude', 'codex']) {
+    for (const harness of HARNESSES) {
       const fx = fixtures.find((f) => f.harness === harness);
       if (!fx) continue;
       await waitIdle(fx);
