@@ -240,9 +240,11 @@ export class RoomService {
           commitHandoff();
           // The same session joined again with a fresh handoff: release what waited for it. Only deliveries already
           // addressed to this very session; never redirected (invariant 5).
+          // A paused room keeps them held, as relabelQueued and retry do; a stop request is never held by pause.
+          const paused=this.ledger.roomState().paused;
           const released=this.ledger.transaction(()=>this.ledger.queued(name)
             .filter(d=>d.held&&d.waiting==='rebind_needed'&&d.target.harness===binding.harness&&d.target.sessionId===binding.session_id)
-            .map(d=>this.ledger.updateDelivery(d.messageId,d.recipient,v=>{v.held=false;v.waiting=null;})));
+            .map(d=>this.ledger.updateDelivery(d.messageId,d.recipient,v=>{v.held=paused&&this.ledger.read(d.messageId).message.kind!=='stop_request';v.waiting=null;})));
           for(const d of released)this.publish({type:'delivery.updated',delivery:d});
         }
         const state=(await this.participants()).find(participant=>participant.name===name)!;

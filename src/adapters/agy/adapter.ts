@@ -55,6 +55,7 @@ export class AgyAdapter implements DeliveryAdapter {
       throw new RoomError('bad_request', 'An agy join needs ANTIGRAVITY_LS_ADDRESS, ANTIGRAVITY_CSRF_TOKEN and ANTIGRAVITY_LS_VERSION from the agy shell.');
     }
     if (!isLocalAgyAddress(address)) throw new RoomError('bad_request', 'The agy language server address must be this machine (localhost:<port>).');
+    if (!/^[\x21-\x7e]{1,256}$/.test(token)) throw new RoomError('bad_request', 'The agy token is not a plain token (ANTIGRAVITY_CSRF_TOKEN).');
     if (!isQualifiedAgyVersion(version, this.options.qualifiedVersions)) {
       throw new RoomError(
         'bad_request',

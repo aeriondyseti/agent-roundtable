@@ -92,7 +92,10 @@ node probes/smoke-test.mjs                     the identity probe's own plumbing
 5. **Identity integrity.** Never infer a sender from the MCP server's own pid alone, cwd, clientInfo, a JSON-RPC id,
    or model-supplied text (a verified parent-pid registry lookup is valid), apart from the explicit
    declared-identity fallback, which is labelled. Never post an unbound agent's message as the human. Never redirect
-   an already-queued delivery to a different native session; deliveries snapshot their target.
+   an already-queued delivery to a different native session; deliveries snapshot their target. An agy caller is the
+   conversation in the harness-set `_meta["antigravity.google/conversation_id"]` with agy as the MCP server's parent,
+   or `ANTIGRAVITY_CONVERSATION_ID` with agy as the nearest harness ancestor (CLI); a shell join's delivery handoff
+   binds only after that session's own language server confirms the conversation (ADR-0023).
 6. **Secrets never leave memory.** Claude peer tokens (`.key` files, `CLAUDE_CODE_MESSAGING_TOKEN`) and agy scoped
    tokens (`ANTIGRAVITY_CSRF_TOKEN`, handed to the service by an agy shell's `roundtable join`) are never persisted,
    logged, returned by tools, or shown in the TUI.
