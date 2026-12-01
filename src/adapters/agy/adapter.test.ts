@@ -4,6 +4,8 @@ import { inspect } from 'node:util';
 import { AgyAdapter } from './adapter.js';
 import { AgyBinding, AgyBindings } from './bindings.js';
 import http from 'node:http';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { isLocalAgyAddress, loopbackAgyLanguageServer, loopbackPost, type AgyConversationResult, type AgyLanguageServer, type LoopbackPost, type LoopbackResponse } from './language-server.js';
 import { agyVersion, isQualifiedAgyVersion } from './version.js';
 
@@ -11,6 +13,16 @@ const CONV = '3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0';
 const TOKEN = 'secret-token-0123456789abcdef-012345';
 const target = { harness: 'agy' as const, sessionId: CONV };
 const handoff = { address: 'localhost:51656', token: TOKEN, version: 'cli-1.5.20' };
+/** An executable that does not exist: these adapters can never run the real agy. */
+const NEVER_RUNS = {
+  qualifiedVersions: '1.5.20',
+  maxEnvelopeChars: 15_000,
+  executable: path.join(tmpdir(), 'no-such-agy-dir', 'agy.exe'),
+  cwd: tmpdir(),
+  timeoutMs: 1000,
+  commandLineBudget: 30000,
+  maxOutputBytes: 65536,
+};
 
 function adapter(result: AgyConversationResult = { status: 'ok', runState: 'RUN_STATE_IDLE' }) {
   const calls: Array<{ address: string; token: string; conversationId: string }> = [];
@@ -21,7 +33,7 @@ function adapter(result: AgyConversationResult = { status: 'ok', runState: 'RUN_
     },
   };
   const bindings = new AgyBindings();
-  return { a: new AgyAdapter({ bindings, server, qualifiedVersions: '1.5.20', maxEnvelopeChars: 15_000 }), bindings, calls };
+  return { a: new AgyAdapter({ ...NEVER_RUNS, bindings, server }), bindings, calls };
 }
 
 test('agy versions: the cli- prefix is dropped, and only listed builds qualify', () => {

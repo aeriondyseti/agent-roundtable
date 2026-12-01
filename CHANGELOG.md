@@ -16,12 +16,17 @@ scheme is semver; versions follow semver from the next release.
 
 - agy (Antigravity CLI) sessions are recognised as callers: over MCP from the conversation id agy sends with every
   tool call (only when agy launched the room's MCP server), and from the CLI in an agy shell. An agy agent can join
-  the room; delivering to it comes in a later change (008.02).
+  the room (008.02).
 - `roundtable join` from an agy shell hands the room the session's delivery address and token. The room checks the
   agy build against `ROUNDTABLE_AGY_QUALIFIED_VERSIONS` (1.5.20) and that the session's own server confirms the
   conversation, and keeps them in memory only. After a room restart or an agy relaunch the agent shows
   `rebind_needed` and messages to it wait until it joins again from its shell. `roundtable_join` from agy says so
   (008.03).
+- Messages reach agy agents through their own agy process (`agy agentapi send-message`), into a running turn if the
+  agent is busy, and the room shows an agy agent idle or busy from its conversation's run state. A refused token or a
+  closed agy shows `rebind_needed` until the agent joins again from its shell. A send is refused, with nothing sent,
+  when the `agy` executable the room runs is not a qualified build (`ROUNDTABLE_AGY_QUALIFIED_VERSIONS`). New tunables:
+  `ROUNDTABLE_AGY_EXECUTABLE`, `ROUNDTABLE_AGY_COMMAND_LINE_BUDGET` and `ROUNDTABLE_AGY_MAX_OUTPUT_BYTES` (008.04).
 
 ### Changed
 
