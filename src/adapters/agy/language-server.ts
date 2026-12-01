@@ -49,6 +49,7 @@ export const loopbackPost: LoopbackPost = (address, path, headers, body, timeout
   new Promise((resolve, reject) => {
     const m = LOCAL.exec(address);
     if (!m) return reject(Object.assign(new Error('not a local address'), { code: 'ENOTLOCAL' }));
+    const fail = (code: string) => Object.assign(new Error(code), { code });
     const req = http.request(
       { host: m[1] === '[::1]' ? '::1' : m[1], port: Number(m[2]), path, method: 'POST', agent: false, timeout: timeoutMs,
         headers: { ...headers, 'Content-Length': String(Buffer.byteLength(body)) } },
@@ -57,14 +58,26 @@ export const loopbackPost: LoopbackPost = (address, path, headers, body, timeout
         let size = 0;
         res.on('data', (chunk: Buffer) => {
           size += chunk.length;
-          if (size <= MAX_RESPONSE_BYTES) chunks.push(chunk);
+          // Stop reading as soon as the answer is too large, instead of draining it.
+          if (size > MAX_RESPONSE_BYTES) return void req.destroy(fail('ERESPONSETOOLARGE'));
+          chunks.push(chunk);
         });
-        res.on('end', () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') }));
+        res.on('end', () => {
+          clearTimeout(deadline);
+          resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') });
+        });
         res.on('error', reject);
       },
     );
-    req.on('timeout', () => req.destroy(Object.assign(new Error('timed out'), { code: 'ETIMEDOUT' })));
-    req.on('error', reject);
+    // One deadline for the whole exchange: the socket timeout alone resets on every byte, so a server that trickles
+    // its answer could hold the join (and, since requests run one at a time, the room) indefinitely.
+    const deadline = setTimeout(() => req.destroy(fail('ETIMEDOUT')), timeoutMs);
+    deadline.unref();
+    req.on('timeout', () => req.destroy(fail('ETIMEDOUT')));
+    req.on('error', (err) => {
+      clearTimeout(deadline);
+      reject(err);
+    });
     req.end(body);
   });
 
