@@ -1,6 +1,7 @@
 // One agy session's local language server (008.01): Connect HTTP+JSON on localhost, authorised by that session's
-// scoped CSRF token. Read-only here (GetConversation). The token is sent only to a localhost address, and it never
-// appears in a result, an error or a log (invariant 6).
+// scoped CSRF token. Read-only here (GetConversation). The token is sent only to a loopback address, over a direct
+// connection: no proxy, no redirect. It never appears in a result, an error or a log (invariant 6).
+import http from 'node:http';
 
 export interface AgyEndpoint {
   /** `localhost:<port>` (ANTIGRAVITY_LS_ADDRESS): a random port per agy process. */
@@ -30,38 +31,75 @@ export function isLocalAgyAddress(address: string): boolean {
   return port > 0 && port < 65536;
 }
 
+export interface LoopbackResponse {
+  status: number;
+  body: string;
+}
+/** One POST to a loopback address. Injectable so tests need no network. */
+export type LoopbackPost = (address: string, path: string, headers: Record<string, string>, body: string, timeoutMs: number) => Promise<LoopbackResponse>;
+
+const MAX_RESPONSE_BYTES = 1 << 20;
+
+/**
+ * A direct connection (`agent: false`): Node's environment proxy (NODE_USE_ENV_PROXY with HTTP_PROXY) routes even
+ * loopback requests through the proxy, which would carry the token off this machine. node:http never follows a
+ * redirect, so a 3xx can't carry it elsewhere either.
+ */
+export const loopbackPost: LoopbackPost = (address, path, headers, body, timeoutMs) =>
+  new Promise((resolve, reject) => {
+    const m = LOCAL.exec(address);
+    if (!m) return reject(Object.assign(new Error('not a local address'), { code: 'ENOTLOCAL' }));
+    const req = http.request(
+      { host: m[1] === '[::1]' ? '::1' : m[1], port: Number(m[2]), path, method: 'POST', agent: false, timeout: timeoutMs,
+        headers: { ...headers, 'Content-Length': String(Buffer.byteLength(body)) } },
+      (res) => {
+        const chunks: Buffer[] = [];
+        let size = 0;
+        res.on('data', (chunk: Buffer) => {
+          size += chunk.length;
+          if (size <= MAX_RESPONSE_BYTES) chunks.push(chunk);
+        });
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') }));
+        res.on('error', reject);
+      },
+    );
+    req.on('timeout', () => req.destroy(Object.assign(new Error('timed out'), { code: 'ETIMEDOUT' })));
+    req.on('error', reject);
+    req.end(body);
+  });
+
+/** Only an error code, never a message: header errors can echo the header value, which is the token. */
 function errorCode(err: unknown): string {
+  const own = typeof err === 'object' && err !== null ? (err as { code?: unknown }).code : undefined;
   const cause = err instanceof Error ? (err as Error & { cause?: unknown }).cause : undefined;
-  const code = typeof cause === 'object' && cause !== null ? (cause as { code?: unknown }).code : undefined;
-  if (typeof code === 'string' && /^[A-Z_]{2,40}$/.test(code)) return code;
+  const nested = typeof cause === 'object' && cause !== null ? (cause as { code?: unknown }).code : undefined;
+  for (const code of [own, nested]) if (typeof code === 'string' && /^[A-Z_]{2,40}$/.test(code)) return code;
   return err instanceof Error && /^[A-Za-z]{1,40}$/.test(err.name) ? err.name : 'request failed';
 }
 
-export function fetchAgyLanguageServer(timeoutMs: number, fetchImpl: typeof fetch = fetch): AgyLanguageServer {
+export function loopbackAgyLanguageServer(timeoutMs: number, post: LoopbackPost = loopbackPost): AgyLanguageServer {
   return {
     async getConversation(endpoint, conversationId) {
       if (!isLocalAgyAddress(endpoint.address)) return { status: 'error', detail: 'not a local address' };
-      let res: Response;
+      let res: LoopbackResponse;
       try {
-        res = await fetchImpl(`http://${endpoint.address}/product.v1.ConversationService/GetConversation`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'Connect-Protocol-Version': '1', 'x-antigravity-csrf-token': endpoint.token },
-          body: JSON.stringify({ conversationId }),
-          signal: AbortSignal.timeout(timeoutMs),
-          // Never follow a redirect: fetch keeps custom headers across origins, so the token would leave loopback.
-          redirect: 'manual',
-        });
+        res = await post(
+          endpoint.address,
+          '/product.v1.ConversationService/GetConversation',
+          { 'Content-Type': 'application/json', 'Connect-Protocol-Version': '1', 'x-antigravity-csrf-token': endpoint.token },
+          JSON.stringify({ conversationId }),
+          timeoutMs,
+        );
       } catch (err) {
-        // Only a code, never the error's message: header errors echo the header value, which is the token.
         return { status: 'unreachable', detail: errorCode(err) };
       }
-      if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400)) return { status: 'error', detail: 'unexpected redirect' };
+      if (res.status >= 300 && res.status < 400) return { status: 'error', detail: 'unexpected redirect' };
       if (res.status === 401 || res.status === 403) return { status: 'unauthenticated', detail: `HTTP ${res.status}` };
       if (res.status === 404) return { status: 'not_found', detail: 'HTTP 404' };
-      if (!res.ok) return { status: 'error', detail: `HTTP ${res.status}` };
+      if (res.status < 200 || res.status >= 300) return { status: 'error', detail: `HTTP ${res.status}` };
       let body: unknown;
       try {
-        body = await res.json();
+        body = JSON.parse(res.body);
       } catch {
         return { status: 'error', detail: 'unreadable response' };
       }

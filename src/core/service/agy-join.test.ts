@@ -132,3 +132,22 @@ test('review J2: a rejoin while the room is paused keeps the waiting deliveries 
     await room.close();
   }
 });
+
+test('review K3: with a handoff held but sending not built, deliveries wait once and gather no attempts', async (t) => {
+  const root = await fixture(t);
+  const room = new RoomService(root, [agyAdapter()], { sendHoldMs: 0 });
+  try {
+    room.dispatcher.start();
+    await call(room, 'join', { name: 'agy1', native, handoff });
+    const sent = await call(room, 'send', { caller: { kind: 'human' }, to: ['agy1'], body: 'hello' });
+    await room.dispatcher.idle();
+    await room.dispatcher.kick();
+    await room.dispatcher.idle();
+    const d = room.ledger.findDelivery(sent.message.id, 'agy1')!;
+    assert.equal(d.state, 'queued');
+    assert.equal(d.waiting, 'offline');
+    assert.equal(d.attempts.length, 0, 'no send was tried, so none is recorded');
+  } finally {
+    await room.close();
+  }
+});
