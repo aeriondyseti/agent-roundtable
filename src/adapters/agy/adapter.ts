@@ -5,7 +5,7 @@ import type { TargetSnapshot } from '../../contracts/domain.js';
 import { RoomError } from '../../contracts/errors.js';
 import type { RoomConfig } from '../../core/config.js';
 import { AgyBinding, AgyBindings } from './bindings.js';
-import { fetchAgyLanguageServer, isLocalAgyAddress, type AgyLanguageServer } from './language-server.js';
+import { loopbackAgyLanguageServer, isLocalAgyAddress, type AgyLanguageServer } from './language-server.js';
 import { agyVersion, isQualifiedAgyVersion, qualifiedAgyVersions } from './version.js';
 
 export interface AgyOptions {
@@ -19,7 +19,7 @@ export interface AgyOptions {
 export function agyOptionsFrom(config: RoomConfig): AgyOptions {
   return {
     bindings: new AgyBindings(),
-    server: fetchAgyLanguageServer(config.agyRpcTimeoutMs),
+    server: loopbackAgyLanguageServer(config.agyRpcTimeoutMs),
     qualifiedVersions: config.agyQualifiedVersions,
     maxEnvelopeChars: config.agyMaxEnvelopeChars,
   };
@@ -73,7 +73,8 @@ export class AgyAdapter implements DeliveryAdapter {
 
   async probe(target: TargetSnapshot): Promise<LivenessProbe> {
     if (!this.options.bindings.get(target.sessionId)) return { liveness: 'rebind_needed', activity: 'unknown', detail: REJOIN };
-    return { liveness: 'unknown', activity: 'unknown', detail: 'agy liveness is not read yet' };
+    // Until sending is built (008.04): offline makes the dispatcher wait once, instead of trying a send each poll.
+    return { liveness: 'offline', activity: 'unknown', detail: 'agy delivery is not built yet' };
   }
 
   async submit(request: SubmitRequest): Promise<SubmitResult> {

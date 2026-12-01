@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { inspect } from 'node:util';
 import { AgyAdapter } from './adapter.js';
 import { AgyBinding, AgyBindings } from './bindings.js';
-import { fetchAgyLanguageServer, isLocalAgyAddress, type AgyConversationResult, type AgyLanguageServer } from './language-server.js';
+import http from 'node:http';
+import { isLocalAgyAddress, loopbackAgyLanguageServer, loopbackPost, type AgyConversationResult, type AgyLanguageServer, type LoopbackPost, type LoopbackResponse } from './language-server.js';
 import { agyVersion, isQualifiedAgyVersion } from './version.js';
 
 const CONV = '3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0';
@@ -76,44 +77,59 @@ test('the token never shows when a handoff is serialised or inspected', () => {
 });
 
 test('the language-server client sends the token only to a loopback address and reads the run state', async () => {
-  const seen: Array<{ url: string; token: string | null }> = [];
-  const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
-  let next = reply(200, { id: CONV.toUpperCase(), state: { runState: 'RUN_STATE_RUNNING' } });
-  const fake = (async (url: string | URL | Request, init?: RequestInit) => {
-    seen.push({ url: String(url), token: new Headers(init?.headers).get('x-antigravity-csrf-token') });
+  const seen: Array<{ address: string; path: string; token: string | undefined }> = [];
+  let next: LoopbackResponse = { status: 200, body: JSON.stringify({ id: CONV.toUpperCase(), state: { runState: 'RUN_STATE_RUNNING' } }) };
+  const post: LoopbackPost = async (address, path, headers) => {
+    seen.push({ address, path, token: headers['x-antigravity-csrf-token'] });
     return next;
-  }) as typeof fetch;
-  const server = fetchAgyLanguageServer(1000, fake);
+  };
+  const server = loopbackAgyLanguageServer(1000, post);
   assert.deepEqual(await server.getConversation({ address: 'localhost:51656', token: TOKEN }, CONV), { status: 'ok', runState: 'RUN_STATE_RUNNING' });
-  assert.deepEqual(seen, [{ url: 'http://localhost:51656/product.v1.ConversationService/GetConversation', token: TOKEN }]);
-  next = reply(401, { code: 'unauthenticated' });
+  assert.deepEqual(seen, [{ address: 'localhost:51656', path: '/product.v1.ConversationService/GetConversation', token: TOKEN }]);
+  next = { status: 401, body: '{"code":"unauthenticated"}' };
   assert.equal((await server.getConversation({ address: 'localhost:51656', token: 'wrong' }, CONV)).status, 'unauthenticated');
-  next = reply(200, { id: '00000000-0000-4000-8000-000000000000' });
+  next = { status: 200, body: JSON.stringify({ id: '00000000-0000-4000-8000-000000000000' }) };
   assert.equal((await server.getConversation({ address: 'localhost:51656', token: TOKEN }, CONV)).status, 'not_found');
+  next = { status: 307, body: '' };
+  assert.deepEqual(await server.getConversation({ address: 'localhost:51656', token: TOKEN }, CONV), { status: 'error', detail: 'unexpected redirect' });
   const before = seen.length;
   assert.equal((await server.getConversation({ address: 'example.com:443', token: TOKEN }, CONV)).status, 'error');
   assert.equal(seen.length, before, 'no request leaves the machine');
 });
 
-test('review J1, J3: no redirect is followed, and a network error never carries the token', async () => {
-  let redirect: RequestInit['redirect'];
-  const redirecting = (async (_url: string | URL | Request, init?: RequestInit) => {
-    redirect = init?.redirect;
-    return new Response(null, { status: 307, headers: { location: 'http://example.com/' } });
-  }) as typeof fetch;
-  const r = await fetchAgyLanguageServer(1000, redirecting).getConversation({ address: 'localhost:51656', token: TOKEN }, CONV);
-  assert.equal(redirect, 'manual', 'fetch is told not to follow redirects');
-  assert.deepEqual(r, { status: 'error', detail: 'unexpected redirect' });
-  const echoing = (async () => {
+test('review J3: a network error never carries the token, only a code', async () => {
+  const echoing: LoopbackPost = async () => {
     throw new TypeError(`Headers.append: "${TOKEN}" is an invalid header value.`);
-  }) as typeof fetch;
-  const failed = await fetchAgyLanguageServer(1000, echoing).getConversation({ address: 'localhost:51656', token: TOKEN }, CONV);
+  };
+  const failed = await loopbackAgyLanguageServer(1000, echoing).getConversation({ address: 'localhost:51656', token: TOKEN }, CONV);
   assert.equal(failed.status, 'unreachable');
   assert.doesNotMatch(JSON.stringify(failed), new RegExp(TOKEN));
-  const refused = (async () => {
-    throw new TypeError('fetch failed', { cause: Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }) });
-  }) as typeof fetch;
-  assert.deepEqual(await fetchAgyLanguageServer(1000, refused).getConversation({ address: 'localhost:51656', token: TOKEN }, CONV), { status: 'unreachable', detail: 'ECONNREFUSED' });
+  const refused: LoopbackPost = async () => {
+    throw Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:1'), { code: 'ECONNREFUSED' });
+  };
+  assert.deepEqual(await loopbackAgyLanguageServer(1000, refused).getConversation({ address: 'localhost:1', token: TOKEN }, CONV), { status: 'unreachable', detail: 'ECONNREFUSED' });
+});
+
+test('review K1, J1: the real client talks to the loopback server directly and never follows its redirect', async (t) => {
+  const hits: Array<{ path: string | undefined; token: string | string[] | undefined; body: string }> = [];
+  const srv = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      hits.push({ path: req.url, token: req.headers['x-antigravity-csrf-token'], body });
+      if (req.url === '/redirect-me') return void res.writeHead(307, { location: 'http://example.com/' }).end();
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ id: CONV, state: { runState: 'RUN_STATE_IDLE' } }));
+    });
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  t.after(() => new Promise<void>((r) => srv.close(() => r())));
+  const port = (srv.address() as { port: number }).port;
+  const server = loopbackAgyLanguageServer(2000);
+  assert.deepEqual(await server.getConversation({ address: `127.0.0.1:${port}`, token: TOKEN }, CONV), { status: 'ok', runState: 'RUN_STATE_IDLE' });
+  assert.deepEqual(hits, [{ path: '/product.v1.ConversationService/GetConversation', token: TOKEN, body: JSON.stringify({ conversationId: CONV }) }]);
+  const redirected = await loopbackPost(`127.0.0.1:${port}`, '/redirect-me', { 'x-antigravity-csrf-token': TOKEN }, '{}', 2000);
+  assert.equal(redirected.status, 307, 'the 307 is returned to the caller, not followed');
+  assert.equal(hits.length, 2);
 });
 
 test('review J3: a token that is not plain visible ASCII is refused before any request', async () => {
