@@ -28,6 +28,14 @@ export interface RoomMcpOptions {
 }
 
 const READ_DEFAULT = 20;
+
+/** What a harness's agent must still do after roundtable_join (exhaustive; agy only: ADR-0023). */
+const JOIN_HINT: Record<Harness, (name: string) => string> = {
+  claude: () => '',
+  codex: () => '',
+  agy: (name) =>
+    `\nIf you have not yet, also run \`roundtable join --as ${name}\` from your shell: it hands the room your delivery address, and messages reach you only after that (again after the room or agy restarts).`,
+};
 const READ_MAX = 100;
 
 export function createRoomMcpServer(options: RoomMcpOptions): McpServer {
@@ -303,10 +311,7 @@ export function createRoomMcpServer(options: RoomMcpOptions): McpServer {
         const verb = res.created ? 'Joined' : res.rebound ? 'Rebound' : 'Already joined';
         // agy: the room can only deliver through the agent's own language server, whose address and token exist in its
         // shell, not here (ADR-0023). Until the agent joins from that shell, its deliveries wait.
-        const agyHint =
-          res.registration.harness === 'agy'
-            ? `\nTo receive room messages, also run \`roundtable join --as ${res.registration.name}\` from your shell (it hands the room your delivery address); until then, messages to you wait.`
-            : '';
+        const agyHint = JOIN_HINT[res.registration.harness](res.registration.name);
         return text(`${verb} as "${res.registration.name}" (${res.registration.harness}). Others can now reach you with to: "${res.registration.name}".${agyHint}${who.note ? `\nNote: ${who.note}` : ''}`);
       }),
   );

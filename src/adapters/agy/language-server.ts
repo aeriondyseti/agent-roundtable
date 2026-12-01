@@ -30,6 +30,13 @@ export function isLocalAgyAddress(address: string): boolean {
   return port > 0 && port < 65536;
 }
 
+function errorCode(err: unknown): string {
+  const cause = err instanceof Error ? (err as Error & { cause?: unknown }).cause : undefined;
+  const code = typeof cause === 'object' && cause !== null ? (cause as { code?: unknown }).code : undefined;
+  if (typeof code === 'string' && /^[A-Z_]{2,40}$/.test(code)) return code;
+  return err instanceof Error && /^[A-Za-z]{1,40}$/.test(err.name) ? err.name : 'request failed';
+}
+
 export function fetchAgyLanguageServer(timeoutMs: number, fetchImpl: typeof fetch = fetch): AgyLanguageServer {
   return {
     async getConversation(endpoint, conversationId) {
@@ -41,10 +48,14 @@ export function fetchAgyLanguageServer(timeoutMs: number, fetchImpl: typeof fetc
           headers: { 'Content-Type': 'application/json', 'Connect-Protocol-Version': '1', 'x-antigravity-csrf-token': endpoint.token },
           body: JSON.stringify({ conversationId }),
           signal: AbortSignal.timeout(timeoutMs),
+          // Never follow a redirect: fetch keeps custom headers across origins, so the token would leave loopback.
+          redirect: 'manual',
         });
       } catch (err) {
-        return { status: 'unreachable', detail: err instanceof Error ? err.message : String(err) };
+        // Only a code, never the error's message: header errors echo the header value, which is the token.
+        return { status: 'unreachable', detail: errorCode(err) };
       }
+      if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400)) return { status: 'error', detail: 'unexpected redirect' };
       if (res.status === 401 || res.status === 403) return { status: 'unauthenticated', detail: `HTTP ${res.status}` };
       if (res.status === 404) return { status: 'not_found', detail: 'HTTP 404' };
       if (!res.ok) return { status: 'error', detail: `HTTP ${res.status}` };

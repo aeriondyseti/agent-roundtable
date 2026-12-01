@@ -108,3 +108,27 @@ test('a harness without a handoff hook refuses one', async (t) => {
     await room.close();
   }
 });
+
+test('review J2: a rejoin while the room is paused keeps the waiting deliveries held', async (t) => {
+  const root = await fixture(t);
+  const first = new RoomService(root, [agyAdapter()]);
+  try {
+    await call(first, 'join', { name: 'agy1', native, handoff });
+  } finally {
+    await first.close();
+  }
+  const room = new RoomService(root, [agyAdapter()], { sendHoldMs: 0 });
+  try {
+    room.dispatcher.start();
+    const sent = await call(room, 'send', { caller: { kind: 'human' }, to: ['agy1'], body: 'later' });
+    await room.dispatcher.idle();
+    assert.equal(room.ledger.findDelivery(sent.message.id, 'agy1')!.waiting, 'rebind_needed');
+    await call(room, 'pause', { caller: { kind: 'human' } });
+    await call(room, 'join', { name: 'agy1', native, handoff });
+    const d = room.ledger.findDelivery(sent.message.id, 'agy1')!;
+    assert.equal(d.waiting, null, 'no longer waiting for a rejoin');
+    assert.equal(d.held, true, 'but still held by the pause');
+  } finally {
+    await room.close();
+  }
+});

@@ -94,3 +94,36 @@ test('the language-server client sends the token only to a loopback address and 
   assert.equal((await server.getConversation({ address: 'example.com:443', token: TOKEN }, CONV)).status, 'error');
   assert.equal(seen.length, before, 'no request leaves the machine');
 });
+
+test('review J1, J3: no redirect is followed, and a network error never carries the token', async () => {
+  let redirect: RequestInit['redirect'];
+  const redirecting = (async (_url: string | URL | Request, init?: RequestInit) => {
+    redirect = init?.redirect;
+    return new Response(null, { status: 307, headers: { location: 'http://example.com/' } });
+  }) as typeof fetch;
+  const r = await fetchAgyLanguageServer(1000, redirecting).getConversation({ address: 'localhost:51656', token: TOKEN }, CONV);
+  assert.equal(redirect, 'manual', 'fetch is told not to follow redirects');
+  assert.deepEqual(r, { status: 'error', detail: 'unexpected redirect' });
+  const echoing = (async () => {
+    throw new TypeError(`Headers.append: "${TOKEN}" is an invalid header value.`);
+  }) as typeof fetch;
+  const failed = await fetchAgyLanguageServer(1000, echoing).getConversation({ address: 'localhost:51656', token: TOKEN }, CONV);
+  assert.equal(failed.status, 'unreachable');
+  assert.doesNotMatch(JSON.stringify(failed), new RegExp(TOKEN));
+  const refused = (async () => {
+    throw new TypeError('fetch failed', { cause: Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }) });
+  }) as typeof fetch;
+  assert.deepEqual(await fetchAgyLanguageServer(1000, refused).getConversation({ address: 'localhost:51656', token: TOKEN }, CONV), { status: 'unreachable', detail: 'ECONNREFUSED' });
+});
+
+test('review J3: a token that is not plain visible ASCII is refused before any request', async () => {
+  const { a, calls } = adapter();
+  for (const token of ['Qz9\r\nX-Evil: 1', 'Qz9 en', 'Qz9'.repeat(86)]) {
+    await assert.rejects(a.acceptHandoff(target, { ...handoff, token }), (err: Error) => {
+      assert.match(err.message, /not a plain token/);
+      assert.doesNotMatch(err.message, /Qz9/);
+      return true;
+    });
+  }
+  assert.equal(calls.length, 0);
+});
