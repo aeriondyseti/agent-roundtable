@@ -190,3 +190,11 @@ test('readNew skips unparsable lines and reports missing files', async () => {
   const c2 = { path: small, offset: 0 };
   assert.equal((await readNew(c2, 10)).skippedLines, 1, 'an over-long line is skipped, not stalled on');
 });
+
+test('agy usage is reported as unavailable from its own source, never read as another harness', async () => {
+  const o = new UsageObserver({ claudeProjectsDir: 'X:/nowhere', codexSessionsDir: 'X:/nowhere', staleMs: 15 * 60_000 });
+  const s = await o.snapshot({ harness: 'agy', sessionId: '3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0' });
+  assert.equal(s.status, 'unavailable');
+  assert.equal(s.source, 'agy-transcript');
+  assert.equal(s.cumulative, null);
+});

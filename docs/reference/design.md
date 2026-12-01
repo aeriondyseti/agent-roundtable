@@ -95,8 +95,10 @@ Key design choices:
 4. **Caller identity is derived, never trusted from input.**
    - Codex MCP: `params._meta.threadId` on each call.
    - Claude MCP: the parent pid's `~/.claude/sessions` entry, with `CLAUDE_CODE_SESSION_ID` as a cross-check.
-   - CLI: `CODEX_THREAD_ID`, or a walk up the process tree to a Claude session. A declared `--as` name is a fallback
-     only when detection is unavailable.
+   - agy MCP: `params._meta["antigravity.google/conversation_id"]` on each call, accepted only when the MCP server's
+     parent process is agy.
+   - CLI: `CODEX_THREAD_ID`; `ANTIGRAVITY_CONVERSATION_ID` with agy as an ancestor; or a walk up the process tree to a
+     Claude session. A declared `--as` name is a fallback only when detection is unavailable.
 5. **Minimal registry.** `session.toml` holds only harness and session id. Everything else (pids, pipes, keys,
    executables, cwd) is derived at send time.
 6. **Pause is cooperative.** It holds future deliveries and sends one stop-request message, which is exempt from the

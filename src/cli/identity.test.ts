@@ -37,3 +37,21 @@ test('Windows desktop root accepts human shells without following an exited Expl
  names.delete(20);
  await assert.rejects(cliCaller(null,deps),/ancestry is incomplete/);
 });
+
+test('CLI: an agy shell is identified by ANTIGRAVITY_CONVERSATION_ID, only with agy as an ancestor',async t=>{
+ const root=await mkdtemp(path.join(tmpdir(),'room-cli-agy-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const conv='3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0';
+ const chain=new Map([[10,{name:'node.exe',ppid:20}],[20,{name:'powershell.exe',ppid:30}],[30,{name:'agy.exe',ppid:40}],[40,{name:'WindowsTerminal.exe',ppid:50}]]);
+ const deps:IdentityDeps={env:{ANTIGRAVITY_CONVERSATION_ID:conv.toUpperCase()},ownParentPid:10,processInfo:async pid=>chain.get(pid)??null,claudeRegistry:{sessionsDir:root,isPidAlive:()=>true,processStartTime:async()=> '123',pidDomain:'test'}};
+ assert.deepEqual(await cliCaller('agy1',deps),{kind:'agent',native:{harness:'agy',sessionId:conv,source:'agy-env'},declaredName:'agy1'});
+ // agy without its conversation variable: an agent with no identity, never the human.
+ await assert.rejects(cliCaller(null,{...deps,env:{}}),/Agent context/);
+ await assert.rejects(cliCaller(null,{...deps,env:{ANTIGRAVITY_CONVERSATION_ID:'nope'}}),/Agent context/);
+ // The variable alone, with no agy ancestor (inherited by some other shell), is not agy evidence.
+ const noAgy=new Map([[10,{name:'pwsh.exe',ppid:20}],[20,{name:'WindowsTerminal.exe',ppid:30}],[30,{name:'explorer.exe',ppid:40}]]);
+ assert.deepEqual(await cliCaller(null,{...deps,processInfo:async pid=>noAgy.get(pid)??null}),{kind:'human'});
+ // A Claude session started from an agy shell inherits the variable; with no live Claude record below agy, the
+ // nearest harness (Claude) is the caller, so this is an agent without an identity, never the agy conversation.
+ const claudeUnderAgy=new Map([[10,{name:'bash.exe',ppid:20}],[20,{name:'claude.exe',ppid:30}],[30,{name:'pwsh.exe',ppid:40}],[40,{name:'agy.exe',ppid:50}]]);
+ await assert.rejects(cliCaller(null,{...deps,processInfo:async pid=>claudeUnderAgy.get(pid)??null}),/Agent context/);
+});

@@ -3,7 +3,7 @@ import { open, readFile, rename, unlink, mkdir, copyFile } from 'node:fs/promise
 import { constants } from 'node:fs';
 import path from 'node:path';
 import { parse, stringify } from 'smol-toml';
-import { isValidParticipantName, type Harness } from '../../contracts/domain.js';
+import { HARNESSES, isHarness, isValidParticipantName, type Harness } from '../../contracts/domain.js';
 import { loadConfig } from '../config.js';
 import { RoomError } from '../../contracts/errors.js';
 
@@ -16,8 +16,8 @@ const code = (e: unknown) => (e as NodeJS.ErrnoException).code;
 const equal = (a: Binding, b: Binding) => a.harness === b.harness && a.session_id === b.session_id;
 function binding(v: unknown): Binding {
   if (!object(v) || Object.keys(v).sort().join(',') !== 'harness,session_id' ||
-      (v.harness !== 'codex' && v.harness !== 'claude') || typeof v.session_id !== 'string' || !idPattern.test(v.session_id)) {
-    throw new RoomError('bad_request', 'Invalid participant: use only harness (codex or claude) and a native session_id UUID.');
+      !isHarness(v.harness) || typeof v.session_id !== 'string' || !idPattern.test(v.session_id)) {
+    throw new RoomError('bad_request', `Invalid participant: use only harness (${HARNESSES.join(', ')}) and a native session_id UUID.`);
   }
   return { harness: v.harness, session_id: v.session_id.toLowerCase() };
 }

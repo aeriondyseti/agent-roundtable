@@ -12,6 +12,12 @@ scheme is semver; versions follow semver from the next release.
 
 ## [Unreleased]
 
+### Added
+
+- agy (Antigravity CLI) sessions are recognised as callers: over MCP from the conversation id agy sends with every
+  tool call (only when agy launched the room's MCP server), and from the CLI in an agy shell. An agy agent can join
+  the room; delivering to it comes in a later change (008.02).
+
 ### Changed
 
 - After a `baseline`, the `roundtable_inbox` result, its description and the room skill tell the agent to keep the
