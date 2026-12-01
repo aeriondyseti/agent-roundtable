@@ -9,11 +9,7 @@ export function isHarness(value: unknown): value is Harness {
   return typeof value === 'string' && (HARNESSES as readonly string[]).includes(value);
 }
 
-/**
- * Every branch on the harness is exhaustive (Kevin, 2026-11-30): a `switch` over `Harness` ends in
- * `default: return unhandledHarness(h)`, or a `Record<Harness, …>` is used, so adding a harness is a compile error
- * everywhere it must be handled, never a silent fall-through to another harness.
- */
+/** The `default` of an exhaustive `switch` over `Harness` (the rule is in AGENTS.md, Conventions). */
 export function unhandledHarness(harness: never): never {
   throw new Error(`Unhandled harness: ${String(harness)}`);
 }
