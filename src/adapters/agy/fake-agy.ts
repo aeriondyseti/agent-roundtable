@@ -19,6 +19,7 @@ export interface FakeAgyRun {
 
 const SCRIPT = `import fs from 'node:fs';
 const args = process.argv.slice(2);
+if (args[0] === '--version') { console.log(process.env.FAKE_AGY_VERSION ?? '1.5.20'); process.exit(0); }
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => /^ANTIGRAVITY_/i.test(k)));
 fs.appendFileSync(process.env.FAKE_AGY_CAPTURE, JSON.stringify({ argv: args, env }) + '\\n');
 const mode = process.env.FAKE_AGY_MODE;
@@ -34,7 +35,7 @@ out({ response: { sendMessage: { recipientId: recipient, content: args[3] } } })
 
 export async function fakeAgy(
   t: TestContext,
-  options: { mode?: FakeAgyMode; probe?: AgyConversationResult; server?: AgyLanguageServer; timeoutMs?: number } = {},
+  options: { mode?: FakeAgyMode; probe?: AgyConversationResult; server?: AgyLanguageServer; timeoutMs?: number; version?: string } = {},
 ) {
   const root = await mkdtemp(path.join(tmpdir(), 'room-fake agy '));
   t.after(() => rm(root, { recursive: true, force: true, maxRetries: 10 }));
@@ -51,7 +52,7 @@ export async function fakeAgy(
     executable: process.execPath,
     prefixArgs: [script],
     cwd: root,
-    env: { ...process.env, FAKE_AGY_CAPTURE: capture, FAKE_AGY_MODE: options.mode ?? 'ok' },
+    env: { ...process.env, FAKE_AGY_CAPTURE: capture, FAKE_AGY_MODE: options.mode ?? 'ok', FAKE_AGY_VERSION: options.version ?? '1.5.20' },
     timeoutMs: options.timeoutMs ?? (options.mode === 'timeout' ? 200 : 5000),
     commandLineBudget: 30000,
     maxOutputBytes: 65536,

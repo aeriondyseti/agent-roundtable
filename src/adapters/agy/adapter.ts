@@ -2,6 +2,7 @@
 // recipient's own agy process with `agy agentapi send-message` (an argv array; the address and token only in the
 // child's environment), and liveness from that session's language server (GetConversation run state).
 import { execFile } from 'node:child_process';
+import { stat } from 'node:fs/promises';
 import type { DeliveryAdapter, LivenessProbe, SubmitRequest, SubmitResult } from '../../contracts/adapter.js';
 import type { TargetSnapshot } from '../../contracts/domain.js';
 import { RoomError } from '../../contracts/errors.js';
@@ -9,7 +10,7 @@ import type { RoomConfig } from '../../core/config.js';
 import { resolveCodexExecutable, windowsCommandLineLength } from '../codex/adapter.js';
 import { AgyBinding, AgyBindings } from './bindings.js';
 import { loopbackAgyLanguageServer, isLocalAgyAddress, type AgyConversationResult, type AgyLanguageServer } from './language-server.js';
-import { agyVersion, isQualifiedAgyVersion, qualifiedAgyVersions } from './version.js';
+import { agyVersion, isQualifiedAgyVersion, qualifiedAgyVersions, versionInOutput } from './version.js';
 
 export interface AgyOptions {
   bindings: AgyBindings;
@@ -56,10 +57,10 @@ function field(handoff: Record<string, unknown>, key: string): string | null {
  * The room service's environment without any ANTIGRAVITY_* variable: a service started from an agy shell inherits
  * that shell's, and agy would read them as the sender. Only the recipient's address and token are added back.
  */
-function childEnv(base: NodeJS.ProcessEnv, address: string, token: string): NodeJS.ProcessEnv {
+function childEnv(base: NodeJS.ProcessEnv, endpoint: { address: string; token: string } | null): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(base)) if (!/^ANTIGRAVITY_/i.test(key)) env[key] = value;
-  return { ...env, ANTIGRAVITY_LS_ADDRESS: address, ANTIGRAVITY_CSRF_TOKEN: token };
+  return endpoint ? { ...env, ANTIGRAVITY_LS_ADDRESS: endpoint.address, ANTIGRAVITY_CSRF_TOKEN: endpoint.token } : env;
 }
 
 /** agy's `{ "error": "rpc error: code = X desc = …" }`: only the gRPC code is read, never echoed text. */
@@ -115,11 +116,26 @@ function probeFrom(result: AgyConversationResult): LivenessProbe {
   }
 }
 
+/** Runs `agy --version` with no ANTIGRAVITY_* variable in its environment (no token). */
+function runVersion(executable: string, prefixArgs: string[], cwd: string, env: NodeJS.ProcessEnv, timeoutMs: number): Promise<string | null> {
+  return new Promise((resolve) => {
+    try {
+      execFile(executable, [...prefixArgs, '--version'], { cwd, env: childEnv(env, null), windowsHide: true, timeout: timeoutMs, maxBuffer: 4096 }, (error, stdout) =>
+        resolve(error ? null : versionInOutput(stdout)),
+      );
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
 export class AgyAdapter implements DeliveryAdapter {
   readonly harness = 'agy' as const;
   readonly maxEnvelopeChars: number;
   readonly executable: string | null;
   private readonly env: NodeJS.ProcessEnv;
+  /** The last `agy --version` answer, keyed by the executable's size and modification time. */
+  private checkedBuild: { key: string; version: string | null } | null = null;
 
   constructor(private readonly options: AgyOptions) {
     this.env = { ...(options.env ?? process.env) };
@@ -164,6 +180,16 @@ export class AgyAdapter implements DeliveryAdapter {
     return () => this.options.bindings.set(target.sessionId, binding);
   }
 
+  /** The executable's build, asked again whenever the file changes (agy can update itself in place). */
+  private async executableVersion(): Promise<string | null> {
+    const info = await stat(this.executable!).catch(() => null);
+    const key = info ? `${info.size}:${info.mtimeMs}:${(this.options.prefixArgs ?? []).join('|')}` : null;
+    if (key && this.checkedBuild?.key === key) return this.checkedBuild.version;
+    const version = await runVersion(this.executable!, this.options.prefixArgs ?? [], this.options.cwd, this.env, this.options.timeoutMs);
+    if (key && version) this.checkedBuild = { key, version };
+    return version;
+  }
+
   async probe(target: TargetSnapshot): Promise<LivenessProbe> {
     const binding = this.options.bindings.get(target.sessionId);
     if (!binding) return { liveness: 'rebind_needed', activity: 'unknown', detail: REJOIN };
@@ -187,6 +213,17 @@ export class AgyAdapter implements DeliveryAdapter {
         error: { code: 'service_unavailable', message: 'The native agy executable was not found.', hint: 'Install agy on PATH, or set ROUNDTABLE_AGY_EXECUTABLE to the native executable.' },
       };
     }
+    const build = await this.executableVersion();
+    if (!build || !isQualifiedAgyVersion(build, this.options.qualifiedVersions)) {
+      return {
+        status: 'failed',
+        error: {
+          code: 'service_unavailable',
+          message: build ? `The agy executable the room runs is ${build}, which is not qualified; nothing was sent.` : 'The agy executable did not report its version; nothing was sent.',
+          hint: 'Requalify that build and add it to ROUNDTABLE_AGY_QUALIFIED_VERSIONS, or set ROUNDTABLE_AGY_EXECUTABLE to a qualified agy.',
+        },
+      };
+    }
     if (request.envelope.includes('\0')) return { status: 'failed', error: { code: 'bad_request', message: 'Native command arguments cannot contain NUL characters.' } };
     const args = [...(this.options.prefixArgs ?? []), 'agentapi', 'send-message', request.target.sessionId, request.envelope];
     if (
@@ -201,7 +238,7 @@ export class AgyAdapter implements DeliveryAdapter {
         execFile(
           this.executable!,
           args,
-          { cwd: this.options.cwd, env: childEnv(this.env, address, token), windowsHide: true, timeout: this.options.timeoutMs, maxBuffer: this.options.maxOutputBytes },
+          { cwd: this.options.cwd, env: childEnv(this.env, { address, token }), windowsHide: true, timeout: this.options.timeoutMs, maxBuffer: this.options.maxOutputBytes },
           (error, stdout) => {
             if (!error) {
               const recipientId = echoedRecipient(stdout);

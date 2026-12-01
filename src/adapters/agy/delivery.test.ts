@@ -129,3 +129,14 @@ test('probe asks the session\'s own language server, with its handoff', async (t
   await fake.adapter.probe(target);
   assert.deepEqual(seen, [{ address: 'localhost:51656', token: TOKEN, id: CONV }]);
 });
+
+test('review R1-3: the agy executable the room runs must be a qualified build, or nothing is sent', async (t) => {
+  for (const version of ['1.6.0', 'no version here']) {
+    const fake = await fakeAgy(t, { version });
+    fake.bindings.set(CONV, new AgyBinding('localhost:51656', TOKEN, '1.5.20'));
+    const result = await fake.adapter.submit(request());
+    assert.equal(result.status, 'failed', version);
+    assert.match(result.status === 'failed' ? result.error.message : '', /nothing was sent/, version);
+    assert.deepEqual(await fake.runs(), [], `${version}: send-message never ran`);
+  }
+});
