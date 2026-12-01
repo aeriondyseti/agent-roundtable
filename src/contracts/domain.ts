@@ -113,7 +113,9 @@ export function isSettledDeliveryState(state: DeliveryState): boolean {
 /** Evidence recorded when an adapter reports submission. Never includes secrets (invariant 6). */
 export type SubmitEvidence =
   | { kind: 'codex-queue'; nativeId: string | null }
-  | { kind: 'claude-pipe-write'; pid: number };
+  | { kind: 'claude-pipe-write'; pid: number }
+  /** agy's `agentapi send-message` exited 0 through the session's verified handoff (ADR-0023); its echoed recipient. */
+  | { kind: 'agy-agentapi'; recipientId: string | null };
 
 /** Why a recipient could not be attempted right now; the delivery stays queued (not an attempt failure). */
 export type UnavailableReason = 'offline' | 'rebind_needed';

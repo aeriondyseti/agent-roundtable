@@ -78,9 +78,17 @@ export function isSubmitResult(value: unknown): value is SubmitResult {
 
 export function isSubmitEvidence(value: unknown): value is SubmitEvidence {
   if (!isRecord(value)) return false;
-  if (value['kind'] === 'codex-queue') return value['nativeId'] === null || typeof value['nativeId'] === 'string';
-  if (value['kind'] === 'claude-pipe-write') return Number.isInteger(value['pid']) && (value['pid'] as number) > 0;
-  return false;
+  const kind = value['kind'] as SubmitEvidence['kind'];
+  switch (kind) {
+    case 'codex-queue':
+      return value['nativeId'] === null || typeof value['nativeId'] === 'string';
+    case 'claude-pipe-write':
+      return Number.isInteger(value['pid']) && (value['pid'] as number) > 0;
+    case 'agy-agentapi':
+      return value['recipientId'] === null || typeof value['recipientId'] === 'string';
+    default:
+      return false; // an unknown kind from outside; adding a kind to SubmitEvidence makes the cases above incomplete
+  }
 }
 
 export function isErrorInfo(value: unknown): value is ErrorInfo {

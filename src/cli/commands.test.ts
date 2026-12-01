@@ -108,7 +108,7 @@ test('CLI join from an agy shell hands the service its delivery address and toke
   await promisify(execFile)('git',['init','--quiet',root],{env:roomGitEnvironment(process.env),windowsHide:true});
   const conv='3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0',token='secret-token-0123456789abcdef-012345';
   const seen:Array<{address:string;token:string;conversationId:string}>=[];
-  const agy=new AgyAdapter({bindings:new AgyBindings(),qualifiedVersions:'1.5.20',maxEnvelopeChars:15000,
+  const agy=new AgyAdapter({bindings:new AgyBindings(),qualifiedVersions:'1.5.20',maxEnvelopeChars:15000,executable:path.join(root,'no-such-agy.exe'),cwd:root,timeoutMs:1000,commandLineBudget:30000,maxOutputBytes:65536,
     server:{getConversation:async(endpoint,conversationId)=>{seen.push({...endpoint,conversationId});return{status:'ok',runState:'RUN_STATE_IDLE'};}}});
   const server=await startServer(root,{adapters:[agy]});
   t.after(async()=>{await server.close();await rm(root,{recursive:true,force:true});});
