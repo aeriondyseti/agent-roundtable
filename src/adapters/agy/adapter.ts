@@ -252,7 +252,7 @@ export class AgyAdapter implements DeliveryAdapter {
             }
             const launch = typeof error.code === 'string' && LAUNCH_ERRORS.includes(error.code) ? error.code : null;
             if (launch) {
-              return resolve({ status: 'failed', error: { code: 'service_unavailable', message: `agy could not be launched (${launch}).`, hint: 'Run roundtable doctor and check the agy executable.' } });
+              return resolve({ status: 'failed', error: { code: 'service_unavailable', message: `agy could not be launched (${launch}).`, hint: 'Check that agy is on the room service\'s PATH, or set ROUNDTABLE_AGY_EXECUTABLE to the native agy executable.' } });
             }
             const rpc = error.killed ? null : rpcCode(stdout);
             if (rpc === 'Unauthenticated') {
