@@ -2,6 +2,7 @@
 // git show v0.9.0:probes/claude-identity-results.md and Astra's Codex probe). Resolved fresh on EVERY call; never from the MCP
 // server's own pid alone, cwd, clientInfo, JSON-RPC ids, or model-supplied text (invariant 5).
 import { execFile } from 'node:child_process';
+import type { Harness } from '../contracts/domain.js';
 import type { NativeEvidence } from '../contracts/ipc.js';
 import { lookupByPid, type ClaudeRegistryDeps } from '../adapters/claude/registry.js';
 
@@ -33,15 +34,33 @@ export interface IdentityDeps {
 }
 
 /** Processes that may sit between a Claude shell and our CLI without being a harness of their own. */
-// Deliberately excludes node.exe: node-based harnesses (agy, gemini) run as node, so a node ancestor could be the
-// real caller. The CLI's own node process isn't walked (the walk starts at its parent).
+// Deliberately excludes node.exe: a node-based harness (gemini) runs as node, so a node ancestor could be the real
+// caller. The CLI's own node process isn't walked (the walk starts at its parent).
 const SHELLS = /^(bash|sh|dash|zsh|cmd|pwsh|powershell|timeout|env|conhost|winpty|mintty)(\.exe)?$/i;
 
 const ID = /^[A-Za-z0-9-]{8,128}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Each room harness's executable (exhaustive: a new harness must say what its process is called). */
+export const HARNESS_EXECUTABLE: Record<Harness, RegExp> = {
+  claude: /^claude(\.exe)?$/i,
+  codex: /^codex(\.exe)?$/i,
+  agy: /^agy(\.exe)?$/i,
+};
+/** Harnesses the room doesn't support, which still mean "another harness launched this". */
+export const UNSUPPORTED_HARNESS = /^gemini(\.exe)?$/i;
+
+/** The `_meta` key agy sets on every tools/call (008.01: harness-set, not model text). */
+export const AGY_CONVERSATION_META = 'antigravity.google/conversation_id';
 
 /** Resolve the calling native session from per-call MCP `_meta` (Codex) or the parent process registry (Claude). */
 export async function resolveCaller(meta: Record<string, unknown> | undefined, deps: IdentityDeps): Promise<IdentityResult> {
   const codex = codexIds(meta);
+  const agy = agyId(meta);
+  if (codex.length > 0 && agy !== null) {
+    return { ok: false, code: 'identity_mismatch', message: 'The call carried both Codex and agy session metadata; refusing to guess.' };
+  }
+  if (agy !== null) return resolveAgy(agy, deps);
   if (codex.length > 0) {
     const distinct = [...new Set(codex.map((c) => c.value))];
     if (distinct.length > 1) {
@@ -74,8 +93,38 @@ function codexIds(meta: Record<string, unknown> | undefined): Array<{ field: str
   return out;
 }
 
+function agyId(meta: Record<string, unknown> | undefined): string | null {
+  const value = meta?.[AGY_CONVERSATION_META];
+  return typeof value === 'string' && value !== '' ? value : null;
+}
+
+/**
+ * agy sets the conversation id in every tools/call's `_meta`, and launches its MCP servers itself, so the id counts
+ * only when this server's parent is agy. (agy keeps the stdio pipe open for the server's life, so the parent pid
+ * cannot be reused while this process runs.)
+ */
+async function resolveAgy(id: string, deps: IdentityDeps): Promise<IdentityResult> {
+  if (!UUID.test(id)) return { ok: false, code: 'identity_unresolved', message: 'agy supplied a malformed conversation id.' };
+  let parent: ProcessInfo | null;
+  try {
+    parent = await deps.processInfo(deps.ownParentPid);
+  } catch {
+    return { ok: false, code: 'identity_unresolved', message: "Couldn't read the process table to check the calling agy session; try again." };
+  }
+  if (!parent?.name || !HARNESS_EXECUTABLE.agy.test(parent.name)) {
+    return {
+      ok: false,
+      code: 'identity_mismatch',
+      message: `The call carried agy conversation metadata, but this MCP server was launched by ${parent?.name ?? 'an unknown process'}, not agy; refusing.`,
+    };
+  }
+  return { ok: true, native: { harness: 'agy', sessionId: id.toLowerCase(), source: 'agy-mcp-meta' } };
+}
+
 /** Another harness in the chain means that harness launched us; never attribute its calls to a Claude above it. */
-const OTHER_HARNESS = /^(codex|agy|gemini)(\.exe)?$/i;
+function isOtherHarness(name: string): boolean {
+  return UNSUPPORTED_HARNESS.test(name) || (Object.entries(HARNESS_EXECUTABLE) as Array<[Harness, RegExp]>).some(([h, re]) => h !== 'claude' && re.test(name));
+}
 
 async function resolveClaude(deps: IdentityDeps): Promise<IdentityResult> {
   const envId = deps.env['CLAUDE_CODE_SESSION_ID'];
@@ -107,7 +156,7 @@ async function resolveClaude(deps: IdentityDeps): Promise<IdentityResult> {
     } catch {
       return { ok: false, code: 'identity_unresolved', message: "Couldn't read the process table to find the calling session; try again." };
     }
-    if (info?.name && OTHER_HARNESS.test(info.name)) {
+    if (info?.name && isOtherHarness(info.name)) {
       return {
         ok: false,
         code: 'identity_unresolved',

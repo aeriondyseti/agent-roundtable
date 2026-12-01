@@ -97,3 +97,36 @@ test('a reused pid (start time mismatch) is not accepted as the caller', async (
   const r = await resolveCaller(undefined, d);
   assert.equal(r.ok, false);
 });
+
+const AGY = '3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0';
+const agyMeta = (id: string) => ({ 'antigravity.google/conversation_id': id });
+
+test('agy: tools/call _meta names the conversation, accepted only when agy launched this server', async () => {
+  const byAgy = deps([], { processInfo: async (pid) => (pid === 100 ? { ppid: 1, name: 'agy.exe' } : null) });
+  assert.deepEqual(await resolveCaller(agyMeta(AGY.toUpperCase()), byAgy), {
+    ok: true,
+    native: { harness: 'agy', sessionId: AGY, source: 'agy-mcp-meta' },
+  });
+  const byOther = await resolveCaller(agyMeta(AGY), deps([], { processInfo: async () => ({ ppid: 1, name: 'node.exe' }) }));
+  assert.equal(!byOther.ok && byOther.code, 'identity_mismatch', 'agy metadata from a server agy did not launch is refused');
+  const unknownParent = await resolveCaller(agyMeta(AGY), deps([]));
+  assert.equal(!unknownParent.ok && unknownParent.code, 'identity_mismatch');
+  const malformed = await resolveCaller(agyMeta('not-a-uuid'), byAgy);
+  assert.equal(!malformed.ok && malformed.code, 'identity_unresolved');
+  const unreadable = await resolveCaller(agyMeta(AGY), deps([], { processInfo: async () => { throw new Error('cim failed'); } }));
+  assert.equal(!unreadable.ok && unreadable.code, 'identity_unresolved');
+});
+
+test('agy: Codex and agy metadata on one call are refused, never guessed', async () => {
+  const both = await resolveCaller({ threadId: THREAD, ...agyMeta(AGY) }, deps([]));
+  assert.equal(!both.ok && both.code, 'identity_mismatch');
+});
+
+test('agy: a server agy launched, called without its metadata, is never attributed to a Claude above it', async () => {
+  const d = deps([{ pid: 300, sessionId: CLAUDE }], {
+    processInfo: async (pid) => (pid === 100 ? { ppid: 300, name: 'agy.exe' } : null),
+  });
+  const r = await resolveCaller(undefined, d);
+  assert.equal(r.ok, false);
+  assert.match(!r.ok ? r.message : '', /launched by agy\.exe/);
+});

@@ -5,7 +5,7 @@ import type { ParticipantState } from '../contracts/domain.js';
 import { lineCols } from './format.js';
 // 6.15: bar assertions use the monochrome rendering (track = "░"); colour frames are checked separately (layout.test).
 import { barText } from './test-utils.js';
-import { accountLines, accountSegments, participantLines, resetHint } from './topbar.js';
+import { accountLines, accountSegments, harnessLabel, participantLines, resetHint } from './topbar.js';
 import { STATE_COLOR } from './bars.js';
 
 const agent = (name: string, over: Partial<ParticipantState> = {}): ParticipantState => ({
@@ -83,4 +83,10 @@ test('accounts share one line when they fit, else one line each (never wider tha
   assert.deepEqual(accountLines([], { width: 80, mono: false }), []);
   assert.equal(resetHint(null), null);
   assert.equal(resetHint('2026-09-28T10:45:00Z', NOW), '0h45m');
+});
+
+test('every harness has a label', () => {
+  assert.equal(harnessLabel('claude'), 'Claude');
+  assert.equal(harnessLabel('codex'), 'Codex');
+  assert.equal(harnessLabel('agy'), 'agy');
 });

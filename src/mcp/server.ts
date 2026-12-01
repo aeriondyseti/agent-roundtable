@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import type { MessageWithDeliveries, ParticipantState } from '../contracts/domain.js';
+import type { Harness, MessageWithDeliveries, ParticipantState } from '../contracts/domain.js';
 import { RoomError, toErrorInfo } from '../contracts/errors.js';
 import type { Caller, Method, Params, Result } from '../contracts/ipc.js';
 import { formatMessages, guardedSendText, inboxPageText, withdrawText } from '../presentation/crossing.js';
@@ -285,7 +285,7 @@ export function createRoomMcpServer(options: RoomMcpOptions): McpServer {
         const who = await options.identify(extra._meta as Record<string, unknown> | undefined);
         if (!who.ok) throw new RoomError(who.code, who.message);
         const r = await room();
-        let expectedPrevious: { harness: 'claude' | 'codex'; sessionId: string } | null = null;
+        let expectedPrevious: { harness: Harness; sessionId: string } | null = null;
         if (args.rebind) {
           const current = (await r.request('who', {})).participants.find((p) => p.name === args.name);
           if (current && current.sessionId !== who.native.sessionId) {

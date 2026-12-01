@@ -2,6 +2,7 @@
 // /who. Presentation only: never feeds delivery, identity or bindings. Split agreed with Astra (room, 2026-09-28):
 // Astra implements the read-only WorkspaceProvider (both harnesses + cached git sampling); Claude owns this contract,
 // the monitor integration and rendering. Unknown is null — never 0, '' or a guess.
+import type { Harness } from './domain.js';
 
 export interface GitInfo {
   /** 'ok' = read; 'not_a_repo' = the cwd isn't inside a git work tree; 'unavailable' = git failed/timed out. */
@@ -47,5 +48,5 @@ export interface WorkspaceInfo {
  * with a reason.
  */
 export interface WorkspaceProvider {
-  observe(target: { participant: string; harness: 'claude' | 'codex'; sessionId: string }): Promise<WorkspaceInfo>;
+  observe(target: { participant: string; harness: Harness; sessionId: string }): Promise<WorkspaceInfo>;
 }
