@@ -100,7 +100,11 @@ Key design choices:
    - CLI: `CODEX_THREAD_ID`; `ANTIGRAVITY_CONVERSATION_ID` with agy as an ancestor; or a walk up the process tree to a
      Claude session. A declared `--as` name is a fallback only when detection is unavailable.
 5. **Minimal registry.** `session.toml` holds only harness and session id. Everything else (pids, pipes, keys,
-   executables, cwd) is derived at send time.
+   executables, cwd) is derived at send time, except agy's delivery address and scoped token, which only the agent's
+   own shell holds: `roundtable join` from that shell hands them to the service, whose agy adapter checks the build
+   (`ROUNDTABLE_AGY_QUALIFIED_VERSIONS`) and the conversation, then keeps them in memory only (ADR-0023). After a
+   service restart or an agy relaunch the participant shows `rebind_needed`, its deliveries wait held, and the same
+   session's next join from its shell releases them.
 6. **Pause is cooperative.** It holds future deliveries and sends one stop-request message, which is exempt from the
    hold. It never claims an agent has stopped.
 7. **Stack.** TypeScript (strict, ESM) on Node 24, built with `tsc` (ADR-0005); `node:sqlite`, Ink and React, the

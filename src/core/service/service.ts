@@ -226,8 +226,27 @@ export class RoomService {
         const native=nativeEvidence(p.native);const prior=await readRegistry(this.root);
         const expected=p.expectedPrevious===undefined||p.expectedPrevious===null?undefined:record(p.expectedPrevious);
         if(expected && (!isHarness(expected.harness)||typeof expected.sessionId!=='string'))throw new RoomError('bad_request','expectedPrevious must include harness and sessionId.');
+        // A delivery handoff (agy: address, scoped token, build) is checked by its adapter before the join is written,
+        // and held in memory only once it has succeeded (ADR-0023, invariant 6).
+        let commitHandoff:(()=>void)|null=null;
+        if(p.handoff!==undefined&&p.handoff!==null){
+          const adapter=this.adapters.find(a=>a.harness===native.harness);
+          if(!adapter?.acceptHandoff)throw new RoomError('bad_request',`A ${native.harness} join takes no delivery handoff.`);
+          commitHandoff=await adapter.acceptHandoff({harness:native.harness,sessionId:native.sessionId},p.handoff);
+        }
         const registry=await joinParticipant(this.root,name,{harness:native.harness,session_id:native.sessionId},expected?{expectedPrevious:{harness:expected.harness as TargetSnapshot['harness'],session_id:expected.sessionId as string}}:{});
         const binding=registry[name]!;const registration={name,harness:binding.harness,sessionId:binding.session_id};
+        if(commitHandoff){
+          commitHandoff();
+          // The same session joined again with a fresh handoff: release what waited for it. Only deliveries already
+          // addressed to this very session; never redirected (invariant 5).
+          // A paused room keeps them held, as relabelQueued and retry do; a stop request is never held by pause.
+          const paused=this.ledger.roomState().paused;
+          const released=this.ledger.transaction(()=>this.ledger.queued(name)
+            .filter(d=>d.held&&d.waiting==='rebind_needed'&&d.target.harness===binding.harness&&d.target.sessionId===binding.session_id)
+            .map(d=>this.ledger.updateDelivery(d.messageId,d.recipient,v=>{v.held=paused&&this.ledger.read(d.messageId).message.kind!=='stop_request';v.waiting=null;})));
+          for(const d of released)this.publish({type:'delivery.updated',delivery:d});
+        }
         const state=(await this.participants()).find(participant=>participant.name===name)!;
         this.ledger.putParticipant(state);this.publish({type:'participant.updated',participant:state});void this.dispatcher.kick();void this.monitor?.refresh(name);
         return {registration,created:!prior[name],rebound:!!prior[name]&&(prior[name].harness!==binding.harness||prior[name].session_id!==binding.session_id)};
