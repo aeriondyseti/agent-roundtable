@@ -7,7 +7,8 @@ import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { RoomService } from './service.js';
-import { AgyAdapter, AgyBindings, type AgyConversationResult } from '../../adapters/agy/index.js';
+import type { AgyConversationResult } from '../../adapters/agy/index.js';
+import { fakeAgy } from '../../adapters/agy/fake-agy.js';
 import type { Method, Params, Result, RequestFrame, RoomEvent } from '../../contracts/ipc.js';
 
 const CONV = '3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0';
@@ -18,8 +19,8 @@ const handoff = { address: 'localhost:51656', token: TOKEN, version: 'cli-1.5.20
 async function call<M extends Method>(room: RoomService, method: M, params: Params<M>): Promise<Result<M>> {
   return (await room.handle({ v: 1, type: 'request', id: 'test', method, params } as RequestFrame, 'cli')) as Result<M>;
 }
-function agyAdapter(result: AgyConversationResult = { status: 'ok', runState: 'RUN_STATE_IDLE' }) {
-  return new AgyAdapter({ bindings: new AgyBindings(), server: { getConversation: async () => result }, qualifiedVersions: '1.5.20', maxEnvelopeChars: 15_000 });
+async function agyAdapter(t: TestContext, probe: AgyConversationResult = { status: 'ok', runState: 'RUN_STATE_IDLE' }) {
+  return (await fakeAgy(t, { probe })).adapter;
 }
 async function fixture(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'vp-agy-join-'));
@@ -37,7 +38,7 @@ async function everythingOnDisk(dir: string): Promise<string> {
 
 test('an agy join with its handoff binds the session; the token is never written, returned or published', async (t) => {
   const root = await fixture(t);
-  const room = new RoomService(root, [agyAdapter()]);
+  const room = new RoomService(root, [await agyAdapter(t)]);
   const events: RoomEvent[] = [];
   room.onEvent((e) => events.push(e));
   try {
@@ -56,7 +57,7 @@ test('an agy join with its handoff binds the session; the token is never written
 
 test('a handoff that does not verify refuses the join and writes nothing', async (t) => {
   const root = await fixture(t);
-  const room = new RoomService(root, [agyAdapter({ status: 'unauthenticated', detail: 'HTTP 401' })]);
+  const room = new RoomService(root, [await agyAdapter(t, { status: 'unauthenticated', detail: 'HTTP 401' })]);
   try {
     await assert.rejects(call(room, 'join', { name: 'agy1', native, handoff }), /did not confirm this conversation/);
     await assert.rejects(call(room, 'join', { name: 'agy1', native, handoff: { ...handoff, version: 'cli-9.9.9' } }), /not qualified/);
@@ -68,14 +69,14 @@ test('a handoff that does not verify refuses the join and writes nothing', async
 
 test('after a service restart an agy participant needs a rejoin; its deliveries wait held, then a fresh handoff releases them', async (t) => {
   const root = await fixture(t);
-  const first = new RoomService(root, [agyAdapter()]);
+  const first = new RoomService(root, [await agyAdapter(t)]);
   try {
     await call(first, 'join', { name: 'agy1', native, handoff });
   } finally {
     await first.close();
   }
   // A new service holds no handoff: the token was in the old process's memory only.
-  const room = new RoomService(root, [agyAdapter()], { sendHoldMs: 0 });
+  const room = new RoomService(root, [await agyAdapter(t)], { sendHoldMs: 0 });
   try {
     room.dispatcher.start();
     const sent = await call(room, 'send', { caller: { kind: 'human' }, to: ['agy1'], body: 'are you there?' });
@@ -111,13 +112,13 @@ test('a harness without a handoff hook refuses one', async (t) => {
 
 test('review J2: a rejoin while the room is paused keeps the waiting deliveries held', async (t) => {
   const root = await fixture(t);
-  const first = new RoomService(root, [agyAdapter()]);
+  const first = new RoomService(root, [await agyAdapter(t)]);
   try {
     await call(first, 'join', { name: 'agy1', native, handoff });
   } finally {
     await first.close();
   }
-  const room = new RoomService(root, [agyAdapter()], { sendHoldMs: 0 });
+  const room = new RoomService(root, [await agyAdapter(t)], { sendHoldMs: 0 });
   try {
     room.dispatcher.start();
     const sent = await call(room, 'send', { caller: { kind: 'human' }, to: ['agy1'], body: 'later' });
@@ -133,20 +134,26 @@ test('review J2: a rejoin while the room is paused keeps the waiting deliveries 
   }
 });
 
-test('review K3: with a handoff held but sending not built, deliveries wait once and gather no attempts', async (t) => {
+test('a joined agy participant gets its message through its own agy process, with its address and token in the environment only', async (t) => {
   const root = await fixture(t);
-  const room = new RoomService(root, [agyAdapter()], { sendHoldMs: 0 });
+  const fake = await fakeAgy(t);
+  const room = new RoomService(root, [fake.adapter], { sendHoldMs: 0 });
   try {
     room.dispatcher.start();
     await call(room, 'join', { name: 'agy1', native, handoff });
-    const sent = await call(room, 'send', { caller: { kind: 'human' }, to: ['agy1'], body: 'hello' });
-    await room.dispatcher.idle();
-    await room.dispatcher.kick();
+    const sent = await call(room, 'send', { caller: { kind: 'human' }, to: ['agy1'], body: 'hello "agy" ✓' });
     await room.dispatcher.idle();
     const d = room.ledger.findDelivery(sent.message.id, 'agy1')!;
-    assert.equal(d.state, 'queued');
-    assert.equal(d.waiting, 'offline');
-    assert.equal(d.attempts.length, 0, 'no send was tried, so none is recorded');
+    assert.equal(d.state, 'submitted');
+    assert.deepEqual(d.attempts.map((a) => a.evidence), [{ kind: 'agy-agentapi', recipientId: CONV }]);
+    const runs = await fake.runs();
+    assert.equal(runs.length, 1);
+    assert.deepEqual(runs[0]!.argv.slice(0, 3), ['agentapi', 'send-message', CONV]);
+    assert.match(runs[0]!.argv[3]!, /hello "agy" ✓/);
+    assert.equal(runs[0]!.env.ANTIGRAVITY_CSRF_TOKEN, TOKEN);
+    assert.equal(runs[0]!.env.ANTIGRAVITY_LS_ADDRESS, 'localhost:51656');
+    assert.doesNotMatch(JSON.stringify(runs[0]!.argv), new RegExp(TOKEN), 'never in argv');
+    assert.doesNotMatch(await everythingOnDisk(root), new RegExp(TOKEN), 'never on disk');
   } finally {
     await room.close();
   }
