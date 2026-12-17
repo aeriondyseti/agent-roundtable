@@ -2,10 +2,11 @@
 // only. Opened with `/activity @name`; Esc returns to the room. Honest about coverage: an unreadable or unsupported
 // transcript is labelled, evicted history says so, and a catching-up reader is never shown as complete.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Box, Text, useInput } from 'ink';
+import { Box, Text } from 'ink';
 import type { ActivityItem, ActivityPage, ActivityStreamId } from '../contracts/activity.js';
 import { fitLine, formatTime, sanitize, wrapText, type Line } from './format.js';
 import type { RoomSource } from './source.js';
+import { useKeys } from './raw-keys.js';
 import { useTheme } from './theme.js';
 
 export type ActivityFilter = 'all' | 'tools' | 'errors';
@@ -185,7 +186,7 @@ export function ActivityPane(props: { source: RoomSource; participant: string; w
     }
   };
 
-  useInput((input, key) => {
+  useKeys((input, key) => {
     if (key.escape || input === 'q') return props.onClose();
     if (key.upArrow) return setSelected(Math.max(0, sel - 1));
     if (key.downArrow) return setSelected(sel + 1 >= shown.length ? -1 : sel + 1);

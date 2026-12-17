@@ -11,7 +11,7 @@ import { App } from './app.js';
 import { FakeRoomSource } from './fake-source.js';
 import { cols } from './format.js';
 import { deleteWordBackward, visualRows, wordLeft, wordRight, type Draft } from './composer.js';
-import { bsIsCtrlBackspaceIn, classifyRawKey } from './raw-keys.js';
+import { bsIsCtrlBackspaceIn, classifyRawKey, isProtocolReply, keypadKey } from './raw-keys.js';
 import { sidePanelLines } from './sidepanel.js';
 
 afterEach(() => cleanup());
@@ -81,7 +81,7 @@ async function setup(height = 30, width = 100, windowsTerminal = true) {
   await tick();
   const type = async (s: string) => { ui.stdin.write(s); await tick(); };
   const sends = () => src.requests.filter((r) => r.method === 'send').map((r) => r.params as Params<'send'>);
-  return { ui, type, sends, frame: () => plain(ui.lastFrame()) };
+  return { ui, type, sends, requests: () => src.requests.map((r) => r.method as string), frame: () => plain(ui.lastFrame()) };
 }
 
 test('through Ink: Ctrl+Enter (LF) adds a line and never sends; Enter (CR) sends; Alt+Enter does nothing', async () => {
@@ -309,4 +309,76 @@ test('6.18 review: the smallest viewport still announces — the help pager keep
   assert.equal(frameRows.length, 12, frameRows.join('\n'));
   const folded = frameRows.find((r) => /▸ \//.test(r)) ?? '';
   assert.match(folded, /^\+\d+ ↑\/↓ ▸ \//, `the count leads the folded row: "${folded}"`);
+});
+
+// 010.01: the Kitty keyboard protocol. The byte sequences are what Windows Terminal 1.25 sent with it on.
+const CSI_U = { shiftEnter: '\u001B[13;2u', shiftEnterNumLock: '\u001B[13;130u', ctrlC: '\u001B[99;5u', ctrlJ: '\u001B[106;5u', padEnter: '\u001B[57414;129u' };
+
+test('Shift+Enter adds a line at the cursor and never sends, runs, completes or confirms a command; Enter still sends', async () => {
+  for (const windowsTerminal of [true, false]) {
+    const t = await setup(30, 100, windowsTerminal);
+    await t.type('line onetwo');
+    for (let i = 0; i < 3; i++) await t.type('\u001B[D');
+    await t.type(CSI_U.shiftEnter);
+    await t.type(CSI_U.shiftEnterNumLock);
+    assert.equal(t.sends().length, 0, 'Shift+Enter never sends');
+    await t.type('\r');
+    assert.equal(t.sends()[0]?.body, 'line one\n\ntwo');
+    await t.type('/restart');
+    await t.type(CSI_U.shiftEnter);
+    assert.doesNotMatch(t.frame(), /Restart the room service\?/, 'Shift+Enter never runs a command');
+    await t.type('\u001B[27u'); // Esc, as the protocol sends it
+    await t.type('/restart');
+    await t.type('\r');
+    assert.match(t.frame(), /Restart the room service\?/, 'Enter asks for confirmation');
+    await t.type(CSI_U.shiftEnter);
+    assert.equal(t.requests().filter((m) => m === 'shutdown' || m === 'restart').length, 0, 'Shift+Enter never confirms one');
+    cleanup();
+  }
+});
+
+test('number pad codes are the keys they stand for; modifiers and lock bits do not matter; other sequences are not number pad keys', () => {
+  const digits = Array.from({ length: 10 }, (_, i) => keypadKey(`\u001B[${57399 + i};129u`)?.input).join('');
+  assert.equal(digits, '0123456789');
+  assert.equal([57409, 57410, 57411, 57412, 57413, 57415, 57416].map((c) => keypadKey(`\u001B[${c}u`)?.input).join(''), './*-+=,');
+  const named = { 57414: 'return', 57417: 'leftArrow', 57418: 'rightArrow', 57419: 'upArrow', 57420: 'downArrow', 57421: 'pageUp', 57422: 'pageDown', 57423: 'home', 57424: 'end', 57426: 'delete' };
+  for (const [code, name] of Object.entries(named)) assert.deepEqual(keypadKey(`\u001B[${code}u`), { input: '', key: { [name]: true } }, code);
+  assert.deepEqual(keypadKey('\u001B[57414;2:1u'), { input: '', key: { return: true } });
+  for (const raw of [null, '', '5', '\r', '\u001B[13;2u', '\u001B[57425u', '\u001B[57441u', 'x\u001B[57404u']) assert.equal(keypadKey(raw), null, JSON.stringify(raw));
+  assert.equal(isProtocolReply('\u001B[?0u'), true);
+  assert.equal(isProtocolReply('\u001B[13u'), false);
+});
+
+test('through Ink with the protocol on: the number pad types, moves and sends; Ctrl+J adds a line; a late protocol reply and Super keys type nothing', async () => {
+  const t = await setup();
+  await t.type('\u001B[?0u');
+  await t.type('\u001B[99;9u'); // Super+C
+  await t.type('\u001B[57404;129u'); // 5
+  await t.type('\u001B[57413u'); // +
+  await t.type('\u001B[57405;129u'); // 6
+  await t.type('\u001B[57417u'); // Left
+  await t.type('\u001B[57400;129u'); // 1
+  await t.type('\u001B[57414;2u'); // Shift+number pad Enter
+  await t.type(CSI_U.ctrlJ);
+  assert.equal(t.sends().length, 0);
+  await t.type(CSI_U.padEnter);
+  assert.equal(t.sends()[0]?.body, '5+1\n\n6');
+});
+
+test('Ctrl+C quits in both forms, from the composer and from every overlay', async () => {
+  for (const ctrlC of ['\u0003', CSI_U.ctrlC, '\u001B[99;133u']) {
+    for (const open of [null, '/help', '/settings', '/activity @astra']) {
+      const t = await setup();
+      if (open) {
+        await t.type(open);
+        await t.type('\r');
+      }
+      await t.type(ctrlC);
+      const frames = t.ui.frames.length;
+      await t.type('\u001B[27u');
+      await t.type('still here');
+      assert.equal(t.ui.frames.length, frames, `${JSON.stringify(ctrlC)} with ${open ?? 'no overlay'}: nothing renders after the app has quit`);
+      cleanup();
+    }
+  }
 });

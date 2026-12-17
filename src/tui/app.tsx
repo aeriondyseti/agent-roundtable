@@ -2,7 +2,7 @@
 // Presentation only — all behavior lives in the service; this talks to a RoomSource.
 import React, { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { randomUUID } from 'node:crypto';
-import { Box, Text, useApp, useInput, usePaste, useWindowSize } from 'ink';
+import { Box, Text, useApp, usePaste, useWindowSize } from 'ink';
 import type { MessageWithDeliveries, ParticipantState } from '../contracts/domain.js';
 import { toErrorInfo } from '../contracts/errors.js';
 import type { RoomEvent } from '../contracts/ipc.js';
@@ -46,7 +46,7 @@ import { accountLines, activityLabel, livenessDot, participantLines, workspaceDe
 import { leftPanelFits, leftPanelMinCols, sidePanelLines, type TuiLayout } from './sidepanel.js';
 import { agentGrid, budgetGrid } from './topgrid.js';
 import { surfaceStyle } from './bars.js';
-import { bsIsCtrlBackspaceIn, classifyRawKey, useRawKey } from './raw-keys.js';
+import { bsIsCtrlBackspaceIn, classifyRawKey, useKeys } from './raw-keys.js';
 import type { TopBarMode } from './prefs.js';
 import type { RoomSource } from './source.js';
 import { COLOR_THEME, ThemeContext, useTheme, type Theme } from './theme.js';
@@ -130,8 +130,6 @@ function Room({
 }: Omit<AppProps, 'theme'>) {
   const t = useTheme();
   const { exit } = useApp();
-  // Before useInput (registration order): the raw bytes of the key being handled (see raw-keys.ts).
-  const rawKey = useRawKey();
   const [view, dispatch] = useReducer(reduceView, INITIAL_VIEW, (v): RoomView => ({ ...v, connection: source.status() }));
   const lastSeqRef = useRef(0);
   lastSeqRef.current = view.lastSeq;
@@ -512,10 +510,8 @@ function Room({
     edit(insert(draft, text.replace(/\r\n?/g, '\n')));
   });
 
-  useInput((input, key) => {
-    // A key RELEASE (CSI-u event type 3, e.g. ESC[13;5:3u) is never an action: acting on press and release would
-    // insert, delete or submit twice (Astra's 6.13 cross-review).
-    if (key.eventType === 'release') return;
+  useKeys((input, key, rawKey) => {
+    if (key.ctrl && input === 'c') return exit(); // from any overlay; Ink's own exit misses the CSI-u form (run.tsx)
     if (overlay !== null && typeof overlay === 'object' && 'activity' in overlay) return; // the activity pane owns its keys
     if (overlay === 'settings') return; // so does the settings pane
     if (overlay) {
@@ -548,7 +544,7 @@ function Room({
     if (key.end && draft.text === '') return scroll.toLive();
 
     // Keys Ink can't tell apart by itself (Kevin's Windows Terminal: Ctrl+Enter = LF, Ctrl+Backspace = BS).
-    const raw = classifyRawKey(rawKey.current, { bsIsCtrlBackspace: windowsTerminal });
+    const raw = classifyRawKey(rawKey, { bsIsCtrlBackspace: windowsTerminal });
     if (raw === 'ctrl-enter') return edit(insert(draft, '\n'));
     if (raw === 'ctrl-backspace') return edit(deleteWordBackward(draft));
 
@@ -558,8 +554,9 @@ function Room({
       return;
     }
     if (key.return) {
-      // Ctrl+Enter inserts a newline and never sends, runs a command or confirms (checked before anything else).
-      if (key.ctrl) return edit(insert(draft, '\n'));
+      // Shift+Enter and Ctrl+Enter insert a newline and never send, run a command or confirm (checked before anything
+      // else). Shift+Enter arrives as a plain Enter in a terminal without the Kitty keyboard protocol.
+      if (key.shift || key.ctrl) return edit(insert(draft, '\n'));
       // Alt+Enter: in Windows Terminal it's the terminal's fullscreen (never an app shortcut; ignored if it arrives);
       // elsewhere it adds a line. It never sends.
       if (key.meta) return windowsTerminal ? undefined : edit(insert(draft, '\n'));
@@ -629,6 +626,7 @@ function Room({
     if (key.backspace) return edit(backspace(draft));
     if (key.delete) return edit(del(draft));
     if (input === '?' && draft.text === '') return setOverlay('help');
+    if (key.ctrl && input === 'j') return edit(insert(draft, '\n')); // Ctrl+J is LF, as Ctrl+Enter, without the protocol
     if (key.ctrl && input === 'b') return setFeedback(switchLayout(layout === 'top' ? 'left' : 'top'));
     if (key.ctrl && input === 't') return setFeedback(switchTopBar(topBar === 'full' ? 'compact' : 'full'));
     if (key.ctrl || key.meta || input === '') return;
@@ -1077,7 +1075,7 @@ export function helpLines(): Line[] {
   const keys: Array<[string, string]> = [
     ['Enter', 'send (to everyone unless you start with @names)'],
     ['@name …', 'address one or more agents; Tab completes names'],
-    ['Ctrl+Enter, or \\ at line end', 'new line (Ctrl+Enter in Windows Terminal; Alt+Enter elsewhere)'],
+    ['Shift+Enter, or \\ at line end', 'new line (also Ctrl+Enter in Windows Terminal; Alt+Enter elsewhere)'],
     ['Ctrl+← / Ctrl+→', 'move by word'],
     ['Ctrl+Backspace, Ctrl+W', 'delete the previous word'],
     ['↑ / ↓', 'previous / next message you sent'],

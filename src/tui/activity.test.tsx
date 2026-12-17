@@ -121,3 +121,16 @@ test('large histories stay responsive: 1000 items build a bounded line model qui
   assert.ok(lines.length > 1000, 'the expanded item adds its wrapped detail');
   assert.ok(ms < 1000, `line model for 1000 items took ${ms.toFixed(0)}ms`);
 });
+
+test('the activity pane acts once per key: a release does nothing, and number pad Enter expands like Enter', async () => {
+  seq = 0;
+  const src = new FakeRoomSource({ participants: [agent('astra')] });
+  src.setActivity('astra', [item({ kind: 'tool_call', tool: 'Bash', summary: 'ls', detail: 'ls -la' })]);
+  const t = await open(src);
+  await waitFor(t.frame, /▸ Bash ls/);
+  await t.type('\u001B[57414u'); // number pad Enter
+  await waitFor(t.frame, /ls -la/);
+  await t.type('\u001B[57414;1:3u'); // its release
+  await t.type('\u001B[13;1:3u'); // a release of Enter
+  assert.match(t.frame(), /ls -la/, 'still expanded');
+});
