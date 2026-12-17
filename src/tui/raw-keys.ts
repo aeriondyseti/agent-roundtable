@@ -100,6 +100,31 @@ export interface KeyPress {
   raw: string | null;
 }
 
+/**
+ * A key sent with alternates (ESC[<code>:<shifted>:<US layout>;<modifiers>u), which Ink 7.1 doesn't parse; null when the
+ * raw bytes aren't one. A shortcut is its Latin letter: the layout's own (Dvorak) when it has one, else the letter the
+ * same key has on a US layout (physical Ctrl+C on a Russian layout is ESC[1089::99;5u).
+ */
+export function alternateKey(raw: string | null): { input: string; key: Partial<Key> } | null {
+  const match = /^\u001B\[(\d+):\d*(?::(\d+))?(?:;(\d+)(?::(\d+))?)?(?:;[\d:]*)?u$/.exec(raw ?? '');
+  if (!match) return null;
+  const code = Number(match[1]);
+  const letter = code > 0x7f && match[2] !== undefined ? Number(match[2]) : code;
+  if (letter > 0x10ffff) return null;
+  const modifiers = Number(match[3] ?? 1) - 1;
+  return {
+    input: String.fromCodePoint(letter),
+    key: {
+      shift: (modifiers & 1) !== 0,
+      meta: (modifiers & (2 | 32)) !== 0,
+      ctrl: (modifiers & 4) !== 0,
+      super: (modifiers & 8) !== 0,
+      hyper: (modifiers & 16) !== 0,
+      eventType: match[4] === '3' ? 'release' : match[4] === '2' ? 'repeat' : 'press',
+    },
+  };
+}
+
 /** The Ctrl+letter keys that are another key's byte (BS, Tab, LF, CR, ESC) until the protocol spells them out. */
 const CTRL_ALIASES: Readonly<Record<string, { raw: string; key: Partial<Key> }>> = {
   h: { raw: '\b', key: { backspace: true } },
@@ -112,18 +137,20 @@ const CTRL_ALIASES: Readonly<Record<string, { raw: string; key: Partial<Key> }>>
 /**
  * The key as it would be without the protocol, so each one acts the same either way; only Shift+Enter keeps its
  * modifier. Null for what is never an action: a key release (acting on press and release would insert, delete or submit
- * twice, Astra's 6.13 cross-review), a late protocol reply, and Super or Hyper combinations, which terminals otherwise
- * keep to themselves.
+ * twice, Astra's 6.13 cross-review), a late protocol reply, Ctrl+Alt with a letter (it must not pass for the Ctrl
+ * shortcut), and Super or Hyper combinations, which terminals otherwise keep to themselves.
  */
 export function withoutProtocol(press: KeyPress): KeyPress | null {
   const { raw } = press;
-  if (press.key.eventType === 'release' || press.key.super || press.key.hyper || isProtocolReply(raw)) return null;
+  const alternate = alternateKey(raw);
   const pad = keypadKey(raw);
-  const input = pad ? pad.input : press.input;
-  const key = pad ? { ...press.key, ...pad.key } : press.key;
-  if (key.ctrl && !key.meta) {
-    // Ctrl+Enter is LF, which is no named key: only the composer gives it a meaning (classifyRawKey).
-    if (key.return) return { input: '', key: { ...key, ctrl: false, return: false }, raw: '\n' };
+  const input = (pad ?? alternate ?? press).input;
+  const key = { ...press.key, ...alternate?.key, ...pad?.key };
+  if (key.eventType === 'release' || key.super || key.hyper || isProtocolReply(raw)) return null;
+  if (key.ctrl) {
+    // Ctrl+Enter (with Alt or not) is LF, which is no named key: only the composer gives it a meaning (classifyRawKey).
+    if (key.return) return { input: '', key: { ...key, ctrl: false, meta: false, return: false }, raw: '\n' };
+    if (key.meta && input !== '') return null;
     const alias = CTRL_ALIASES[input];
     if (alias) return { input: '', key: { ...key, ctrl: false, ...alias.key }, raw: alias.raw };
   }

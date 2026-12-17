@@ -11,7 +11,7 @@ import { App } from './app.js';
 import { FakeRoomSource } from './fake-source.js';
 import { cols } from './format.js';
 import { deleteWordBackward, visualRows, wordLeft, wordRight, type Draft } from './composer.js';
-import { bsIsCtrlBackspaceIn, classifyRawKey, isProtocolReply, keypadKey } from './raw-keys.js';
+import { alternateKey, bsIsCtrlBackspaceIn, classifyRawKey, isProtocolReply, keypadKey } from './raw-keys.js';
 import { sidePanelLines } from './sidepanel.js';
 
 afterEach(() => cleanup());
@@ -366,7 +366,8 @@ test('through Ink with the protocol on: the number pad types, moves and sends; C
 });
 
 test('Ctrl+C quits in both forms, from the composer and from every overlay', async () => {
-  for (const ctrlC of ['\u0003', CSI_U.ctrlC, '\u001B[99;133u']) {
+  // The last two: physical Ctrl+C on a Russian layout, and Ctrl+Shift+C.
+  for (const ctrlC of ['\u0003', CSI_U.ctrlC, '\u001B[99;133u', '\u001B[1089::99;5u', '\u001B[99:67;6u']) {
     for (const open of [null, '/help', '/settings', '/activity @astra']) {
       const t = await setup();
       if (open) {
@@ -432,4 +433,36 @@ test('a chunk of keys typed before the app started never leaves a carriage retur
   await t.type('hi\rthere');
   await t.type('\r');
   assert.equal(t.sends()[0]?.body, 'hi\nthere');
+});
+
+test('review fix: alternate keys: a shortcut is the layout\'s own Latin letter, else the US letter of the same key', async () => {
+  const read = (raw: string) => {
+    const k = alternateKey(raw);
+    return k && [k.input, k.key.ctrl, k.key.shift, k.key.meta, k.key.eventType];
+  };
+  assert.deepEqual(read('\u001B[1089::99;5u'), ['c', true, false, false, 'press'], 'Russian');
+  assert.deepEqual(read('\u001B[99::105;5u'), ['c', true, false, false, 'press'], 'Dvorak keeps its own letter');
+  assert.deepEqual(read('\u001B[1094:1062:119;6:3u'), ['w', true, true, false, 'release']);
+  for (const raw of [null, 'c', '\u001B[99;5u', '\u001B[13;5:3u', '\u001B[9999999999:;5u']) assert.equal(alternateKey(raw), null, JSON.stringify(raw));
+  const t = await setup();
+  await t.type('hello world');
+  await t.type('\u001B[1094::119;5u'); // physical Ctrl+W on a Russian layout
+  await t.type('\u001B[1086::106;5u'); // physical Ctrl+J
+  await t.type('x');
+  await t.type('\r');
+  assert.equal(t.sends()[0]?.body, 'hello \nx');
+});
+
+test('review fix: Ctrl+Alt+Enter is LF as before, and Ctrl+Alt with a letter is never the Ctrl shortcut', async () => {
+  const t = await setup();
+  await t.type('?');
+  await t.type('\u001B[13;7u');
+  assert.match(t.frame(), /Enter +send \(to everyone/, 'the help stays open');
+  await t.type('\u001B[27u');
+  await t.type('hello world');
+  for (const key of ['\u001B[99;7u', '\u001B[119;7u', '\u001B[104;7u', '\u001B[1089::99;7u']) await t.type(key); // Ctrl+Alt+C, W, H, Russian C
+  await t.type('\u001B[13;7u');
+  await t.type('x');
+  await t.type('\r');
+  assert.equal(t.sends()[0]?.body, 'hello world\nx');
 });

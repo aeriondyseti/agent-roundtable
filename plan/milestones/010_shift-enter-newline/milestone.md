@@ -12,7 +12,7 @@ unless the app turns on an enhanced keyboard mode, and the TUI turns on none.
 ## 2. The narrowest behaviour that relieves it
 
 Shift+Enter in the composer inserts a newline and never sends, runs a command or confirms. The TUI asks the terminal
-for the Kitty keyboard protocol (its first level only) and turns it on when the terminal answers.
+for the Kitty keyboard protocol (its first level, with alternate keys) and turns it on when the terminal has it.
 
 ## 3. Out of scope
 
@@ -32,8 +32,8 @@ None.
 The TUI asks once at startup, before Ink reads the keyboard. A terminal that says no, or doesn't answer within
 `tuiKeyboardQueryMs`, keeps today's keys, and Shift+Enter sends there; the hint line and the help offer Shift+Enter only
 where it works. Every key the TUI uses acts the same with the protocol on, though many change their bytes: the number
-pad, Ctrl+Enter, Ctrl+C, and the Ctrl+letter keys that stand for Backspace, Tab, LF, Enter and Esc. The TUI turns the
-protocol off when it exits.
+pad, Ctrl+Enter, Ctrl+C, and the Ctrl+letter keys that stand for Backspace, Tab, LF, Enter and Esc. Ctrl shortcuts work
+on a non-Latin keyboard layout by the key's place on a US one. The TUI turns the protocol off when it exits.
 
 ## 7. Tasks
 

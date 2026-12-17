@@ -72,3 +72,14 @@ test('keys typed while it waits reach the app once, unchanged, and later keys fo
     assert.equal(t.written.join('').includes('\u001B[<u'), protocol, 'the protocol is turned off again exactly when it was on');
   }
 });
+
+test('review fix: Ctrl+C typed while it waits goes back alone, so the app quits whatever was typed around it', async () => {
+  for (const typed of ['\u0003', 'hi\u0003', '\u0003\u0003', 'a\u0003b']) {
+    const t = terminal();
+    const asked = t.ask(LONG);
+    for (const key of typed) t.stdin.write(key);
+    t.stdin.write(YES);
+    await asked;
+    assert.equal(t.stdin.read()?.toString(), '\u0003', JSON.stringify(typed));
+  }
+});

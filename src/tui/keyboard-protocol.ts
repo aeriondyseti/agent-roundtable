@@ -25,7 +25,8 @@ export function hasKeyboardProtocol(stdin: QueryInput, stdout: QueryOutput, time
       stdin.removeListener('data', onData);
       stdin.pause();
       const typed = heard.replace(PROTOCOL_REPLY, '').replace(ATTRIBUTES_REPLY, '');
-      if (typed !== '') stdin.unshift(Buffer.from(typed, 'latin1'));
+      // Ctrl+C quits, whatever was typed around it. Ink only knows it as a chunk of its own, so it goes back alone.
+      if (typed !== '') stdin.unshift(Buffer.from(typed.includes('\u0003') ? '\u0003' : typed, 'latin1'));
       resolve(heard.search(PROTOCOL_REPLY) !== -1);
     };
     const onData = (chunk: Buffer | string) => {
