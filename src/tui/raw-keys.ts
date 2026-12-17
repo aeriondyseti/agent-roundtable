@@ -5,8 +5,8 @@
 // second input path) and classifies them here. CSI-u forms (ESC[13;5u, ESC[127;5u) are already decoded by Ink.
 //
 // The TUI turns on the Kitty keyboard protocol where the terminal has it (run.tsx), because only then is Shift+Enter
-// (ESC[13;2u) different from Enter. It also gives the number pad its own codes, which Ink names but gives no input, so
-// `useKeys` turns those back into the keys they stand for. Every key handler in the TUI goes through `useKeys`.
+// (ESC[13;2u) different from Enter. It also changes the bytes of other keys (the number pad, Ctrl+Enter, Ctrl+H), so
+// `useKeys` turns those back into what they were. Every key handler in the TUI goes through `useKeys`.
 import { useEffect, useRef, type MutableRefObject } from 'react';
 import { useInput, useStdin, type Key } from 'ink';
 import type { EventEmitter } from 'node:events';
@@ -68,9 +68,9 @@ export function keypadKey(raw: string | null): { input: string; key: Partial<Key
   return 'input' in pad ? { input: pad.input, key: {} } : { input: '', key: { [pad.key]: true } };
 }
 
-/** A terminal's answer to the protocol query (ESC[?<flags>u). One that comes after Ink stopped waiting is not typing. */
+/** A terminal's answer to the startup query (keyboard-protocol.ts). One that comes after the wait ended is not typing. */
 export function isProtocolReply(raw: string | null): boolean {
-  return /^\u001B\[\?\d+u$/.test(raw ?? '');
+  return /^\u001B\[\?[\d;]*[uc]$/.test(raw ?? '');
 }
 
 /**
@@ -93,19 +93,48 @@ export function useRawKey(): MutableRefObject<string | null> {
   return last;
 }
 
+/** One key as a handler sees it: Ink's text and key, and the raw bytes `classifyRawKey` reads. */
+export interface KeyPress {
+  input: string;
+  key: Key;
+  raw: string | null;
+}
+
+/** The Ctrl+letter keys that are another key's byte (BS, Tab, LF, CR, ESC) until the protocol spells them out. */
+const CTRL_ALIASES: Readonly<Record<string, { raw: string; key: Partial<Key> }>> = {
+  h: { raw: '\b', key: { backspace: true } },
+  i: { raw: '\t', key: { tab: true } },
+  j: { raw: '\n', key: {} },
+  m: { raw: '\r', key: { return: true } },
+  '[': { raw: '\u001B', key: { escape: true } },
+};
+
 /**
- * Ink's useInput, with the protocol's differences undone: number pad keys act as the keys they stand for, and what is
- * never an action is dropped (a key release, the terminal's late protocol reply, and Super or Hyper combinations, which
- * terminals otherwise keep to themselves). The handler also gets the raw bytes, for `classifyRawKey`.
+ * The key as it would be without the protocol, so each one acts the same either way; only Shift+Enter keeps its
+ * modifier. Null for what is never an action: a key release (acting on press and release would insert, delete or submit
+ * twice, Astra's 6.13 cross-review), a late protocol reply, and Super or Hyper combinations, which terminals otherwise
+ * keep to themselves.
  */
+export function withoutProtocol(press: KeyPress): KeyPress | null {
+  const { raw } = press;
+  if (press.key.eventType === 'release' || press.key.super || press.key.hyper || isProtocolReply(raw)) return null;
+  const pad = keypadKey(raw);
+  const input = pad ? pad.input : press.input;
+  const key = pad ? { ...press.key, ...pad.key } : press.key;
+  if (key.ctrl && !key.meta) {
+    // Ctrl+Enter is LF, which is no named key: only the composer gives it a meaning (classifyRawKey).
+    if (key.return) return { input: '', key: { ...key, ctrl: false, return: false }, raw: '\n' };
+    const alias = CTRL_ALIASES[input];
+    if (alias) return { input: '', key: { ...key, ctrl: false, ...alias.key }, raw: alias.raw };
+  }
+  return { input, key, raw };
+}
+
+/** Ink's useInput through `withoutProtocol`. The handler also gets the raw bytes, for `classifyRawKey`. */
 export function useKeys(handler: (input: string, key: Key, raw: string | null) => void): void {
   const rawKey = useRawKey();
   useInput((input, key) => {
-    const raw = rawKey.current;
-    // Acting on press and release would insert, delete or submit twice (Astra's 6.13 cross-review).
-    if (key.eventType === 'release' || key.super || key.hyper || isProtocolReply(raw)) return;
-    const pad = keypadKey(raw);
-    if (pad) handler(pad.input, { ...key, ...pad.key }, raw);
-    else handler(input, key, raw);
+    const press = withoutProtocol({ input, key, raw: rawKey.current });
+    if (press) handler(press.input, press.key, press.raw);
   });
 }

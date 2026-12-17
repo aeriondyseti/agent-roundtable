@@ -29,9 +29,11 @@ None.
 
 ## 6. Interaction semantics and failure behaviour
 
-A terminal that doesn't answer within Ink's 200 ms keeps today's keys, and Shift+Enter sends there. Every key that
-works today works the same with the protocol on: the number pad, Ctrl+C and Ctrl+J change their bytes. The TUI turns
-the protocol off when it exits.
+The TUI asks once at startup, before Ink reads the keyboard. A terminal that says no, or doesn't answer within
+`tuiKeyboardQueryMs`, keeps today's keys, and Shift+Enter sends there; the hint line and the help offer Shift+Enter only
+where it works. Every key the TUI uses acts the same with the protocol on, though many change their bytes: the number
+pad, Ctrl+Enter, Ctrl+C, and the Ctrl+letter keys that stand for Backspace, Tab, LF, Enter and Esc. The TUI turns the
+protocol off when it exits.
 
 ## 7. Tasks
 

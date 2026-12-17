@@ -83,6 +83,8 @@ export interface AppProps {
    * "\ + Enter" for a newline, and Alt+Enter also adds a line.
    */
   windowsTerminal?: boolean;
+  /** The terminal reports Shift+Enter apart from Enter (run.tsx asks it). Without that it sends, so the hints leave it out. */
+  shiftEnter?: boolean;
 }
 
 /** The conversation keeps at least this many rows however much the draft grows. */
@@ -127,6 +129,7 @@ function Room({
   onTopBarChange,
   composerMaxRows = DEFAULT_CONFIG.tuiComposerMaxRows,
   windowsTerminal = bsIsCtrlBackspaceIn(),
+  shiftEnter = false,
 }: Omit<AppProps, 'theme'>) {
   const t = useTheme();
   const { exit } = useApp();
@@ -294,7 +297,7 @@ function Room({
   // Help pages like /detail (same offset state; both reset when the overlay closes).
   const help = useMemo(() => {
     if (overlay !== 'help') return null;
-    const all = helpLines();
+    const all = helpLines(shiftEnter);
     const room = Math.max(1, viewportHeight - 1);
     const max = Math.max(0, all.length - room);
     const off = Math.min(detailOffset, max);
@@ -543,7 +546,7 @@ function Room({
     if (key.ctrl && key.end) return scroll.toLive();
     if (key.end && draft.text === '') return scroll.toLive();
 
-    // Keys Ink can't tell apart by itself (Kevin's Windows Terminal: Ctrl+Enter = LF, Ctrl+Backspace = BS).
+    // Ctrl+Enter never sends, runs a command or confirms. Keys Ink can't tell apart by itself (Kevin's Windows Terminal: Ctrl+Enter = LF, Ctrl+Backspace = BS).
     const raw = classifyRawKey(rawKey, { bsIsCtrlBackspace: windowsTerminal });
     if (raw === 'ctrl-enter') return edit(insert(draft, '\n'));
     if (raw === 'ctrl-backspace') return edit(deleteWordBackward(draft));
@@ -554,9 +557,9 @@ function Room({
       return;
     }
     if (key.return) {
-      // Shift+Enter and Ctrl+Enter insert a newline and never send, run a command or confirm (checked before anything
-      // else). Shift+Enter arrives as a plain Enter in a terminal without the Kitty keyboard protocol.
-      if (key.shift || key.ctrl) return edit(insert(draft, '\n'));
+      // Shift+Enter inserts a newline, as Ctrl+Enter does, and never sends, runs a command or confirms (checked before
+      // anything else). In a terminal without the Kitty keyboard protocol it arrives as a plain Enter.
+      if (key.shift) return edit(insert(draft, '\n'));
       // Alt+Enter: in Windows Terminal it's the terminal's fullscreen (never an app shortcut; ignored if it arrives);
       // elsewhere it adds a line. It never sends.
       if (key.meta) return windowsTerminal ? undefined : edit(insert(draft, '\n'));
@@ -626,11 +629,10 @@ function Room({
     if (key.backspace) return edit(backspace(draft));
     if (key.delete) return edit(del(draft));
     if (input === '?' && draft.text === '') return setOverlay('help');
-    if (key.ctrl && input === 'j') return edit(insert(draft, '\n')); // Ctrl+J is LF, as Ctrl+Enter, without the protocol
     if (key.ctrl && input === 'b') return setFeedback(switchLayout(layout === 'top' ? 'left' : 'top'));
     if (key.ctrl && input === 't') return setFeedback(switchTopBar(topBar === 'full' ? 'compact' : 'full'));
     if (key.ctrl || key.meta || input === '') return;
-    edit(insert(draft, input));
+    edit(insert(draft, input.replace(/\r\n?/g, '\n'))); // keys typed before the app started can arrive as one chunk
   });
 
   const to = addressee(draft.text, names);
@@ -700,6 +702,7 @@ function Room({
         rows={draftRows}
         visual={draftVisual}
         windowsTerminal={windowsTerminal}
+        shiftEnter={shiftEnter}
         to={to}
         paused={view.room.paused}
         busy={busy}
@@ -994,6 +997,7 @@ function Composer(props: {
   rows: number;
   visual: { rows: VisualRow[]; cursorRow: number };
   windowsTerminal: boolean;
+  shiftEnter: boolean;
   to: { label: string; valid: boolean };
   paused: boolean;
   busy: boolean;
@@ -1015,7 +1019,7 @@ function Composer(props: {
   const start = Math.min(Math.max(0, props.visual.cursorRow - props.rows + 1), Math.max(0, all.length - props.rows));
   const lines = all.slice(start, start + props.rows);
   const gutter = (i: number) => (start + i === 0 ? '› ' : i === 0 && start > 0 ? '↑ ' : i === lines.length - 1 && start + lines.length < all.length ? '↓ ' : '  ');
-  const hints = props.suggestions.length > 0 ? 'Tab complete · ↑/↓ choose · Enter run · Esc clear' : `Enter send · ${props.windowsTerminal ? 'Ctrl+Enter' : '\\ + Enter'} newline · Tab @name · ? help`;
+  const hints = props.suggestions.length > 0 ? 'Tab complete · ↑/↓ choose · Enter run · Esc clear' : `Enter send · ${props.shiftEnter ? 'Shift+Enter' : props.windowsTerminal ? 'Ctrl+Enter' : '\\ + Enter'} newline · Tab @name · ? help`;
   // Keep the highlighted suggestion inside the visible window.
   const n = props.suggestions.length;
   const limit = props.suggestionLimit;
@@ -1071,11 +1075,11 @@ function Composer(props: {
  * The help as lines (6.10: a pager like /detail, so a growing command list never falls off a short terminal). The key
  * column is measured, so like items line up and no key runs into its description.
  */
-export function helpLines(): Line[] {
+export function helpLines(shiftEnter: boolean): Line[] {
   const keys: Array<[string, string]> = [
     ['Enter', 'send (to everyone unless you start with @names)'],
     ['@name …', 'address one or more agents; Tab completes names'],
-    ['Shift+Enter, or \\ at line end', 'new line (also Ctrl+Enter in Windows Terminal; Alt+Enter elsewhere)'],
+    [`${shiftEnter ? 'Shift' : 'Ctrl'}+Enter, or \\ at line end`, shiftEnter ? 'new line' : 'new line (Ctrl+Enter in Windows Terminal; Alt+Enter elsewhere)'],
     ['Ctrl+← / Ctrl+→', 'move by word'],
     ['Ctrl+Backspace, Ctrl+W', 'delete the previous word'],
     ['↑ / ↓', 'previous / next message you sent'],

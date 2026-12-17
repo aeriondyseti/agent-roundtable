@@ -49,6 +49,7 @@ export async function runTuiCommand(argv: string[], err: (s: string) => void = c
     panelWidth: config.tuiPanelWidth,
     panelBreakpoint: config.tuiPanelBreakpoint,
     composerMaxRows: config.tuiComposerMaxRows,
+    keyboardQueryMs: config.tuiKeyboardQueryMs,
   };
   if (argv.includes('--demo')) {
     const { demoSource } = await import('../tui/demo.js');

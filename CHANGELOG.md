@@ -28,8 +28,8 @@ scheme is semver; versions follow semver from the next release.
   when the `agy` executable the room runs is not a qualified build (`ROUNDTABLE_AGY_QUALIFIED_VERSIONS`). New tunables:
   `ROUNDTABLE_AGY_EXECUTABLE`, `ROUNDTABLE_AGY_COMMAND_LINE_BUDGET` and `ROUNDTABLE_AGY_MAX_OUTPUT_BYTES` (008.04).
 - Shift+Enter adds a line to the message in the TUI, in a terminal that has the Kitty keyboard protocol (Windows
-  Terminal 1.25 does). In other terminals it still sends; Ctrl+Enter, Alt+Enter and a trailing backslash work as
-  before (010.01).
+  Terminal 1.25 does); the hint line says so there. In other terminals it still sends; Ctrl+Enter, Alt+Enter and a
+  trailing backslash work as before. New tunable: `ROUNDTABLE_TUI_KEYBOARD_QUERY_MS` (010.01).
 
 ### Changed
 

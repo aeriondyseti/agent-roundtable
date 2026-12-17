@@ -75,9 +75,9 @@ test('visual rows: soft wraps measured by display width (wide chars count two); 
 });
 
 const agent = (name: string): ParticipantState => ({ name, harness: 'codex', sessionId: name, liveness: 'online', livenessCheckedAt: null, activity: 'idle', pending: 0, usage: null });
-async function setup(height = 30, width = 100, windowsTerminal = true) {
+async function setup(height = 30, width = 100, windowsTerminal = true, shiftEnter = false) {
   const src = new FakeRoomSource({ participants: [agent('astra')] });
-  const ui = render(<App source={src} humanName="Kevin" width={width} height={height} windowsTerminal={windowsTerminal} />);
+  const ui = render(<App source={src} humanName="Kevin" width={width} height={height} windowsTerminal={windowsTerminal} shiftEnter={shiftEnter} />);
   await tick();
   const type = async (s: string) => { ui.stdin.write(s); await tick(); };
   const sends = () => src.requests.filter((r) => r.method === 'send').map((r) => r.params as Params<'send'>);
@@ -381,4 +381,55 @@ test('Ctrl+C quits in both forms, from the composer and from every overlay', asy
       cleanup();
     }
   }
+});
+
+test('the hint line and the help offer Shift+Enter only where the terminal reports it', async () => {
+  for (const windowsTerminal of [true, false]) {
+    const on = await setup(40, 100, windowsTerminal, true);
+    assert.match(on.frame(), /Shift\+Enter newline/);
+    await on.type('?');
+    assert.match(on.frame(), /Shift\+Enter, or \\ at line end +new line/);
+    cleanup();
+    const off = await setup(40, 100, windowsTerminal, false);
+    assert.match(off.frame(), windowsTerminal ? /Ctrl\+Enter newline/ : /\\ \+ Enter newline/);
+    await off.type('?');
+    assert.match(off.frame(), /Ctrl\+Enter, or \\ at line end +new line \(Ctrl\+Enter in Windows Terminal; Alt\+Enter elsewhere\)/);
+    assert.doesNotMatch(off.frame(), /Shift\+Enter/);
+    cleanup();
+  }
+});
+
+test('review fix: Ctrl+H, I, M and [ act with the protocol on as the bytes they used to be', async () => {
+  for (const [windowsTerminal, afterCtrlH] of [[true, 'hello '], [false, 'hello worl']] as const) {
+    const t = await setup(30, 100, windowsTerminal);
+    await t.type('hello world');
+    await t.type('\u001B[104;5u'); // Ctrl+H
+    await t.type('|');
+    await t.type('\u001B[109;5u'); // Ctrl+M
+    assert.equal(t.sends()[0]?.body, `${afterCtrlH}|`);
+    await t.type('@as');
+    await t.type('\u001B[105;5u'); // Ctrl+I
+    assert.match(t.frame(), /@astra/);
+    await t.type('\u001B[91;5u'); // Ctrl+[
+    assert.match(t.frame(), /Message everyone/, 'the draft is cleared');
+    cleanup();
+  }
+});
+
+test('review fix: Ctrl+Enter stays a composer key with the protocol on; panes and overlays ignore it as they ignore LF', async () => {
+  const t = await setup();
+  await t.type('?');
+  for (const ctrlEnter of ['\n', '\u001B[13;5u', '\u001B[57414;5u']) {
+    await t.type(ctrlEnter);
+    assert.match(t.frame(), /Enter +send \(to everyone/, `${JSON.stringify(ctrlEnter)} leaves the help open`);
+  }
+  await t.type('\u001B[91;5u');
+  assert.doesNotMatch(t.frame(), /Enter +send \(to everyone/, 'Ctrl+[ closes it, as Esc does');
+});
+
+test('a chunk of keys typed before the app started never leaves a carriage return in the draft', async () => {
+  const t = await setup();
+  await t.type('hi\rthere');
+  await t.type('\r');
+  assert.equal(t.sends()[0]?.body, 'hi\nthere');
 });
