@@ -83,6 +83,16 @@ export interface RoomConfig {
    * listed keeps `limitTokens: null` (no percentage). Override with ROUNDTABLE_CONTEXT_LIMITS="model=tokens,model=tokens".
    */
   contextLimits: Readonly<Record<string, number>>;
+  /**
+   * Context sizes at which a model compacts, by model id; they win over the sizes the room learns from transcripts.
+   * Set with ROUNDTABLE_COMPACTION_SIZES="model=tokens,model=tokens".
+   */
+  compactionSizes: Readonly<Record<string, number>>;
+  /**
+   * 013.03: an automatic compaction this long after the last context reading is one the harness made because the agent
+   * sat idle (Claude Code does after about 54 minutes), below its usual size, so the room doesn't learn from it.
+   */
+  compactionIdleMs: number;
   /** TUI: default layout, 'top' (top bar) or 'left' (side panel); a choice saved with /layout wins over it. */
   tuiLayout: string;
   /** TUI: left panel width in columns. */
@@ -173,6 +183,8 @@ export const DEFAULT_CONFIG: Readonly<RoomConfig> = Object.freeze({
   usageStaleMs: 15 * 60_000,
   // Source: Kevin, 2026-09-28 ("your context limit is 1M tokens") for this deployment's Claude model.
   contextLimits: Object.freeze({ 'claude-opus-5-5': 1_000_000 }),
+  compactionSizes: Object.freeze({}),
+  compactionIdleMs: 30 * 60_000,
   tuiLayout: 'top',
   tuiPanelWidth: 34,
   tuiPanelBreakpoint: 90,
@@ -239,6 +251,8 @@ const ENV_KEYS: Record<keyof RoomConfig, string> = {
   codexHome: 'ROUNDTABLE_CODEX_HOME',
   usageStaleMs: 'ROUNDTABLE_USAGE_STALE_MS',
   contextLimits: 'ROUNDTABLE_CONTEXT_LIMITS',
+  compactionSizes: 'ROUNDTABLE_COMPACTION_SIZES',
+  compactionIdleMs: 'ROUNDTABLE_COMPACTION_IDLE_MS',
   tuiLayout: 'ROUNDTABLE_TUI_LAYOUT',
   tuiPanelWidth: 'ROUNDTABLE_TUI_PANEL_WIDTH',
   tuiPanelBreakpoint: 'ROUNDTABLE_TUI_PANEL_BREAKPOINT',

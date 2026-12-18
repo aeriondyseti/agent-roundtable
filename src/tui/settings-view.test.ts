@@ -4,7 +4,7 @@ import type { RoomSettingsView } from '../contracts/settings.js';
 import { lineCols, lineText } from './format.js';
 import { draftProblem, initialSettings, isDirty, ms, settingsKey, settingsLines, type SettingsKey, type SettingsState } from './settings-view.js';
 
-const defaults = { deliveryHoldMs: 500, batchHeld: true, batchMaxHoldMs: 2000 };
+const defaults = { deliveryHoldMs: 500, batchHeld: true, batchMaxHoldMs: 2000, compactionWarningPercent: 90 };
 const view = (over: Partial<RoomSettingsView> = {}): RoomSettingsView => ({ defaults, configured: { ...defaults }, effective: { ...defaults }, overridden: [], ...over });
 const press = (s: SettingsState, ...keys: SettingsKey[]) => keys.reduce(settingsKey, s);
 const text = (s: SettingsState, width = 100) => settingsLines(s, width).map(lineText).join('\n');
@@ -18,8 +18,8 @@ test('durations read naturally', () => {
 
 test('arrows move the selection and wrap', () => {
   const s = initialSettings(view());
-  assert.equal(press(s, 'up').selected, 2);
-  assert.equal(press(s, 'down', 'down', 'down').selected, 0);
+  assert.equal(press(s, 'up').selected, 3);
+  assert.equal(press(s, 'down', 'down', 'down', 'down').selected, 0);
 });
 
 test('left/right step milliseconds by 100 within 0..60000, and toggle batching', () => {
@@ -32,6 +32,17 @@ test('left/right step milliseconds by 100 within 0..60000, and toggle batching',
   assert.equal(isDirty(s), false);
   s = press(initialSettings(view()), 'down', 'right');
   assert.equal(s.draft.batchHeld, false);
+});
+
+test('the compaction warning steps by 5% within 0..100, and 0 reads as off', () => {
+  let s = press(initialSettings(view()), 'up', 'left');
+  assert.equal(s.draft.compactionWarningPercent, 85);
+  assert.match(text(s), /Compaction warning\s+‹ 85% ›\s+unsaved/);
+  s = press(initialSettings(view({ configured: { ...defaults, compactionWarningPercent: 0 } })), 'up', 'left');
+  assert.equal(isDirty(s), false);
+  assert.match(text(s), /Compaction warning\s+‹ off ›/);
+  assert.equal(isDirty(press(initialSettings(view({ configured: { ...defaults, compactionWarningPercent: 100 } })), 'up', 'right')), false);
+  assert.doesNotMatch(text(initialSettings(view({ configured: { ...defaults, deliveryHoldMs: 0 }, effective: { ...defaults, deliveryHoldMs: 0 } }))), /Compaction warning.*no effect/);
 });
 
 test('an edit back to the saved value is not "unsaved"', () => {

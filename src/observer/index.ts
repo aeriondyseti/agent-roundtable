@@ -16,5 +16,6 @@ export function usageObserverOptionsFrom(config: RoomConfig, env: NodeJS.Process
     codexSessionsDir: join(codexHome, 'sessions'),
     staleMs: config.usageStaleMs,
     contextLimits: config.contextLimits,
+    compactionIdleMs: config.compactionIdleMs,
   };
 }

@@ -3,6 +3,8 @@ export interface DeliverySettings {
   deliveryHoldMs: number;
   batchHeld: boolean;
   batchMaxHoldMs: number;
+  /** Warn the others when an agent reaches this percentage of the size at which it compacts; 0 is off (013.03). */
+  compactionWarningPercent: number;
 }
 
 /** null removes the saved key; omission leaves it unchanged. */

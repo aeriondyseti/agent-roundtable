@@ -33,7 +33,7 @@ export class FakeRoomSource implements RoomSource {
 
   private accounts: AccountUsage[] | null = null;
   /** 7.6 room settings; tests may replace it (e.g. to mark a key as set by the environment). */
-  settings: RoomSettingsView = { defaults: { deliveryHoldMs: 500, batchHeld: true, batchMaxHoldMs: 2000 }, configured: { deliveryHoldMs: 500, batchHeld: true, batchMaxHoldMs: 2000 }, effective: { deliveryHoldMs: 500, batchHeld: true, batchMaxHoldMs: 2000 }, overridden: [] };
+  settings: RoomSettingsView = { defaults: { deliveryHoldMs: 500, batchHeld: true, batchMaxHoldMs: 2000, compactionWarningPercent: 90 }, configured: { deliveryHoldMs: 500, batchHeld: true, batchMaxHoldMs: 2000, compactionWarningPercent: 90 }, effective: { deliveryHoldMs: 500, batchHeld: true, batchMaxHoldMs: 2000, compactionWarningPercent: 90 }, overridden: [] };
 
   /** Subscription usage the fake `who` reports; `announce` also emits `account.updated` for each (as the service would). */
   setAccounts(accounts: AccountUsage[], announce = false): void {

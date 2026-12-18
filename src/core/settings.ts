@@ -6,14 +6,15 @@ import type { DeliverySettings, RoomSettingsView } from '../contracts/settings.j
 import { RoomError } from '../contracts/errors.js';
 import { renameWithRetry } from './registry/registry.js';
 
-export const DELIVERY_DEFAULTS: Readonly<DeliverySettings> = Object.freeze({deliveryHoldMs:500,batchHeld:true,batchMaxHoldMs:2000});
-const envNames = {deliveryHoldMs:'ROUNDTABLE_DELIVERY_HOLD_MS',batchHeld:'ROUNDTABLE_BATCH_HELD',batchMaxHoldMs:'ROUNDTABLE_BATCH_MAX_HOLD_MS'} as const;
+export const DELIVERY_DEFAULTS: Readonly<DeliverySettings> = Object.freeze({deliveryHoldMs:500,batchHeld:true,batchMaxHoldMs:2000,compactionWarningPercent:90});
+const envNames = {deliveryHoldMs:'ROUNDTABLE_DELIVERY_HOLD_MS',batchHeld:'ROUNDTABLE_BATCH_HELD',batchMaxHoldMs:'ROUNDTABLE_BATCH_MAX_HOLD_MS',compactionWarningPercent:'ROUNDTABLE_COMPACTION_WARNING_PERCENT'} as const;
 const keys = Object.keys(envNames) as Array<keyof DeliverySettings>;
 const isObject = (v:unknown):v is Record<string,unknown> => !!v && typeof v==='object' && !Array.isArray(v);
 const code = (e:unknown) => (e as NodeJS.ErrnoException).code;
 function validate(value:DeliverySettings):void {
   if(typeof value.batchHeld!=='boolean')throw new RoomError('bad_request','batchHeld must be boolean.');
   for(const key of ['deliveryHoldMs','batchMaxHoldMs'] as const)if(!Number.isSafeInteger(value[key])||value[key]<0||value[key]>60000)throw new RoomError('bad_request',`${key} must be an integer from 0 to 60000.`);
+  if(!Number.isSafeInteger(value.compactionWarningPercent)||value.compactionWarningPercent<0||value.compactionWarningPercent>100)throw new RoomError('bad_request','compactionWarningPercent must be an integer from 0 to 100.');
   if(value.batchMaxHoldMs<value.deliveryHoldMs)throw new RoomError('bad_request','batchMaxHoldMs must be at least deliveryHoldMs.');
 }
 /** File reads are live; environment is captured for this service instance. */
@@ -59,7 +60,7 @@ export class RoomSettings {
         if(!['true','false','1','0'].includes(raw))throw new RoomError('invalid_state',`${envNames[key]} must be true, false, 1 or 0.`);
         value=raw==='true'||raw==='1';
       }else{
-        if(!/^\d+$/.test(raw))throw new RoomError('invalid_state',`${envNames[key]} must be decimal milliseconds.`);
+        if(!/^\d+$/.test(raw))throw new RoomError('invalid_state',`${envNames[key]} must be ${key==='compactionWarningPercent'?'a decimal percentage':'decimal milliseconds'}.`);
         value=Number(raw);
       }
       Object.assign(effective,{[key]:value});overridden.push(key);
