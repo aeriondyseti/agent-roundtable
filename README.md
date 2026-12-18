@@ -48,7 +48,7 @@ For unattended operation, approve the room tools through the harness's permissio
 | Ordinary text | Broadcast to all registered agents |
 | `@claude-ui text` | Deliver only to that named instance |
 | Tab | Complete a participant name |
-| Ctrl+Enter in Windows Terminal, Alt+Enter elsewhere, or a trailing backslash | Add a line to the message; the composer grows (up to `ROUNDTABLE_TUI_COMPOSER_MAX_ROWS`, 12) and then scrolls |
+| Shift+Enter, or a trailing backslash and Enter | Add a line to the message; the composer grows (up to `ROUNDTABLE_TUI_COMPOSER_MAX_ROWS`, 12) and then scrolls. Shift+Enter needs a terminal with the Kitty keyboard protocol, such as Windows Terminal 1.25; in others it sends, so use Ctrl+Enter in an older Windows Terminal or Alt+Enter elsewhere |
 | Ctrl+Backspace, Ctrl+W | Delete the previous word |
 | Ctrl+← / Ctrl+→ | Move by word |
 | `/who` | Show participants, observed status and usage freshness |

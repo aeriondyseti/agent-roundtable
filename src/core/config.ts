@@ -91,6 +91,8 @@ export interface RoomConfig {
   tuiPanelBreakpoint: number;
   /** TUI: the most rows the composer grows to before it scrolls (always bounded by the terminal's free rows). */
   tuiComposerMaxRows: number;
+  /** TUI: the longest wait at startup for the terminal to say whether it has the Kitty keyboard protocol. */
+  tuiKeyboardQueryMs: number;
   /** TUI: messages loaded on first connect. */
   tuiHistoryLimit: number;
   /** TUI: max pages read when catching up after a reconnect (beyond it, a notice says history may be missing). */
@@ -175,6 +177,7 @@ export const DEFAULT_CONFIG: Readonly<RoomConfig> = Object.freeze({
   tuiPanelWidth: 34,
   tuiPanelBreakpoint: 90,
   tuiComposerMaxRows: 12,
+  tuiKeyboardQueryMs: 500,
   tuiHistoryLimit: 500,
   tuiCatchUpMaxPages: 50,
   tuiReconnectMinMs: 250,
@@ -240,6 +243,7 @@ const ENV_KEYS: Record<keyof RoomConfig, string> = {
   tuiPanelWidth: 'ROUNDTABLE_TUI_PANEL_WIDTH',
   tuiPanelBreakpoint: 'ROUNDTABLE_TUI_PANEL_BREAKPOINT',
   tuiComposerMaxRows: 'ROUNDTABLE_TUI_COMPOSER_MAX_ROWS',
+  tuiKeyboardQueryMs: 'ROUNDTABLE_TUI_KEYBOARD_QUERY_MS',
   tuiHistoryLimit: 'ROUNDTABLE_TUI_HISTORY_LIMIT',
   tuiCatchUpMaxPages: 'ROUNDTABLE_TUI_CATCH_UP_MAX_PAGES',
   tuiReconnectMinMs: 'ROUNDTABLE_TUI_RECONNECT_MIN_MS',

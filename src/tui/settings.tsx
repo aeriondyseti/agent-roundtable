@@ -1,9 +1,10 @@
 // 7.6: the /settings pane. Owns its keys while open (like the activity pane): ↑↓ choose, ←→ change, r default,
 // Enter save, Esc close (discarding unsaved edits). Saving is one settings_update with only the edited keys.
 import React, { useEffect, useRef, useState } from 'react';
-import { Box, Text, useInput } from 'ink';
+import { Box, Text } from 'ink';
 import { toErrorInfo } from '../contracts/errors.js';
 import { fitLine, type Line } from './format.js';
+import { useKeys } from './raw-keys.js';
 import { canSave, draftProblem, initialSettings, isDirty, settingsKey, settingsLines, type SettingsState } from './settings-view.js';
 import type { RoomSource } from './source.js';
 import { useTheme } from './theme.js';
@@ -50,9 +51,7 @@ export function SettingsPane(props: { source: RoomSource; width: number; height:
     mounted.current = false;
   }, []);
 
-  useInput((input, key) => {
-    // Like the app: a key RELEASE (CSI-u event type 3) is never an action, or each step would apply twice.
-    if (key.eventType === 'release') return;
+  useKeys((input, key) => {
     // While a save is in flight nothing (not even Esc) may claim the edits were discarded.
     if (saving) return;
     if (key.escape || input === 'q') {
