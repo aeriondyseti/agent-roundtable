@@ -95,8 +95,8 @@ export function ActivityPane(props: { source: RoomSource; participant: string; w
   const [filter, setFilter] = useState<ActivityFilter>('all');
   const [selected, setSelected] = useState(-1); // -1 = follow the newest item
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
-  /** Where the wheel left the view: the key of its first line, or its end. Null: the view follows the selected item. */
-  const [scrolled, setScrolled] = useState<{ first: string } | 'end' | null>(null);
+  /** Where the wheel left the view: its first line, as an item and a line of it, or its end. Null: it follows the selected item. */
+  const [scrolled, setScrolled] = useState<{ seq: number; line: number } | 'end' | null>(null);
   const stream = useRef<ActivityStreamId | null>(null);
   // Load bookkeeping: only the latest load's response applies; events during a load are buffered and replayed.
   const loadToken = useRef(0);
@@ -235,7 +235,11 @@ export function ActivityPane(props: { source: RoomSource; participant: string; w
   if (page && shown.length === 0 && !error) {
     head.push([{ text: cov === 'unavailable' ? 'No activity to show (see above).' : filter === 'all' ? 'No activity observed yet.' : `Nothing matches the "${filter}" filter.`, dim: true }]);
   }
-  const footRows = 1;
+  // A window too short for everything keeps a line of activity: the hint goes first, then the end of the head, marked.
+  const least = lines.length > 0 ? 1 : 0;
+  const footRows = head.length + least < props.height ? 1 : 0;
+  const headRows = Math.max(1, props.height - least);
+  if (head.length > headRows) head.splice(headRows - 1, Infinity, [...head[headRows - 1]!, { text: ' …', dim: true }]);
 
   // Viewport: keep the selected item visible (bottom-anchored when following live), or stay where the wheel left it.
   const room = Math.max(1, props.height - head.length - footRows);
@@ -245,12 +249,18 @@ export function ActivityPane(props: { source: RoomSource; participant: string; w
   const firstOf = (at: typeof scrolled): number => {
     if (at === null) return follow;
     if (at === 'end') return last;
-    return Math.min(last, Math.max(0, keys.indexOf(at.first))); // only the oldest lines are ever dropped: then the top
+    // The oldest items can be dropped: then the oldest one left. A wider window can wrap the item into fewer lines.
+    const i = shown.findIndex((item) => item.seq >= at.seq);
+    if (i < 0) return last;
+    const end = (starts[i + 1] ?? lines.length) - 1;
+    return Math.min(last, shown[i]!.seq === at.seq ? Math.min(end, starts[i]! + at.line) : starts[i]!);
   };
   useWheel((direction) =>
     setScrolled((at) => {
       const first = Math.max(0, firstOf(at) - direction * props.wheelRows);
-      return first >= last ? 'end' : { first: keys[first]! };
+      if (first >= last) return 'end';
+      const i = starts.findLastIndex((start) => start <= first);
+      return { seq: shown[i]!.seq, line: first - starts[i]! };
     }),
   );
   const first = firstOf(scrolled);
@@ -267,7 +277,7 @@ export function ActivityPane(props: { source: RoomSource; participant: string; w
   const rows = { lines: [...top.lines, ...visible.lines], keys: [...top.keys, ...visible.keys.map((k) => transcript + k)] };
   return (
     <Box flexDirection="column" flexShrink={0}>
-      {props.draw(`activity/${props.participant}`, rows, [foot]).map((line, i) => (
+      {props.draw(`activity/${props.participant}`, rows, footRows > 0 ? [foot] : []).map((line, i) => (
         <LineView key={i} line={line} />
       ))}
     </Box>

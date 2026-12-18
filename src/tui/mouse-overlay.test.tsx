@@ -227,6 +227,42 @@ test('review fix: /activity scrolled to its oldest lines stays there when the ol
   assert.ok(shows('step 3.') && !shows('step 1002.'), t.rows().join('\n'));
 });
 
+test('review fix: /activity scrolled into a wrapped detail stays in it when the window gets wider', async () => {
+  const detail = Array.from({ length: 400 }, (_, i) => `word${i}`).join(' ');
+  const src = new FakeRoomSource({ participants: [agent('astra')] });
+  src.setActivity('astra', Array.from({ length: 40 }, (_, i) => item(i + 1, i === 34 ? { detail } : {})));
+  const app = (width: number) => <App source={src} humanName="Kevin" width={width} height={24} copyText={() => {}} />;
+  const ui = render(app(60));
+  await tick(100);
+  for (const keys of ['/activity @astra', '\r', ...Array.from({ length: 5 }, () => `${ESC}[A`), '\r']) {
+    ui.stdin.write(keys);
+    await tick();
+  }
+  ui.stdin.write(`${ESC}[<65;10;10M`.repeat(10));
+  await tick();
+  assert.match(plain(ui.lastFrame()), /word2\d\d/);
+  ui.rerender(app(120));
+  await tick();
+  assert.match(plain(ui.lastFrame()), /word\d+/);
+  assert.doesNotMatch(plain(ui.lastFrame()), /step 1\./);
+});
+
+test('review fix: a window too short for all of /activity still shows an item, and marks a cut head', async () => {
+  const reason = 'a reason that needs two rows of a window this narrow, because it goes on for quite a while longer than one';
+  for (const [height, cut] of [[14, false], [12, true]] as const) {
+    const t = await setup('/activity @astra', {
+      agents: ['astra', ...Array.from({ length: 6 }, (_, i) => `another-agent-${i}`)],
+      prepare: (src) => void src.setActivity('astra', Array.from({ length: 10 }, (_, i) => item(i + 1)), { coverage: 'partial', reason, olderEvicted: true }),
+      props: { width: 80, height },
+    });
+    const all = t.rows().join('\n');
+    assert.match(all, /step 10\./, all);
+    assert.match(all, /Activity · astra/);
+    if (cut) assert.match(all, /…\s*\n.*step 10\./, all);
+    cleanup();
+  }
+});
+
 test('review fix: rows still on screen keep their highlight when the first one scrolls out', async () => {
   const t = await setup('/activity @astra', { prepare: (src) => void src.setActivity('astra', Array.from({ length: 60 }, (_, i) => item(i + 1))) });
   const steps = () => t.rows().flatMap((r) => /step \d+\./.exec(r)?.[0] ?? []);
