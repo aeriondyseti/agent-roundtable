@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import type { Delivery, DeliveryAttempt, MessageWithDeliveries, ParticipantRegistration, ParticipantState, RoomMessage, RoomState, Sender, TargetSnapshot } from '../../contracts/domain.js';
+import type { Delivery, DeliveryAttempt, MessageWithDeliveries, ParticipantRegistration, ParticipantState, RoomMessage, RoomState, Sender, TargetSnapshot, WaitingReason } from '../../contracts/domain.js';
 import { HUMAN } from '../../contracts/domain.js';
 import { loadConfig } from '../config.js';
 import type { WithdrawOutcome, WithdrawDisposition } from '../../contracts/crossing.js';
@@ -17,7 +17,7 @@ export interface EnqueueInput {
   /** Original addressing intent, before expanding the registry; stable across retries/rebinds. */
   requestedRecipients: string[] | null;
   /** Null target means the reserved human recipient only; offline agents retain their native target. */
-  recipients: { name: string; target: TargetSnapshot | null }[];
+  recipients: { name: string; target: TargetSnapshot | null; waiting?: WaitingReason }[];
   addressing: 'broadcast' | 'direct';
   replyTo?: string | null;
   kind?: RoomMessage['kind'];
@@ -263,7 +263,7 @@ export class Ledger {
         }
         const delivery: Delivery = {
           messageId: message.id, recipient: recipient.name, target: structuredClone(recipient.target),
-          state: 'queued', held: input.held ?? false, waiting: null, repliedBy: null,
+          state: 'queued', held: input.held ?? false, waiting: recipient.waiting ?? null, repliedBy: null,
           ...(notBefore?{notBefore}:{}),...(burst?{burst}:{}),
           priority:input.crossing?.urgent?'urgent':'normal',
           referenced: false, attempts: [], updatedAt: now,

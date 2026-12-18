@@ -36,6 +36,10 @@ In:
 - **Compacting state:** `roundtable compaction-hook`, run by the harness's own `PreCompact` and `PostCompact` hooks, reports
   the start and the end. A missing end is settled by the transcript's record, or by a time limit (three minutes). A session
   that has never reported is unknown.
+- **Slow mode:** while an agent compacts, an ordinary agent message to it is refused (`recipients_compacting`), or goes to
+  the other recipients only and names who missed it. The dispatcher holds everything else for that agent (Kevin's and urgent
+  messages, notices, what was queued before) by asking whether it is compacting, with no hold flag of its own, so pause and
+  restarts don't interfere. The end is saved together with the release and with one notice to the others.
 - **Onboarding:** a `/roundtable` skill for Claude (`.claude/skills/roundtable/SKILL.md`) and the Room section of `AGENTS.md`
   for Codex, plus the install recipe in `operations.md`.
 

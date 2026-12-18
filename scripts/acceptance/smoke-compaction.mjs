@@ -45,6 +45,7 @@ client.onEvent((e) => {
   seen.set(e.participant.name, states);
 });
 await client.request('subscribe', {});
+await client.request('pause', { caller: { kind: 'human' } }); // the notices of slow mode must not reach the other runs
 const SOURCE = { claude: 'claude-ancestry', codex: 'codex-env' };
 function join2(name, harness, sessionId) {
   if (!SOURCE[harness]) throw new Error(`no identity source for ${harness}`);

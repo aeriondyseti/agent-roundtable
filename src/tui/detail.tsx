@@ -43,6 +43,8 @@ export function detailLines(item: MessageWithDeliveries, ctx: DetailContext): Li
   body.slice(0, 3).forEach((t, i) => out.push([{ text: '  ' }, { text: t + (i === 2 && body.length > 3 ? ' …' : ''), dim: true }]));
   out.push([{ text: ' ' }]);
 
+  const away = message.crossing?.compacting;
+  if (away) out.push(...wrapped(`not sent to ${away.map((n) => displayName(n, ctx.humanName)).join(', ')}: compacting at the time`, '', { color: 'yellow' }), [{ text: ' ' }]);
   if (item.deliveries.length === 0) {
     out.push([{ text: 'No agent deliveries (a log-only message).', dim: true }]);
     return out;
@@ -75,6 +77,7 @@ function deliveryBlock(
   out.push(...wrapped(target, '    ', { dim: true }));
   if (d.held) out.push(...wrapped('held while the room is paused', '    ', { color: 'yellow' }));
   if (d.waiting === 'offline') out.push(...wrapped("waiting — the agent's session isn't running", '    ', { color: 'yellow' }));
+  if (d.waiting === 'compacting') out.push(...wrapped('waiting — the agent is compacting its context', '    ', { color: 'yellow' }));
   if (d.waiting === 'rebind_needed') out.push(...wrapped('waiting — the agent needs to re-join (its session changed)', '    ', { color: 'yellow' }));
   if (d.referenced) out.push(...wrapped('sent as a preview + `roundtable read` reference (too long for this harness)', '    ', { dim: true }));
   if (d.attempts.length === 0) out.push([{ text: '    no attempts yet', dim: true }]);

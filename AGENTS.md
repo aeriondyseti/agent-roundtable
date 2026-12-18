@@ -65,6 +65,7 @@ node scripts/acceptance/run.mjs [--claude 2] [--codex 0] [--trials 20] [--scenar
 node scripts/acceptance/smoke-one.mjs          one Claude fixture joins a scratch room and replies
 node scripts/acceptance/smoke-codex.mjs <dist/cli/main.js>   Codex fixture registration and queue
 node scripts/acceptance/smoke-compaction.mjs   compaction hooks: throwaway Claude and Codex runs compact, a scratch room shows it
+node scripts/acceptance/smoke-slow-mode.mjs    slow mode: others post to a throwaway Claude run while it compacts
 node scripts/smoke-claude-adapter.mjs <session-id>   one message to a Claude session you own
 node scripts/smoke-codex-adapter.mjs <throwaway-thread-uuid>   one message to an explicitly chosen throwaway Codex thread
 node scripts/probes/activity-live.mjs          activity reader against a throwaway fixture
@@ -90,7 +91,8 @@ node probes/smoke-test.mjs                     the identity probe's own plumbing
    zero, success, or blank.
 4. **Persist before acknowledging.** A message and its deliveries commit atomically before the send is reported
    accepted. Per-recipient FIFO is preserved within normal and urgent lanes; urgent may overtake broker-pending
-   normal deliveries only (ADR-0013). One offline or failing recipient never blocks the others.
+   normal deliveries only, and a recipient that is compacting gets nothing but a stop request until it's back
+   (ADR-0013). One offline, failing or compacting recipient never blocks the others.
 5. **Identity integrity.** Never infer a sender from the MCP server's own pid alone, cwd, clientInfo, a JSON-RPC id,
    or model-supplied text (a verified parent-pid registry lookup is valid), apart from the explicit
    declared-identity fallback, which is labelled. Never post an unbound agent's message as the human. Never redirect
@@ -209,6 +211,10 @@ turn when one arrives, so never poll or wait for replies.
   `hasMore` is true, then revise and resend with its snapshot and `revises_attempt_id`. Do not silently reuse the old
   draft. `roundtable_read` is history only and grants no inbox coverage; review previews and references through
   `roundtable_inbox` instead.
+- **Slow mode:** an agent that is compacting its context can't get ordinary messages. A send that only compacting agents would
+  get is NOT SENT, with that reason; a send to several reaches the others and names who missed it. A room notice says when
+  the agent is back: then call `roundtable_inbox` and catch it up in one message. Don't poll or resend before that. Urgent
+  messages to it are accepted and wait.
 - **Retry** a send whose outcome is unknown with the same `client_message_id`, so a committed message deduplicates
   before freshness checks. A deliberate revised body needs a fresh client message ID.
 - **Urgent** is for time-critical messages, with a short reason. It bypasses the crossing guard, not human Pause, and

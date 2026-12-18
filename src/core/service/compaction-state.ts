@@ -42,16 +42,30 @@ export class CompactionStates {
 
   /** The transcript records a compaction when it finishes: one recorded after this one started is its end. */
   recorded(scope: string, at: string): void {
-    const start = this.openStart(scope);
-    if (start && Date.parse(at) >= Date.parse(start)) this.settle(scope, at, 'transcript');
+    if (this.isEnd(scope, at)) this.settle(scope, at, 'transcript');
   }
 
-  /** Stop waiting for what has passed the time limit. Returns the bindings concerned. */
-  expire(): string[] {
+  /** Whether a compaction recorded at this time would end the one that the room knows of. */
+  isEnd(scope: string, at: string): boolean {
+    const start = this.openStart(scope);
+    return start !== null && Date.parse(at) >= Date.parse(start);
+  }
+
+  /** The bindings that are compacting now, by their harness's own report. */
+  inProgress(): string[] {
+    return Object.entries(this.states).flatMap(([scope, s]) => (s.since ? [scope] : []));
+  }
+
+  /** Back to what is saved, after a transaction that included a change here was rolled back. */
+  reload(): void {
+    this.states = this.deps.load() ?? {};
+  }
+
+  /** Stop waiting for what has passed the time limit. */
+  expire(): void {
     const now = this.deps.now();
     const over = Object.entries(this.states).flatMap(([scope, s]) => (s.since && Date.parse(s.since) + this.deps.limitMs <= now.getTime() ? [scope] : []));
     for (const scope of over) this.settle(scope, now.toISOString(), 'time_limit');
-    return over;
   }
 
   /** When the next compaction in progress reaches the time limit; null when none is in progress. */
