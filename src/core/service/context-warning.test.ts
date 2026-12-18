@@ -162,3 +162,47 @@ test('integration: everyone but the agent gets one notice, and who shows where i
     rmSync(root, { recursive: true, force: true, maxRetries: 5 });
   }
 });
+
+test('integration: an agent removed after its notice, then back in the room after a restart, is not announced again', { timeout: 20_000 }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'rt-context-warning-'));
+  execFileSync('git', ['init', '-q', root], { env: roomGitEnvironment(process.env), windowsHide: true });
+  const adapter: DeliveryAdapter = { harness: 'codex', maxEnvelopeChars: 20_000, probe: async () => ({ liveness: 'online', activity: 'idle' }),
+    submit: async () => ({ status: 'submitted', evidence: { kind: 'codex-queue', nativeId: null } }) };
+  const FULL = '01a0e605-aaaa-7000-8000-000000000003', OTHER = '01a0e605-aaaa-7000-8000-000000000004';
+  const used = new Map([[FULL, 320_000], [OTHER, 10_000]]);
+  let minute = 1;
+  const observer = { exportCursors: () => [], restoreCursors: () => {},
+    snapshot: async (t: { sessionId: string }) => usage({ used: used.get(t.sessionId)!, at: minute++, lastAt: at(0), autos: [auto(0, 324_000)] }) };
+  const start = async () => {
+    const running = await startServer(root, { adapters: [adapter], monitor: { observer, intervalMs: 40 } });
+    return { running, client: await RoomClient.connect(root, { client: 'tui', autoStart: false }) };
+  };
+  const join2 = (c: RoomClient, name: string, sessionId: string) => c.request('join', { name, native: { harness: 'codex', sessionId, source: 'codex-env' } });
+  const notices = async (c: RoomClient, name: string) => (await c.request('read', { limit: 50 })).items.filter((i) => i.message.body.startsWith(`${name} is close to compacting`)).length;
+  const until = async (done: () => Promise<boolean>) => {
+    for (const deadline = Date.now() + 8000; !(await done()); ) {
+      assert.ok(Date.now() < deadline, 'timed out');
+      await new Promise((r) => setTimeout(r, 25));
+    }
+  };
+  let room = await start();
+  try {
+    await join2(room.client, 'other', OTHER);
+    await join2(room.client, 'full', FULL);
+    await until(async () => (await notices(room.client, 'full')) === 1);
+    await room.client.request('kick', { caller: { kind: 'human' }, name: 'full', reason: 'test' });
+    used.set(OTHER, 320_000);
+    await until(async () => (await notices(room.client, 'other')) === 1);
+    room.client.close();
+    await room.running.close();
+    room = await start();
+    await join2(room.client, 'full', FULL);
+    const from = minute;
+    await until(async () => minute > from + 10); // several passes over the threshold
+    assert.equal(await notices(room.client, 'full'), 1);
+  } finally {
+    room.client.close();
+    await room.running.close();
+    rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+  }
+});

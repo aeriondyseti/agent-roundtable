@@ -18,10 +18,11 @@ export type WarnedFills = Record<string, string>;
 const FIRST_FILL = 'first';
 /** Compactions kept per harness and model. */
 const KEEP = 20;
+/** Warned fill-ups kept, newest last. Those of agents that left count too: the same session can join again. */
+const KEEP_WARNED = 100;
 /**
- * The size is the largest of this many recent compactions. One below the usual size (an idle compaction, or a last
- * reading taken before a large tool result) then doesn't bring the warning forward, and a lowered setting still takes
- * effect after this many.
+ * The size is the largest of this many recent compactions. One below the usual size (a last reading taken before a
+ * large tool result) then doesn't bring the warning forward, and a lowered setting still takes effect after this many.
  */
 const RECENT = 3;
 
@@ -84,7 +85,8 @@ export class ContextWarnings {
     const percent = await this.deps.percent();
     if (percent === 0 || usage.context.usedTokens < (size * percent) / 100) return;
     const reached = Math.floor((usage.context.usedTokens / size) * 100);
-    const warned = { ...this.warned, [scope]: fill };
+    const others = Object.entries(this.warned).filter(([s]) => s !== scope);
+    const warned = Object.fromEntries([...others, [scope, fill]].slice(-KEEP_WARNED));
     if (await this.deps.notify(p, (name) => warningText(name, reached), warned)) this.warned = warned;
   }
 

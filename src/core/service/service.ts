@@ -409,7 +409,7 @@ export class RoomService {
       const bound=new Map<string,string>(Object.entries(registry).map(([name,b])=>[`${b.harness}:${b.session_id}`,name] as const));
       const name=bound.get(`${participant.harness}:${participant.sessionId}`);if(!name)return false;
       const notice=this.ledger.transaction(()=>{
-        this.ledger.putCursor(CONTEXT_WARNED,Object.fromEntries(Object.entries(warned).filter(([scope])=>bound.has(scope))));
+        this.ledger.putCursor(CONTEXT_WARNED,warned);
         return this.enqueueSystemNotice(body(name),registry,name);
       });
       this.publishSystemNotice(notice);return true;

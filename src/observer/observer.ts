@@ -13,6 +13,8 @@ export interface UsageObserverOptions {
   staleMs: number;
   /** Known context-window sizes by model id, used when a transcript doesn't record the limit. */
   contextLimits?: Readonly<Record<string, number>>;
+  /** An automatic compaction this long after the last context reading is an idle one; its size isn't learned. */
+  compactionIdleMs: number;
   now?: () => number;
 }
 
@@ -145,6 +147,8 @@ export class UsageObserver {
 
   restoreCursors(cursors: readonly UsageCursor[]): void {
     for (const c of cursors) {
+      // Its offset may be past compactions that the older service didn't record: read that transcript again, once.
+      if (!c.compaction) continue;
       this.files.set(fileKey(c.harness, c.sessionId, c.path), {
         cursor: { path: c.path, offset: c.offset },
         counters: { ...c.counters },
@@ -152,7 +156,7 @@ export class UsageObserver {
         lastAt: c.lastAt,
         lastMessageId: c.lastMessageId,
         seenIds: new Set(c.lastMessageId ? [c.lastMessageId] : []),
-        compaction: c.compaction ? { ...c.compaction, recentAutomatic: c.compaction.recentAutomatic.map((s) => ({ ...s })) } : noCompaction(),
+        compaction: { ...c.compaction, recentAutomatic: c.compaction.recentAutomatic.map((s) => ({ ...s })) },
         sawUsage: c.lastAt !== null || c.context !== null || c.counters.output > 0 || c.counters.input > 0,
       });
     }
@@ -178,10 +182,10 @@ export class UsageObserver {
         const harness = target.harness;
         switch (harness) {
           case 'claude':
-            applyClaude(state, record, this.options.contextLimits ?? {});
+            applyClaude(state, record, this.options.contextLimits ?? {}, this.options.compactionIdleMs);
             break;
           case 'codex':
-            applyCodex(state, record);
+            applyCodex(state, record, this.options.compactionIdleMs);
             break;
           case 'agy':
             break; // not read yet: snapshot() returns before reading any agy file
@@ -204,9 +208,9 @@ export class UsageObserver {
   }
 }
 
-function applyClaude(state: FileState, record: unknown, limits: Readonly<Record<string, number>>): void {
+function applyClaude(state: FileState, record: unknown, limits: Readonly<Record<string, number>>, idleMs: number): void {
   const compacted = parseClaudeCompaction(record);
-  if (compacted) return noteCompaction(state, compacted.at, compacted.automatic, compacted.preTokens);
+  if (compacted) return noteCompaction(state, compacted.at, compacted.automatic, compacted.preTokens, idleMs);
   const parsed = parseClaudeRecord(record);
   if (!parsed) return;
   state.sawUsage = true;
@@ -223,7 +227,7 @@ function applyClaude(state: FileState, record: unknown, limits: Readonly<Record<
   if (parsed.sample.at) state.lastAt = parsed.sample.at;
 }
 
-function applyCodex(state: FileState, record: unknown): void {
+function applyCodex(state: FileState, record: unknown, idleMs: number): void {
   const mark = parseCodexMark(record);
   if (mark) {
     switch (mark.kind) {
@@ -234,7 +238,7 @@ function applyCodex(state: FileState, record: unknown): void {
         state.compaction.model = mark.model;
         return;
       case 'compacted':
-        return noteCompaction(state, mark.at, state.compaction.turnReadings > 0, undefined);
+        return noteCompaction(state, mark.at, state.compaction.turnReadings > 0, undefined, idleMs);
     }
   }
   const sample = parseCodexRecord(record);
@@ -248,13 +252,15 @@ function applyCodex(state: FileState, record: unknown): void {
 
 /**
  * The size of an automatic compaction is the last context reading before it, so it compares with later readings, but
- * never more than the harness itself recorded (`recorded`, where it does).
+ * never more than the harness itself recorded (`recorded`, where it does). One after a long idle time ends the fill-up
+ * like any other, but says nothing about the usual size.
  */
-function noteCompaction(state: FileState, at: string, automatic: boolean, recorded: number | undefined): void {
+function noteCompaction(state: FileState, at: string, automatic: boolean, recorded: number | undefined, idleMs: number): void {
   const c = state.compaction;
   c.lastAt = at;
   const tokens = Math.min(state.context?.tokens ?? 0, recorded ?? Infinity);
   if (!automatic || tokens === 0 || c.model === undefined) return;
+  if (state.context?.at && Date.parse(at) - Date.parse(state.context.at) >= idleMs) return;
   c.recentAutomatic = [...c.recentAutomatic, { at, tokens, model: c.model }].slice(-RECENT_COMPACTIONS);
 }
 

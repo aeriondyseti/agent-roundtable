@@ -45,7 +45,7 @@ function dirs() {
   const codexSessionsDir = join(base, 'codex', 'sessions');
   mkdirSync(claudeProjectsDir, { recursive: true });
   mkdirSync(codexSessionsDir, { recursive: true });
-  const observer = new UsageObserver({ claudeProjectsDir, codexSessionsDir, staleMs: 15 * 60_000, now: () => NOW });
+  const observer = new UsageObserver({ claudeProjectsDir, codexSessionsDir, staleMs: 15 * 60_000, compactionIdleMs: 30 * 60_000, now: () => NOW });
   return { claudeProjectsDir, codexSessionsDir, observer };
 }
 
@@ -72,9 +72,9 @@ test('Claude: a configured per-model limit yields a percentage; unknown models s
   const p = join(d.claudeProjectsDir, 'X--repo');
   mkdirSync(p);
   writeFileSync(join(p, 'lim.jsonl'), claudeLine('m1', T(1), { in: 0, out: 1, cw: 0, cr: 250_000 }));
-  const o = new UsageObserver({ claudeProjectsDir: d.claudeProjectsDir, codexSessionsDir: d.codexSessionsDir, staleMs: 15 * 60_000, now: () => NOW, contextLimits: { 'claude-opus-5-5': 1_000_000 } });
+  const o = new UsageObserver({ claudeProjectsDir: d.claudeProjectsDir, codexSessionsDir: d.codexSessionsDir, staleMs: 15 * 60_000, compactionIdleMs: 30 * 60_000, now: () => NOW, contextLimits: { 'claude-opus-5-5': 1_000_000 } });
   assert.deepEqual((await o.snapshot({ harness: 'claude', sessionId: 'lim' })).context, { usedTokens: 250_000, limitTokens: 1_000_000, percent: 25 });
-  const none = new UsageObserver({ claudeProjectsDir: d.claudeProjectsDir, codexSessionsDir: d.codexSessionsDir, staleMs: 15 * 60_000, now: () => NOW, contextLimits: { 'other-model': 5 } });
+  const none = new UsageObserver({ claudeProjectsDir: d.claudeProjectsDir, codexSessionsDir: d.codexSessionsDir, staleMs: 15 * 60_000, compactionIdleMs: 30 * 60_000, now: () => NOW, contextLimits: { 'other-model': 5 } });
   assert.equal((await none.snapshot({ harness: 'claude', sessionId: 'lim' })).context?.percent, null);
 });
 
@@ -146,7 +146,7 @@ test('cursors export and restore: a new observer continues without double counti
   assert.equal(cursors.length, 1);
   assert.equal(cursors[0]?.lastMessageId, 'm1');
 
-  const again = new UsageObserver({ claudeProjectsDir: d.claudeProjectsDir, codexSessionsDir: d.codexSessionsDir, staleMs: 15 * 60_000, now: () => NOW });
+  const again = new UsageObserver({ claudeProjectsDir: d.claudeProjectsDir, codexSessionsDir: d.codexSessionsDir, staleMs: 15 * 60_000, compactionIdleMs: 30 * 60_000, now: () => NOW });
   again.restoreCursors(cursors);
   // The streamed repeat of m1 lands after the restart, then a new message.
   appendFileSync(file, claudeLine('m1', T(3), { in: 1, out: 10, cw: 0, cr: 0 }) + claudeLine('m2', T(1), { in: 1, out: 5, cw: 0, cr: 0 }));
@@ -192,7 +192,7 @@ test('readNew skips unparsable lines and reports missing files', async () => {
 });
 
 test('agy usage is reported as unavailable from its own source, never read as another harness', async () => {
-  const o = new UsageObserver({ claudeProjectsDir: 'X:/nowhere', codexSessionsDir: 'X:/nowhere', staleMs: 15 * 60_000 });
+  const o = new UsageObserver({ claudeProjectsDir: 'X:/nowhere', codexSessionsDir: 'X:/nowhere', staleMs: 15 * 60_000, compactionIdleMs: 30 * 60_000 });
   const s = await o.snapshot({ harness: 'agy', sessionId: '3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0' });
   assert.equal(s.status, 'unavailable');
   assert.equal(s.source, 'agy-transcript');
@@ -247,7 +247,7 @@ test('Codex compactions: one in the middle of a turn is automatic; one that open
   assert.deepEqual((await d.observer.snapshot({ harness: 'codex', sessionId: 'thread-c' })).compaction, { model: 'gpt-6.3-astra', lastAt: T(4), recentAutomatic: [sample] });
 });
 
-test('compaction state survives a restart, mid-turn included, and a cursor from an older service still restores', async () => {
+test('compaction state survives a restart, mid-turn included, and a cursor from an older service is read again from the start', async () => {
   const d = dirs();
   const day = join(d.codexSessionsDir, '2026', '12', '18');
   mkdirSync(day, { recursive: true });
@@ -256,12 +256,20 @@ test('compaction state survives a restart, mid-turn included, and a cursor from 
   await d.observer.snapshot({ harness: 'codex', sessionId: 'thread-r' });
   const cursors = JSON.parse(JSON.stringify(d.observer.exportCursors()));
   appendFileSync(file, codexCompact(T(7)));
-  const restored = () => new UsageObserver({ claudeProjectsDir: d.claudeProjectsDir, codexSessionsDir: d.codexSessionsDir, staleMs: 15 * 60_000, now: () => NOW });
+  const restored = () => new UsageObserver({ claudeProjectsDir: d.claudeProjectsDir, codexSessionsDir: d.codexSessionsDir, staleMs: 15 * 60_000, compactionIdleMs: 30 * 60_000, now: () => NOW });
   const again = restored();
   again.restoreCursors(cursors);
   assert.equal((await again.snapshot({ harness: 'codex', sessionId: 'thread-r' })).compaction?.recentAutomatic[0]?.tokens, 324_000);
   const old = restored();
   delete cursors[0].compaction;
   old.restoreCursors(cursors);
-  assert.deepEqual((await old.snapshot({ harness: 'codex', sessionId: 'thread-r' })).compaction, { lastAt: T(7), recentAutomatic: [] }, 'unknown stays unknown');
+  assert.deepEqual((await old.snapshot({ harness: 'codex', sessionId: 'thread-r' })).compaction, { model: 'gpt-6.3-astra', lastAt: T(7), recentAutomatic: [{ at: T(7), tokens: 324_000, model: 'gpt-6.3-astra' }] });
+});
+
+test('an idle compaction ends the fill-up, but its size is not learned', async () => {
+  const d = dirs();
+  const p = join(d.claudeProjectsDir, 'X--repo');
+  mkdirSync(p);
+  writeFileSync(join(p, 'idle.jsonl'), claudeLine('m1', T(60), { in: 0, out: 1, cw: 0, cr: 207_694 }) + claudeCompact(T(4), 'auto'));
+  assert.deepEqual((await d.observer.snapshot({ harness: 'claude', sessionId: 'idle' })).compaction, { model: 'claude-opus-5-5', lastAt: T(4), recentAutomatic: [] });
 });
