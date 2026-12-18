@@ -18,7 +18,7 @@ import type { AccountUsage } from './account.js';
 import type { DeliverySettingsPatch, RoomSettingsView } from './settings.js';
 import type { InboxRequest, InboxReviewPage, GuardedSendRequest, GuardedSendOutcome, WithdrawRequest, WithdrawOutcome } from './crossing.js';
 import type { KickOutcome, RenameOutcome } from './lifecycle.js';
-import type { EndRoomOutcome, PairingSession } from './session.js';
+import type { EndRoomOutcome, PairingSession, SessionSummary } from './session.js';
 
 export const PROTOCOL_VERSION = 1;
 
@@ -102,6 +102,8 @@ export interface RequestMap {
       /** Fetch one message by id (used for oversized-message references). */
       messageId?: MessageId | null;
       includeDeliveries?: boolean;
+      /** The number of the pairing session to read, also an ended one; absent: the open one. Message numbers never repeat across them. */
+      session?: number | null;
     };
     result: { items: MessageWithDeliveries[]; lastSeq: number; hasMore: boolean };
   };
@@ -172,6 +174,8 @@ export interface RequestMap {
     params: { caller: { kind: 'human' }; session: string };
     result: EndRoomOutcome;
   };
+  /** Every pairing session of the room, oldest first. Anyone can ask, also in a closed room. */
+  sessions: { params: Record<string, never>; result: { sessions: SessionSummary[] } };
   reopen_room: {
     /** Human-only. Opens a new, empty pairing session; `opened` is false when one was open already. */
     params: { caller: { kind: 'human' } };
@@ -217,6 +221,7 @@ export const METHODS = [
   'shutdown',
   'end_room',
   'reopen_room',
+  'sessions',
   'compaction_report',
   'activity',
 ] as const satisfies readonly Method[];

@@ -154,7 +154,9 @@ test('a closed room refuses what needs an open one, and says who closed it and w
     await assert.rejects(f.call(method, params as never), (error: Error & { code: string; hint: string }) => {
       assert.equal(error.code, 'room_closed', method);
       assert.match(error.message, /^Kevin closed this room on \d{4}-\d\d-\d\d \d\d:\d\d\./);
-      assert.match(error.hint, /only the human can reopen/);
+      // An agent is told to leave it; the human, how to open it again.
+      const asked = (params as { caller?: Caller }).caller?.kind === 'human' ? /\/reopen in the TUI or `roundtable reopen`/ : /only the human can reopen/;
+      assert.match(error.hint, asked, method);
       return true;
     });
   }

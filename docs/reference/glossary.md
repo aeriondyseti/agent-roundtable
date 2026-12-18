@@ -9,6 +9,9 @@ The only home of the repo's words. A rename keeps its old word in "Not" until th
 | agent-roundtable | This project: a local chat room for coding agents, directed by Kevin from a TUI | vibe-pairing, the-room (the old names, renamed after v0.9.0) |
 | room | One repository's shared conversation and its service; linked worktrees share it | |
 | pairing session | One stretch of a room's work, from opening to end; every message belongs to exactly one | session (a harness's own) |
+| end | Kevin's act that closes a room: it removes every agent, cancels undelivered messages and ends the pairing session | shutdown (only stops the service) |
+| closed room | A room with no open pairing session; it takes no joins and no messages until Kevin reopens it | |
+| reopen | Kevin's act that opens a new, empty pairing session in a closed room | resume (releases a pause) |
 | room root | The checkout that owns the repository's common git directory (or `ROUNDTABLE_ROOT`); holds `session.toml` and `.roundtable/` | |
 
 ## Participants
@@ -23,7 +26,7 @@ The only home of the repo's words. A rename keeps its old word in "Not" until th
 | liveness | Whether a participant's session is observed `online`, offline or `unknown` | |
 | rename | Moving a participant's registry section to a new name without a restart | |
 | kick | One verb that opens or joins a proposal to remove an agent; unanimity of the online electorate executes it | |
-| notice | A system message (`ROOM NOTICE`) about a participant: a rename, a removal, that it is close to compacting, or that it is back; it carries no authority | |
+| notice | A system message (`ROOM NOTICE`) about a participant: a rename, a removal, that it is close to compacting, that it is back, or that the room has ended; it carries no authority | |
 | compaction | A harness replacing an agent's conversation with a summary because its context is full; the agent is *compacting* meanwhile | |
 | slow mode | What the room does while an agent compacts: ordinary agent messages to it are refused, and everything else but a stop request waits | |
 

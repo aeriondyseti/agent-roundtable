@@ -169,7 +169,7 @@ export class RoomService {
   }
   private async handleOne(request:RequestFrame, client:ClientKind): Promise<unknown> {
     const p=record(request.params);
-    if(NEEDS_OPEN_ROOM.has(request.method))this.requireOpenRoom();
+    if(NEEDS_OPEN_ROOM.has(request.method))this.requireOpenRoom(p.caller);
     switch(request.method) {
       case 'settings_get': return this.settings.get();
       case 'settings_update': requireHuman(p.caller,client);return this.settings.update(p.patch);
@@ -279,10 +279,12 @@ export class RoomService {
       }
       case 'read': {
         const id=optionalText(p.messageId,'messageId');
-        if(id){const item=this.ledger.read(id);return {items:[item],lastSeq:item.message.seq,hasMore:false};}
+        const session=p.session===undefined||p.session===null?null:this.ledger.session(integer(p.session,'session',1,1)).id;
+        if(id){const item=this.ledger.read(id,session);return {items:[item],lastSeq:item.message.seq,hasMore:false};}
         const after=p.afterSeq===undefined||p.afterSeq===null?null:integer(p.afterSeq,'afterSeq',0);
-        return this.ledger.list(after,Math.min(integer(p.limit,'limit',loadConfig().readPageSize,1),loadConfig().readPageSize));
+        return this.ledger.list(after,Math.min(integer(p.limit,'limit',loadConfig().readPageSize,1),loadConfig().readPageSize),session);
       }
+      case 'sessions': return {sessions:this.ledger.sessions()};
       case 'who': return {participants:await this.participants(),room:this.ledger.roomState(),session:this.ledger.latestSession(),...(this.accounts?{accounts:this.accounts.snapshot()}:{})};
       case 'join': {
         const name=text(p.name,'name');if(!isValidParticipantName(name))throw new RoomError('bad_request','Choose a valid lowercase participant name.');
@@ -450,7 +452,7 @@ export class RoomService {
       case 'reopen_room': {
         requireHuman(p.caller,client);
         if(this.ended)throw new RoomError('service_unavailable','Room service is shutting down.');
-        if(this.ledger.unfinishedEnd())this.requireOpenRoom();
+        if(this.ledger.unfinishedEnd())this.requireOpenRoom(p.caller);
         let session=this.ledger.currentSession();const opened=session===null;
         if(session===null){
           await clearRegistry(this.root); // Nothing is carried over, also when the file was put back while the room was closed.
@@ -496,9 +498,12 @@ export class RoomService {
       default:throw new RoomError('bad_request','This request is handled by the IPC connection.');
     }
   }
-  private requireOpenRoom():void {
+  private requireOpenRoom(caller:unknown):void {
     const closed=closedText(this.ledger.latestSession(),loadConfig().humanDisplayName);
-    if(closed)throw new RoomError('room_closed',`${closed}. It takes no messages and no joins.`);
+    if(!closed)return;
+    // The default hint is for agents, who can't reopen it.
+    const human=(caller as {kind?:unknown}|null|undefined)?.kind==='human';
+    throw new RoomError('room_closed',`${closed}. It takes no messages and no joins.`,human?'To open a new, empty session, use /reopen in the TUI or `roundtable reopen`.':undefined);
   }
   /**
    * 011.02: the decision to end, saved before anything happens. From here on the room accepts nothing, and the farewell is

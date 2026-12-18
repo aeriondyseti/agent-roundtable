@@ -5,11 +5,13 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { Harness, MessageWithDeliveries, ParticipantState } from '../contracts/domain.js';
-import { RoomError, toErrorInfo } from '../contracts/errors.js';
+import { ERROR_HINTS, RoomError, toErrorInfo } from '../contracts/errors.js';
+import type { PairingSession } from '../contracts/session.js';
 import type { Caller, Method, Params, Result } from '../contracts/ipc.js';
 import { formatMessages, guardedSendText, inboxPageText, withdrawText } from '../presentation/crossing.js';
 import { compactingText } from '../presentation/compacting.js';
 import { kickText, renameText } from '../presentation/lifecycle.js';
+import { closedText } from '../presentation/session.js';
 import {deliveryDetail} from '../presentation/delivery.js';
 import { loadConfig } from '../core/config.js';
 import { VERSION } from '../version.js';
@@ -245,6 +247,10 @@ export function createRoomMcpServer(options: RoomMcpOptions): McpServer {
           limit: args.limit ?? READ_DEFAULT,
           includeDeliveries: true,
         });
+        if (res.items.length === 0 && args.after === undefined) {
+          const closed = closedNote((await r.request('who', {})).session);
+          if (closed) return text(closed);
+        }
         if (res.items.length === 0) return text(args.after !== undefined ? `No messages after #${args.after}.` : 'The room has no messages yet.');
         let more = '';
         if (res.hasMore) {
@@ -266,7 +272,9 @@ export function createRoomMcpServer(options: RoomMcpOptions): McpServer {
     'roundtable_who',
     {
       title: 'List room participants',
-      description: 'List the participants (agents and the human) with their harness, liveness, activity and queued deliveries.',
+      description:
+        'List the participants (agents and the human) with their harness, liveness, activity and queued deliveries, or say ' +
+        'that the human has closed the room and when.',
       inputSchema: {},
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -274,7 +282,7 @@ export function createRoomMcpServer(options: RoomMcpOptions): McpServer {
       guard(async () => {
         const r = await room();
         const who = await r.request('who', {});
-        return text(formatWho(who.participants, who.room.paused));
+        return text(formatWho(who));
       }),
   );
 
@@ -285,7 +293,8 @@ export function createRoomMcpServer(options: RoomMcpOptions): McpServer {
       description:
         'Register this session in the room under a name (lowercase letters, digits, - or _). Run once per session. ' +
         'If your session changed (e.g. after /clear or a new thread) and your name is still bound to the old one, ' +
-        'call again with rebind: true.',
+        'call again with rebind: true. A room that the human has closed refuses it (room_closed): don\'t retry or poll, and ' +
+        'go on working in your own harness until you are asked to join again.',
       inputSchema: {
         name: z.string().describe('Your participant name, e.g. "claude" or "astra".'),
         rebind: z.boolean().optional().describe('Move an existing name to this session.'),
@@ -425,7 +434,15 @@ function sendSummary(result: MessageWithDeliveries & { deduplicated: boolean }, 
   return lines.join('\n');
 }
 
-function formatWho(participants: ParticipantState[], paused: boolean): string {
+/** null while the room takes messages. */
+function closedNote(session: PairingSession | undefined): string | null {
+  const closed = session ? closedText(session, loadConfig().humanDisplayName) : null;
+  return closed === null ? null : `${closed}. It takes no messages and no joins.\nWhat to do: ${ERROR_HINTS.room_closed}`;
+}
+
+function formatWho({ participants, room: { paused }, session }: Result<'who'>): string {
+  const closed = closedNote(session);
+  if (closed) return closed;
   const lines = participants.map((p) => {
     const status = p.liveness === 'online' ? p.activity : p.liveness.replace('_', ' ');
     const compacting = compactingText(p);

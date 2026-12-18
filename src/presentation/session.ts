@@ -1,5 +1,6 @@
-// 011.02: how a closed room is described. The service, the CLI, MCP and the TUI share it.
-import type { PairingSession } from '../contracts/session.js';
+// 011.02, 011.03: how the end of a room is described. The service, the CLI, MCP and the TUI share it.
+import type { ParticipantState } from '../contracts/domain.js';
+import type { EndRoomOutcome, PairingSession, SessionSummary } from '../contracts/session.js';
 
 /** Local date and time, to the minute: 2026-12-18 17:20. */
 export function formatDateTime(iso: string): string {
@@ -8,8 +9,37 @@ export function formatDateTime(iso: string): string {
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
 }
 
+const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
+
 /** null while the room is open. `by` is the human's display name. */
 export function closedText(session: PairingSession, by: string): string | null {
   if (session.endedAt !== null) return `${by} closed this room on ${formatDateTime(session.endedAt)}`;
   return session.endRequestedAt !== null ? `${by} is closing this room` : null;
+}
+
+/** What an end would do now, on one line. */
+export function endPreviewText(participants: readonly ParticipantState[]): string {
+  const undelivered = participants.reduce((sum, p) => sum + p.pending, 0);
+  // The count comes first: a narrow terminal may cut the names.
+  const who = participants.length === 0 ? 'no agent is in it' : `removes ${count(participants.length, 'agent')}: ${participants.map((p) => p.name).join(', ')}`;
+  return `Cancels ${count(undelivered, 'undelivered message')}; ${who}.`;
+}
+
+/** What an end did. The first line stands alone. */
+export function endedText(outcome: EndRoomOutcome, by: string): string {
+  const { session, removed, cancelled, uncertain } = outcome;
+  const lines = [`${closedText(session, by)}. ${removed.length ? `Removed ${removed.join(', ')}` : 'No agent was in it'}; ${count(cancelled, 'undelivered message')} cancelled.`];
+  if (uncertain) lines.push(`${count(uncertain, 'message')} waiting for another try may have arrived the first time.`);
+  const said = (wanted: (state: string) => boolean) => outcome.farewells.filter((f) => wanted(f.state)).map((f) => f.name).join(', ');
+  const unknown = said((s) => s === 'uncertain');
+  const missed = said((s) => s !== 'uncertain' && s !== 'submitted' && s !== 'replied');
+  if (missed) lines.push(`Not told, because they couldn't be reached in time: ${missed}.`);
+  if (unknown) lines.push(`Unknown whether they were told: ${unknown}.`);
+  return lines.join('\n');
+}
+
+export function sessionsText(sessions: readonly SessionSummary[]): string {
+  return sessions
+    .map((s) => `${s.seq}  ${formatDateTime(s.startedAt)} to ${s.endedAt === null ? (s.endRequestedAt === null ? 'now (open)' : 'now (closing)') : formatDateTime(s.endedAt)}  ${count(s.messages, 'message')}`)
+    .join('\n');
 }

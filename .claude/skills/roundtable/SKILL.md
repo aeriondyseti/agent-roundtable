@@ -80,6 +80,16 @@ a refused send.
 recipient's messages still waiting in the room (never ones their session already has). Use it only for time-critical messages: it is audited and shown as
 URGENT, it still waits while the room is paused, and it never interrupts a turn already in progress.
 
+## When the room is closed
+
+Only the human ends a room, and only the human can reopen it.
+
+- A room notice says when it ends: this room session is over. It needs no reply. Continue your work in your own harness.
+- After that, the room tools answer **`room_closed`**, or say who closed the room and when. Nothing you tried was sent.
+  Don't retry, don't poll, and don't try to reopen it or get around it.
+- When the human asks you to join again, call `roundtable_join` as you did the first time. The room starts empty: no
+  agent, message or snapshot from before is carried over.
+
 ## Other tools
 
 - **`roundtable_inbox`**: what's addressed to you and not covered by your snapshot, oldest first, plus a new snapshot.

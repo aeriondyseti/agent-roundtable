@@ -7,7 +7,7 @@ import { HUMAN } from '../../contracts/domain.js';
 import { loadConfig } from '../config.js';
 import type { WithdrawOutcome, WithdrawDisposition } from '../../contracts/crossing.js';
 import type { KickProposal } from '../../contracts/lifecycle.js';
-import type { EndRoomOutcome, PairingSession } from '../../contracts/session.js';
+import type { EndRoomOutcome, PairingSession, SessionSummary } from '../../contracts/session.js';
 import { RoomError } from '../../contracts/errors.js';
 
 export interface EnqueueInput {
@@ -40,6 +40,10 @@ interface DeliveryRow { payload: string }
 const SCHEMA_VERSION = 3;
 /** The open pairing session's id. At most one session is open; none is when the room is closed, and then nothing matches. */
 const CURRENT = '(SELECT id FROM pairing_sessions WHERE ended_at IS NULL)';
+/** Takes a session's id, or null for the open one. Only reading history names another session. */
+const NAMED = `COALESCE(?,${CURRENT})`;
+const SESSION = "s.seq,s.id,s.started_at AS startedAt,json_extract(e.intent,'$.requestedAt') AS endRequestedAt,s.ended_at AS endedAt,s.ended_by AS endedBy";
+const SESSIONS = 'pairing_sessions s LEFT JOIN session_ends e ON e.session=s.id';
 /** For reads that start from the deliveries: the `+` keeps SQLite from walking the whole session's messages instead. */
 const IN_CURRENT = `+m.pairing_session=${CURRENT}`;
 const messagesTable = (name: string): string => `CREATE TABLE IF NOT EXISTS ${name} (
@@ -158,7 +162,17 @@ export class Ledger {
   }
   /** The room is closed when this one has ended. There is always one: a new ledger opens its first. */
   latestSession(): PairingSession {
-    return { ...(this.db.prepare("SELECT seq,id,started_at AS startedAt,json_extract(e.intent,'$.requestedAt') AS endRequestedAt,ended_at AS endedAt,ended_by AS endedBy FROM pairing_sessions LEFT JOIN session_ends e ON e.session=id ORDER BY seq DESC LIMIT 1").get() as unknown as PairingSession) };
+    return { ...(this.db.prepare(`SELECT ${SESSION} FROM ${SESSIONS} ORDER BY s.seq DESC LIMIT 1`).get() as unknown as PairingSession) };
+  }
+  /** Oldest first. */
+  sessions(): SessionSummary[] {
+    return (this.db.prepare(`SELECT ${SESSION},(SELECT COUNT(*) FROM messages m WHERE m.pairing_session=s.id) AS messages FROM ${SESSIONS} ORDER BY s.seq`).all() as unknown as SessionSummary[]).map(row => ({ ...row }));
+  }
+  /** A session by its number, for reading what was said in it. */
+  session(seq: number): PairingSession {
+    const row = this.db.prepare(`SELECT ${SESSION} FROM ${SESSIONS} WHERE s.seq=?`).get(seq) as unknown as PairingSession | undefined;
+    if (!row) throw new RoomError('not_found', `This room has no session ${seq}.`, 'Run `roundtable sessions` for the list.');
+    return { ...row };
   }
   /** A new, empty session. The unique index refuses a second open one. */
   openSession(): PairingSession { return this.insertSession(new Date().toISOString()); }
@@ -334,22 +348,23 @@ export class Ledger {
     return {...this.read(previous.id),deduplicated:true};
   }
 
-  read(id: string): MessageWithDeliveries {
-    const row = this.db.prepare(`SELECT seq,id,payload,fingerprint FROM messages WHERE id=? AND pairing_session=${CURRENT}`).get(id) as unknown as MessageRow | undefined;
+  /** `session`: the id of the session to read; null or left out, the open one. The same in `list` and `deliveries`. */
+  read(id: string, session: string | null = null): MessageWithDeliveries {
+    const row = this.db.prepare(`SELECT seq,id,payload,fingerprint FROM messages WHERE id=? AND pairing_session=${NAMED}`).get(id, session) as unknown as MessageRow | undefined;
     if (!row) throw new RoomError('not_found', 'Message not found in this room.');
-    return { message: JSON.parse(row.payload) as RoomMessage, deliveries: this.deliveries(id) };
+    return { message: JSON.parse(row.payload) as RoomMessage, deliveries: this.deliveries(id, session) };
   }
-  list(afterSeq: number | null, limit: number): { items: MessageWithDeliveries[]; lastSeq: number; hasMore: boolean } {
+  list(afterSeq: number | null, limit: number, session: string | null = null): { items: MessageWithDeliveries[]; lastSeq: number; hasMore: boolean } {
     if (!Number.isSafeInteger(limit) || limit < 1 || (afterSeq !== null && (!Number.isSafeInteger(afterSeq) || afterSeq < 0))) throw new RoomError('bad_request', 'Page limit and cursor must be nonnegative integers; limit must be positive.');
     const rows = (afterSeq === null
-      ? this.db.prepare(`SELECT seq,id FROM messages WHERE pairing_session=${CURRENT} ORDER BY seq DESC LIMIT ?`).all(limit + 1)
-      : this.db.prepare(`SELECT seq,id FROM messages WHERE pairing_session=${CURRENT} AND seq>? ORDER BY seq ASC LIMIT ?`).all(afterSeq, limit + 1)) as unknown as {seq: number; id: string}[];
+      ? this.db.prepare(`SELECT seq,id FROM messages WHERE pairing_session=${NAMED} ORDER BY seq DESC LIMIT ?`).all(session, limit + 1)
+      : this.db.prepare(`SELECT seq,id FROM messages WHERE pairing_session=${NAMED} AND seq>? ORDER BY seq ASC LIMIT ?`).all(session, afterSeq, limit + 1)) as unknown as {seq: number; id: string}[];
     const hasMore = rows.length > limit;
     const page = rows.slice(0, limit); if (afterSeq === null) page.reverse();
-    return { items: page.map(row => this.read(row.id)), lastSeq: page.at(-1)?.seq ?? afterSeq ?? 0, hasMore };
+    return { items: page.map(row => this.read(row.id, session)), lastSeq: page.at(-1)?.seq ?? afterSeq ?? 0, hasMore };
   }
-  deliveries(messageId: string): Delivery[] {
-    return (this.db.prepare(`SELECT d.payload FROM deliveries d JOIN messages m ON m.id=d.message_id WHERE d.message_id=? AND m.pairing_session=${CURRENT} ORDER BY d.recipient`).all(messageId) as unknown as DeliveryRow[]).map(row => JSON.parse(row.payload) as Delivery);
+  deliveries(messageId: string, session: string | null = null): Delivery[] {
+    return (this.db.prepare(`SELECT d.payload FROM deliveries d JOIN messages m ON m.id=d.message_id WHERE d.message_id=? AND m.pairing_session=${NAMED} ORDER BY d.recipient`).all(messageId, session) as unknown as DeliveryRow[]).map(row => JSON.parse(row.payload) as Delivery);
   }
   delivery(messageId: string, recipient: string): Delivery {
     const found=this.findDelivery(messageId,recipient);

@@ -49,3 +49,28 @@ test('roundtable tui: auto-starts the service, sends from the composer, and show
   const frame = await waitFor(() => plain(ui.lastFrame()), /Kevin → everyone[\s\S]*hello from the real room/, 10_000);
   assert.match(frame, /astra/, 'the delivery row names the enrolled agent');
 });
+
+test('roundtable tui: /end closes the room, whose service then stops, and /reopen opens an empty one in the same TUI', { timeout: 40_000 }, async (t) => {
+  const second = new ClientRoomSource({ roomRoot: root }); // a TUI of its own
+  t.after(() => second.close());
+  second.start();
+  const ui = render(<App source={second} humanName="Kevin" width={100} height={24} />);
+  const frame = () => plain(ui.lastFrame());
+  const enter = async (text: string) => {
+    ui.stdin.write(text);
+    await new Promise((r) => setTimeout(r, 50));
+    ui.stdin.write('\r');
+  };
+  await waitFor(frame, /hello from the real room/, 15_000);
+  await enter('/end');
+  await waitFor(frame, /End this room\?.*removes 1 agent: astra/, 5_000);
+  ui.stdin.write('\r');
+  // The service of an ended room stops; the TUI then connects to one that only says the room is closed.
+  await waitFor(frame, /● connected[\s\S]*Kevin closed this room on/, 20_000);
+  assert.doesNotMatch(frame(), /hello from the real room/);
+  await new Promise((r) => setTimeout(r, 500));
+  await waitFor(frame, /● connected[\s\S]*Kevin closed this room on/, 20_000);
+  await enter('/reopen');
+  const open = await waitFor(frame, /no agents have joined yet/, 10_000);
+  assert.doesNotMatch(open, /CLOSED|hello from the real room/);
+});
