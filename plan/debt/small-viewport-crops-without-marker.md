@@ -8,8 +8,9 @@ revisit-when: when the activity pane or the empty state is seen cropped on a sho
 ---
 # Small viewports crop overlays without a "more" marker
 
-In a very small viewport (2 or 3 rows: a 12-row terminal plus banner or feedback), the activity pane, the empty
-state and the load-failed notice crop their content with no "more" marker; the other overlays do announce it. Severity: low. Source: `git show v0.9.0:reviews/6.18.md`.
+In a very small viewport (2 or 3 rows: a 12-row terminal plus banner or feedback), the empty state and the
+load-failed notice crop their content with no "more" marker. The activity pane marks a cut header, but has no room to
+say how many lines are below. The other overlays do announce it. Severity: low. Source: `git show v0.9.0:reviews/6.18.md`.
 
 ## Why it waits
 
