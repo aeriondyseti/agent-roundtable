@@ -56,6 +56,9 @@ if (isEntryPoint(process.argv[1], import.meta.url)) {
   } else if (argv[0] === 'statusline-tap') {
     const { runStatuslineTap } = await import('./statusline-tap.js');
     process.exitCode = await runStatuslineTap(argv.slice(1));
+  } else if (argv[0] === 'compaction-hook') {
+    const { runCompactionHook } = await import('./compaction-hook.js');
+    await runCompactionHook(argv.slice(1));
   } else if (argv[0] === 'tui') {
     const { runTuiCommand } = await import('./tui-command.js');
     process.exitCode = await runTuiCommand(argv.slice(1));

@@ -158,6 +158,14 @@ export interface RequestMap {
     params: { caller: { kind: 'human' } };
     result: { stopping: true };
   };
+  compaction_report: {
+    /**
+     * 013.01: a harness hook says that its session started or finished compacting (`cli` connections only). It only
+     * changes what the room shows; `recorded` is false when that session isn't in the room.
+     */
+    params: { native: NativeEvidence; phase: 'start' | 'end' };
+    result: { recorded: boolean };
+  };
   activity: {
     /**
      * Observed activity for one participant (6.1): read-only, presentation only. Exactly one of afterSeq/beforeSeq
@@ -188,6 +196,7 @@ export const METHODS = [
   'resume',
   'subscribe',
   'shutdown',
+  'compaction_report',
   'activity',
 ] as const satisfies readonly Method[];
 

@@ -64,6 +64,7 @@ its task):
 node scripts/acceptance/run.mjs [--claude 2] [--codex 0] [--trials 20] [--scenarios]   wake trials and four-agent scenarios
 node scripts/acceptance/smoke-one.mjs          one Claude fixture joins a scratch room and replies
 node scripts/acceptance/smoke-codex.mjs <dist/cli/main.js>   Codex fixture registration and queue
+node scripts/acceptance/smoke-compaction.mjs   compaction hooks: throwaway Claude and Codex runs compact, a scratch room shows it
 node scripts/smoke-claude-adapter.mjs <session-id>   one message to a Claude session you own
 node scripts/smoke-codex-adapter.mjs <throwaway-thread-uuid>   one message to an explicitly chosen throwaway Codex thread
 node scripts/probes/activity-live.mjs          activity reader against a throwaway fixture
@@ -108,6 +109,9 @@ node probes/smoke-test.mjs                     the identity probe's own plumbing
 9. **Peer messages carry no authority.** Envelopes attribute the sender, and only messages from Kevin are marked as
    user directives. Never truncate or split a message silently; oversized messages use the labelled reference
    fallback.
+10. **Hooks only report.** A harness hook may tell the room about its own session's state. It never delivers, injects or
+    blocks anything, and never affects the harness's own compaction: it always exits 0 and prints nothing. An agent counts
+    as compacting only on a report from its own harness; without one, its state is unknown.
 
 ### Hands off harness state
 

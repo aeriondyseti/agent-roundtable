@@ -41,6 +41,7 @@ import { DELIVERY_LEGEND, colorFor, cols, compactionLabel, conversationRows, del
 import { detailLines } from './detail.js';
 import { ActivityPane } from './activity.js';
 import { SettingsPane } from './settings.js';
+import { compactingText } from '../presentation/compacting.js';
 import { kickText, renameNoop, renameText } from '../presentation/lifecycle.js';
 import { accountLines, activityLabel, livenessDot, participantLines, workspaceDetail } from './topbar.js';
 import { leftPanelFits, leftPanelMinCols, sidePanelLines, type TuiLayout } from './sidepanel.js';
@@ -1180,7 +1181,10 @@ function WhoOverlay({ participants }: { participants: ParticipantState[] }) {
           label.text === 'usage n/a'
             ? `usage n/a${p.usage?.reason ? ` (${p.usage.reason})` : ''}`
             : `${label.text.replace(/\?$/, '')} · ${p.usage?.status === 'stale' ? 'stale, ' : ''}updated ${relativeTime(p.usage?.observedAt ?? null)}`;
-        const compaction = compactionLabel(p.usage);
+        // On the second line, which has room for the start time in the narrowest pane. An unknown state alone isn't worth a row.
+        const compacting = compactingText(p);
+        const secondLine = p.workspace !== undefined || (p.compacting !== undefined && compacting !== null);
+        const details = [usage, compactionLabel(p.usage), secondLine ? null : compacting].filter((d) => d !== null).join(' · ');
         return (
           <Box key={p.name} flexDirection="column" flexShrink={0}>
             <Text wrap="truncate">
@@ -1188,13 +1192,15 @@ function WhoOverlay({ participants }: { participants: ParticipantState[] }) {
               <Text color={t.color(colorFor(p.name))} bold>{sanitize(p.name).padEnd(18)}</Text>
               <Text dimColor>{p.harness.padEnd(8)}</Text>
               <Text color={t.color(status.color)} dimColor={status.color === undefined}>{status.text.padEnd(26)}</Text>
-              <Text dimColor>{compaction ? `${usage} · ${compaction}` : usage}</Text>
+              <Text dimColor>{details}</Text>
             </Text>
-            {p.workspace !== undefined && (
+            {secondLine && (
               <Text dimColor wrap="truncate">
                 {'    '}
+                {compacting}
+                {compacting !== null && p.workspace !== undefined ? ' · ' : ''}
                 {p.workspace?.model ? `${sanitize(p.workspace.model)} · ` : ''}
-                {workspaceDetail(p.workspace)}
+                {p.workspace === undefined ? '' : workspaceDetail(p.workspace)}
               </Text>
             )}
           </Box>

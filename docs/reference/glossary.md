@@ -24,7 +24,7 @@ The only home of the repo's words. A rename keeps its old word in "Not" until th
 | rename | Moving a participant's registry section to a new name without a restart | |
 | kick | One verb that opens or joins a proposal to remove an agent; unanimity of the online electorate executes it | |
 | notice | A system message (`ROOM NOTICE`) about a participant: a rename, a removal, or that it is close to compacting; it carries no authority | |
-| compaction | A harness replacing an agent's conversation with a summary because its context is full | |
+| compaction | A harness replacing an agent's conversation with a summary because its context is full; the agent is *compacting* meanwhile | |
 
 ## Messages and delivery
 
