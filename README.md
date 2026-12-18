@@ -51,9 +51,9 @@ For unattended operation, approve the room tools through the harness's permissio
 | Shift+Enter, or a trailing backslash and Enter | Add a line to the message; the composer grows (up to `ROUNDTABLE_TUI_COMPOSER_MAX_ROWS`, 12) and then scrolls. Shift+Enter needs a terminal with the Kitty keyboard protocol, such as Windows Terminal 1.25; in others it sends, so use Ctrl+Enter in an older Windows Terminal or Alt+Enter elsewhere |
 | Ctrl+Backspace, Ctrl+W | Delete the previous word |
 | Ctrl+← / Ctrl+→ | Move by word |
-| Drag with the mouse | Highlight text in the conversation; letting go copies it to the clipboard. A wrapped message copies as one line, and the left panel is never part of it. The terminal must accept the OSC 52 clipboard sequence, as Windows Terminal does by default |
+| Drag with the mouse | Highlight text in the conversation or an open overlay (`/help`, `/who`, `/detail`, `/activity`, `/settings`); letting go copies it to the clipboard. A wrapped message copies as one line, and the left panel is never part of it. The terminal must accept the OSC 52 clipboard sequence, as Windows Terminal does by default |
 | Shift+drag | The terminal's own selection, anywhere on the screen (the key can differ by terminal) |
-| Mouse wheel | Scroll the conversation |
+| Mouse wheel | Scroll the conversation or the open overlay |
 | `/who` | Show participants, observed status, usage freshness and the context size at which each agent compacts |
 | `/settings` | Edit the room's settings: the delivery hold, batching and the compaction warning |
 | `/layout [top\|left]`, Ctrl+B | Switch between the top bar and a left panel; the choice is remembered for this room |

@@ -139,8 +139,8 @@ interface Selection {
   anchor: Mark;
   /** Null until the mouse moves to another cell: a press alone selects nothing. */
   focus: Mark | null;
-  /** While the button is down, the last line shown: the view stays there, so no text moves under the mouse. */
-  heldEnd: string | null;
+  /** While the button is down, the pane as it was pressed: its view stays there, so no text moves under the mouse. */
+  held: Pane | null;
   /** How many characters the release sent to the clipboard; null until then. */
   copied: number | null;
 }
@@ -150,10 +150,14 @@ export interface SelectionControl {
   draw(pane: Pane | null): Line[];
   /** The line the view of the pane `id` must end after while the button is down (an index), or null to show it as usual. */
   heldEnd(id: string, keys: readonly string[]): number | null;
+  /** The pane `id` as it was when the button went down, while it is down: an overlay is drawn from it. */
+  held(id: string): Pane | null;
   mouse(event: MouseEvent): void;
   /** A key, a paste or a scroll ends the highlight. */
   clear(): void;
   readonly copied: number | null;
+  /** Whether the button is down, so that the view is held. */
+  readonly holding: boolean;
 }
 
 /** The mouse selection over one pane at a time. `copyText` gets the text once, on release. */
@@ -193,10 +197,11 @@ export function useSelection(copyText: (text: string) => void): SelectionControl
       return range ? lines.map((line, i) => highlighted(line, pane.first + i, range)) : lines;
     },
     heldEnd(id, keys) {
-      if (drawn?.pane !== id || drawn.heldEnd === null) return null;
-      const last = keys.indexOf(drawn.heldEnd);
+      if (drawn?.pane !== id || drawn.held === null) return null;
+      const last = keys.indexOf(drawn.held.keys[drawn.held.end - 1]!);
       return last < 0 ? null : last + 1;
     },
+    held: (id) => (drawn?.pane === id ? drawn.held : null),
     mouse(event) {
       const pane = shown.current;
       const s = current.current;
@@ -204,11 +209,11 @@ export function useSelection(copyText: (text: string) => void): SelectionControl
       if (event.kind === 'press') {
         const { row, col, button } = event;
         const inside = pane !== null && pane.end > pane.first && row >= pane.area.top && row < pane.area.top + pane.area.height && col >= pane.area.left && col < pane.area.left + pane.area.width;
-        if (button === 'left' && inside) set({ pane: pane.id, anchor: markAt(pane, event), focus: null, heldEnd: pane.keys[pane.end - 1]!, copied: null });
+        if (button === 'left' && inside) set({ pane: pane.id, anchor: markAt(pane, event), focus: null, held: pane, copied: null });
         else if (s) set(null);
         return;
       }
-      if (event.button !== 'left' || !s || s.heldEnd === null) return;
+      if (event.button !== 'left' || !s || s.held === null) return;
       if (!pane || pane.id !== s.pane) return set(null);
       const mark = markAt(pane, event);
       const moved = s.focus !== null || mark.key !== s.anchor.key || mark.col !== s.anchor.col;
@@ -218,11 +223,12 @@ export function useSelection(copyText: (text: string) => void): SelectionControl
       const text = range ? selectedText(pane.lines, range) : '';
       if (text === '') return set(null);
       copyText(text);
-      set({ ...next, heldEnd: null, copied: splitGraphemes(text).length });
+      set({ ...next, held: null, copied: splitGraphemes(text).length });
     },
     clear() {
       if (current.current) set(null);
     },
     copied: drawn?.copied ?? null,
+    holding: drawn !== null && drawn.held !== null,
   };
 }

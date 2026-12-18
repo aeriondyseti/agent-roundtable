@@ -132,6 +132,13 @@ export function useMouse(handler: ((event: MouseEvent) => void) | null): void {
   });
 }
 
+/** The wheel, for an overlay that scrolls itself: `handler` gets 1 for a step up and -1 for one down. `useMouse` turns it on. */
+export function useWheel(handler: (direction: 1 | -1) => void): void {
+  useInputParts((_raw, { mouse }) => {
+    if (mouse?.kind === 'wheel') handler(mouse.direction);
+  });
+}
+
 /** One key as a handler sees it: Ink's text and key, and the raw bytes `classifyRawKey` reads. */
 export interface KeyPress {
   input: string;

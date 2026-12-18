@@ -18,6 +18,8 @@ const HELP: Record<Key, string> = {
   batchMaxHoldMs: 'Each batched message restarts the hold, but never beyond this from the first.',
   compactionWarningPercent: 'Tell the others when an agent reaches this share of the size at which it compacts. 0 = off.',
 };
+/** Starts the chosen setting's row. */
+export const CHOSEN = '› ';
 export const MS_STEP = 100;
 export const MS_MAX = 60_000;
 export const PERCENT_STEP = 5;
@@ -129,7 +131,7 @@ export function settingsLines(s: SettingsState, width: number): Line[] {
     const holdInForce = s.view.overridden.includes('deliveryHoldMs') ? s.view.effective.deliveryHoldMs : pending(s, 'deliveryHoldMs');
     if ((k === 'batchHeld' || k === 'batchMaxHoldMs') && holdInForce === 0) status.push({ text: ' · no effect while the hold is off', dim: true, italic: true });
     out.push(fitLine([
-      { text: sel ? '› ' : '  ', color: 'cyan', bold: true },
+      { text: sel ? CHOSEN : '  ', color: 'cyan', bold: true },
       { text: LABEL[k].padEnd(labelW), bold: sel },
       { text: '  ' },
       { text: sel ? `‹ ${show(k, value)} ›` : `  ${show(k, value)}  `, color: sel ? 'cyan' : undefined, bold: sel },
