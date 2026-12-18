@@ -207,7 +207,8 @@ test('when the join cannot settle the old session, the others are still told onc
     const third = { ...now, sessionId: '00000000-0000-4000-8000-0000000000ab' };
     if (next === 'same session') await f.call('join', { name: 'a', native: now } as never);
     else if (next === 'third session') {
-      await assert.rejects(f.call('join', { name: 'a', native: third } as never), 'refused: it changes nothing');
+      await assert.rejects(f.call('join', { name: 'a', native: third } as never), 'refused, and the notice goes out all the same');
+      assert.equal(notices(f).length, 1);
       await f.call('join', { name: 'a', native: third, expectedPrevious: { harness: 'codex', sessionId: now.sessionId } } as never);
     } else await new Promise((r) => setTimeout(r, 1000));
     assert.deepEqual(notices(f).map((n) => [n.message.body.slice(0, 27), n.deliveries.map((d) => d.recipient).sort()]), [['a is back in a new session,', ['b', 'c']]]);

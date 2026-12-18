@@ -272,17 +272,19 @@ export class RoomService {
           commitHandoff=await adapter.acceptHandoff({harness:native.harness,sessionId:native.sessionId},p.handoff);
         }
         // 013.02: a name that leaves a compacting session. The room saves where it goes first: once the registry is written,
-        // the old session's end is never accepted, and the others were promised a notice. One that an earlier join left unsettled
-        // moves along.
+        // the old session's end is never accepted, and the others were promised a notice.
         const scope=`${native.harness}:${native.sessionId}`;const left=prior[name];const leftScope=left?`${left.harness}:${left.session_id}`:null;
+        const leaving=leftScope!==null&&leftScope!==scope&&this.compactions.inProgress().includes(leftScope)?leftScope:null;
+        // What an earlier join couldn't settle is settled now, while the registry still has the session that it moved to.
         const known=new Set(Object.values(prior).map(b=>`${b.harness}:${b.session_id}`));
-        const leaving=leftScope===null||leftScope===scope?[]:this.compactions.inProgress().filter(s=>s===leftScope||(this.compactions.movedTo(s)===leftScope&&!known.has(s)));
-        for(const s of leaving)this.compactions.moving(s,scope);
+        const unsettled=this.compactions.inProgress().filter(s=>!known.has(s)&&known.has(this.compactions.movedTo(s)??''));
+        if(unsettled.length)await this.settleCompactions(()=>{for(const s of unsettled)this.compactions.forget(s);},[]);
+        if(leaving)this.compactions.moving(leaving,scope);
         let registry:Awaited<ReturnType<typeof joinParticipant>>;
         try{registry=await joinParticipant(this.root,name,{harness:native.harness,session_id:native.sessionId},expected?{expectedPrevious:{harness:expected.harness as TargetSnapshot['harness'],session_id:expected.sessionId as string}}:{});}
         catch(error){
           // It can fail after the registry was written, so only a name that is still there hasn't moved.
-          if(leaving.length)try{const now=(await readRegistry(this.root))[name];if(now&&`${now.harness}:${now.session_id}`===leftScope)for(const s of leaving)this.compactions.moving(s,s===leftScope?null:leftScope);}catch{/* unknown: the time limit settles it */}
+          if(leaving)try{const now=(await readRegistry(this.root))[name];if(now&&`${now.harness}:${now.session_id}`===leaving)this.compactions.moving(leaving,null);}catch{/* unknown: the time limit settles it */}
           throw error;
         }
         const binding=registry[name]!;const registration={name,harness:binding.harness,sessionId:binding.session_id};
@@ -300,7 +302,7 @@ export class RoomService {
         }
         const state=(await this.participants()).find(participant=>participant.name===name)!;
         this.ledger.putParticipant(state);this.publish({type:'participant.updated',participant:state});
-        // Also what an earlier join of this session couldn't settle. The join stands either way.
+        // The join stands either way.
         const registered=new Set(Object.values(registry).map(b=>`${b.harness}:${b.session_id}`));
         const moved=this.compactions.inProgress().filter(s=>this.compactions.movedTo(s)===scope&&!registered.has(s));
         if(moved.length)
