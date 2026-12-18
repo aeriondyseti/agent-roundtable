@@ -4,7 +4,7 @@ where: scripts/acceptance/run.mjs
 source: task 4.1 review (lean)
 date: 2026-09-28
 confidence: 40
-revisit-when: when 008.05 extends `scripts/acceptance/` for agy idle-wake trials, or a recorded run shows a "not idle before" error
+revisit-when: a recorded run shows a "not idle before" error
 ---
 # A wake trial counts even if the fixture never became idle
 
@@ -13,6 +13,7 @@ In the acceptance harness, a wake trial still counts as OK if the fixture never 
 
 ## Why it waits
 
-Every recorded run shows idle fixtures (no errors), so no trial was affected.
+Every recorded run shows idle fixtures (no errors), so no trial was affected. That includes 008.05's run with agy
+idle-wake trials (2026-12-18), the first trigger this item named.
 
 Suggested fix: mark such rows `not_idle` and exclude them from the idle-wake statistics.

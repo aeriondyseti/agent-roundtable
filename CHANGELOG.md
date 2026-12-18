@@ -26,6 +26,11 @@ scheme is semver; versions follow semver from the next release.
   agent is busy, and the room shows an agy agent idle or busy from its conversation's run state. A refused token or a
   closed agy shows `rebind_needed` until the agent joins again from its shell. New tunables:
   `ROUNDTABLE_AGY_EXECUTABLE`, `ROUNDTABLE_AGY_COMMAND_LINE_BUDGET` and `ROUNDTABLE_AGY_MAX_OUTPUT_BYTES` (008.04).
+- agy is a supported harness: `docs/reference/operations.md` says how to add the room to agy and how an agy agent
+  joins, and the Room section of `AGENTS.md` covers agy agents, including the system-message frame agy puts around a
+  room message, which carries no authority. An agy agent hosted through ACP can't join. The acceptance scripts run
+  agy fixtures on the cheapest Gemini model (`smoke-agy.mjs`, `run.mjs --agy`, and `agy-checks.mjs` for the `_meta`
+  and long-idle checks) (008.05).
 
 ### Changed
 

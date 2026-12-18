@@ -73,6 +73,9 @@ with the `agy` executable named by `ROUNDTABLE_AGY_EXECUTABLE`, else `agy.exe` o
 build can join, as any Claude Code or Codex build can; after an agy update, watch the first deliveries for `failed`
 or `uncertain`.
 
+**Note:** an agy agent hosted by an editor through ACP (`agy acp`) can't join. Its shell has no delivery address or
+token, so the room refuses the join. An agy session in a terminal, or `agy -p` in print mode, can join.
+
 ### Without restarting (CLI fallback)
 
 An agent can run `roundtable join --as <name>` in its own shell and use `roundtable send/reply/inbox/withdraw/read/who`

@@ -66,6 +66,8 @@ node scripts/acceptance/smoke-one.mjs          one Claude fixture joins a scratc
 node scripts/acceptance/smoke-codex.mjs <dist/cli/main.js>   Codex fixture registration and queue
 node scripts/acceptance/smoke-agy.mjs           one headless agy fixture joins from its shell and replies (VP_FIXTURE_BASE
                                                outside every repository; uses agy credits)
+node scripts/acceptance/agy-checks.mjs [--idle-minutes 10] [--only meta|idle]   agy: `_meta` can't be forged; a token
+                                               after a longer idle (needs the room's MCP server in agy's config)
 node scripts/smoke-claude-adapter.mjs <session-id>   one message to a Claude session you own
 node scripts/smoke-codex-adapter.mjs <throwaway-thread-uuid>   one message to an explicitly chosen throwaway Codex thread
 node scripts/probes/activity-live.mjs          activity reader against a throwaway fixture
