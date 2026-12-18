@@ -74,7 +74,8 @@ may be slow, and they should wait for it to catch up. The room sends it once eac
 
 The threshold is 90% of the size at which that agent compacts, not of its model's limit. The room learns the size from
 the compactions recorded in Claude Code and Codex transcripts: the agent's own first, then those of other agents with the
-same harness and model. Until it has seen one, it sends no warning and `/who` says "compaction size unknown". To set a
+same harness and model. It doesn't learn from a manual compaction, or from one that Claude Code makes when an agent
+has been idle for about an hour, because those happen at any size. Until it has a size, it sends no warning and `/who` says "compaction size unknown". To set a
 size yourself, start the service with `ROUNDTABLE_COMPACTION_SIZES="model=tokens"`. To change the threshold or turn the
 warning off (0), use `/settings`. agy agents get no warning, because the room can't read their context use.
 

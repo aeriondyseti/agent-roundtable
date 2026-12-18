@@ -201,7 +201,7 @@ export interface UsageSnapshot {
     model?: string;
     /** When the latest compaction of any kind finished; null when none is recorded. */
     lastAt: string | null;
-    /** The latest automatic ones, oldest first. Manual ones are left out: they can happen at any size. */
+    /** The latest automatic ones, oldest first. Manual and idle ones are left out: they can happen at any size. */
     recentAutomatic: CompactionSample[];
   };
   reason?: string;
