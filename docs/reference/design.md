@@ -96,6 +96,9 @@ Key design choices:
      tombstone), and an independent `held` flag.
    - `submitted` records its evidence kind (Codex queue id, Claude pipe write, or agy `agentapi send-message` with
      the recipient conversation agy echoed).
+   - Every message belongs to one pairing session (ADR-0024), and its deliveries with it. At most one session is open.
+     Reads, replay, inbox coverage, snapshots, dedup and the dispatcher's queue see the open session only; message
+     order numbers keep rising across sessions.
 4. **Caller identity is derived, never trusted from input.**
    - Codex MCP: `params._meta.threadId` on each call.
    - Claude MCP: the parent pid's `~/.claude/sessions` entry, with `CLAUDE_CODE_SESSION_ID` as a cross-check.
