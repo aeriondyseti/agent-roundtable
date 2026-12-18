@@ -1,8 +1,8 @@
 # 011 End a room, and reopen it
 
 Promoted 2026-12-18 on Kevin's direct ask. The gate's seventh answer, the decomposition into tasks, is the
-`011.NN_slug.md` files beside this one. Answers 1 to 6 are drafts for Kevin to confirm. Kevin's own rulings are
-listed under answer 2; everything marked *(proposed)* is an agent's call that he can change.
+`011.NN_slug.md` files beside this one. Kevin answered the open questions on 2026-12-18; his rulings are listed under
+answer 2. Everything marked *(proposed)* is an agent's call that he can change.
 
 The background is `attachments/session-end-spec-2026-09-29.md`, a detailed spec that was never built. This
 milestone keeps its design except where it says otherwise.
@@ -30,6 +30,8 @@ Kevin's rulings:
 - An ended room stays closed until he reopens it, and agents can't join before that. The service stops, and anyone
   who looks sees that Kevin closed the room, and when. Old history stays readable (2026-12-18). This replaces the
   2026-09-29 spec's rule that a new empty session opens at once.
+- Each agent gets a farewell notice: this room session is over, and it should continue working in its own harness
+  until it is asked to join again (2026-12-18).
 
 A stretch of work from opening to end is called a **pairing session**, to keep it apart from a harness's own
 session. Each message belongs to one pairing session.
@@ -46,9 +48,7 @@ automatic retention or pruning; scheduled ends, or ends that an agent requests; 
 - ADR-0013 and ADR-0015 (delivery lanes, hold and settings): scoped to the current pairing session. Room settings
   and TUI preferences are kept.
 - ADR-0008 (the service follows the operating system endpoint): unchanged.
-- Suggested record, written only on Kevin's instruction: "Pairing sessions and ending a room". It changes the ledger's
-  data shape and what "clear" means, so it looks like a pillar. A draft is on the branch `spec/session-end`
-  (`DECISIONS.md`, its ADR-0017).
+- ADR-0024 (ending a room, and pairing sessions), written on Kevin's word for this milestone.
 
 ## 5. New invariants
 
@@ -62,8 +62,9 @@ automatic retention or pruning; scheduled ends, or ends that an agent requests; 
 - **End.** `/end` in the TUI shows what it will do (members removed, undelivered messages cancelled) and needs a
   second Enter; Esc cancels. `roundtable end` prints the same preview and acts only with `--yes`. The request names
   the pairing session it ends, so a stale confirmation can't end a later one.
-- **Farewell** *(proposed, from the 2026-09-29 spec)*. Each agent gets one last notice that Kevin ended the room, that
-  it was removed, and that no reply is needed. This costs each agent one turn. The end waits a bounded time for it.
+- **Farewell.** Each agent gets one last notice: Kevin ended this room session, the agent was removed, no reply is
+  needed, and it should continue working in its own harness until it is asked to join again. The end waits a bounded
+  time for it.
 - **Closed.** A join, send, rename or kick is refused with `room_closed`, which says who closed the room and when, and
   that only Kevin can reopen it. `roundtable who` and the TUI show "closed by Kevin" with the date instead of an
   empty room. A service started by such a lookup runs no delivery and no monitoring, and stops once no client is

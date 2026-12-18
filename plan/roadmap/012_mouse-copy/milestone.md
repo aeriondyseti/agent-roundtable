@@ -1,8 +1,8 @@
 # 012 Copy text by highlighting it with the mouse
 
 Promoted 2026-12-18 on Kevin's direct ask. The gate's seventh answer, the decomposition into tasks, is the
-`012.NN_slug.md` files beside this one. Answers 1 to 6 are drafts for Kevin to confirm; *(proposed)* marks an agent's
-call that he can change.
+`012.NN_slug.md` files beside this one. Kevin read the plan on 2026-12-18 and had it started; *(proposed)* marks an
+agent's call that he can change.
 
 ## 1. The problem, and the evidence
 

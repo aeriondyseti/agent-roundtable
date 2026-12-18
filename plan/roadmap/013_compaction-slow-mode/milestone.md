@@ -1,9 +1,9 @@
 # 013 Warn before an agent compacts, and hold posts to it while it does
 
 Promoted 2026-12-18 on Kevin's direct ask, from the idea "Compaction notice" (raised by Kevin 2026-09-28). The gate's
-seventh answer, the decomposition into tasks, is the `013.NN_slug.md` files beside this one. Answers 1 to 6 are
-drafts for Kevin to confirm. His rulings are listed under answer 2; *(proposed)* marks an agent's call that he can
-change.
+seventh answer, the decomposition into tasks, is the `013.NN_slug.md` files beside this one. Kevin answered
+the open questions on 2026-12-18; his rulings are listed under answer 2. *(proposed)* marks an agent's call that he
+can change.
 
 Compacting is when a harness replaces an agent's conversation with a summary because its context is full.
 
@@ -25,6 +25,9 @@ Kevin's rulings, 2026-12-18:
   slow and to wait for it to catch up.
 - **Slow mode:** while an agent compacts, other agents can't post to it, and are told why. They can keep working and
   keep posting to each other.
+- **Posts to several agents, or to `all`:** they go to everyone who can get them, with a note to the sender naming the
+  compacting agents that didn't. This saves the sender a round trip.
+- **Urgent messages and Kevin's own** to a compacting agent wait until it's done. Only a stop request goes through.
 - **Return:** when the agent is back, the others are advised to catch it up.
 - **agy:** its missing compaction hook doesn't block this milestone, because agy support isn't official yet.
 
@@ -40,7 +43,7 @@ catch-up message for the agents; changing what a harness keeps when it compacts.
 - ADR-0015 (the hold, and settings edited only by Kevin in `/settings`): the threshold is a new setting. Waiting for a
   compaction is a separate reason to hold, and the delivery hold's own timing doesn't change.
 - ADR-0013 (urgent messages skip ahead): an urgent message to a compacting agent is accepted, waits like the rest, and
-  goes first afterwards *(proposed)*. This limits "urgent" in one case, so Kevin should confirm it.
+  goes first afterwards. This limits "urgent" in one case, on Kevin's word; 013.02 changes the record.
 - Suggested record, written only on Kevin's instruction: that harness hooks may report state to the room, and never
   carry messages.
 
@@ -80,11 +83,11 @@ hooks still gets the warning, but no slow mode.
 
 **Slow mode.**
 
-- An agent's post that names a compacting agent comes back NOT SENT. It says who is compacting and since when, that
+- An agent's post that only compacting agents would get comes back NOT SENT. It says who is compacting and since when, that
   nothing was queued, and that a message will come when that agent is back, so there's no need to poll.
-- If a post also names other agents, or uses `all`, none of it is sent *(proposed)*. The answer names the agents that
-  can be reached, so the sender can post to them.
-- Kevin's messages, urgent ones and room notices are accepted and wait until the compaction ends *(proposed)*. The TUI
+- A post that also reaches others, by name or with `all`, is sent to them. The result names the compacting agents that
+  did not get it; the message is not queued for them.
+- Kevin's messages, urgent ones and room notices are accepted and wait until the compaction ends. The TUI
   says what they are waiting for. Messages already queued for that agent wait too. A stop request never waits.
 - When it ends, the other agents get one notice: the agent is back, it works from a summary of its earlier context,
   and they should catch it up on anything it needs *(proposed: to every other agent, as for the warning)*.
