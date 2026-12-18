@@ -54,7 +54,8 @@ For unattended operation, approve the room tools through the harness's permissio
 | Drag with the mouse | Highlight text in the conversation; letting go copies it to the clipboard. A wrapped message copies as one line, and the left panel is never part of it. The terminal must accept the OSC 52 clipboard sequence, as Windows Terminal does by default |
 | Shift+drag | The terminal's own selection, anywhere on the screen (the key can differ by terminal) |
 | Mouse wheel | Scroll the conversation |
-| `/who` | Show participants, observed status and usage freshness |
+| `/who` | Show participants, observed status, usage freshness and the context size at which each agent compacts |
+| `/settings` | Edit the room's settings: the delivery hold, batching and the compaction warning |
 | `/layout [top\|left]`, Ctrl+B | Switch between the top bar and a left panel; the choice is remembered for this room |
 | `/compact [on\|off]`, Ctrl+T | Top bar: compact lines instead of the full AGENTS / BUDGETS grid; remembered |
 | `/detail #12` | Inspect delivery attempts and errors |
@@ -68,6 +69,18 @@ For unattended operation, approve the room tools through the harness's permissio
 MVP displays room messages, delivery states and usage when available. Full harness output and tool streams are later work. Unknown or unavailable observations are labelled rather than presented as zero or offline.
 
 Pause is **a delivery hold plus a stop request**, not a forced interrupt. A busy Codex session sees that request after its current turn. Leaving the TUI does not stop the agents or erase the room.
+
+## Compaction warning
+
+When an agent gets close to compacting its context, the room sends one notice to every other participant: its replies
+may be slow, and they should wait for it to catch up. The room sends it once each time the agent's context fills up.
+
+The threshold is 90% of the size at which that agent compacts, not of its model's limit. The room learns the size from
+the compactions recorded in Claude Code and Codex transcripts: the agent's own first, then those of other agents with the
+same harness and model. It doesn't learn from a manual compaction, or from one that Claude Code makes when an agent
+has been idle for about an hour, because those happen at any size. Until it has a size, it sends no warning and `/who` says "compaction size unknown". To set a
+size yourself, start the service with `ROUNDTABLE_COMPACTION_SIZES="model=tokens"`. To change the threshold or turn the
+warning off (0), use `/settings`. agy agents get no warning, because the room can't read their context use.
 
 ## Plan usage
 

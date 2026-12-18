@@ -34,6 +34,10 @@ scheme is semver; versions follow semver from the next release.
   message copies as one line and the left panel is never part of it. The wheel scrolls the conversation. The
   terminal's own selection now needs Shift+drag; `ROUNDTABLE_TUI_MOUSE=off` gives the mouse back to the terminal. New
   tunable: `ROUNDTABLE_TUI_WHEEL_ROWS` (012.01).
+- When a Claude Code or Codex agent nears the size at which it compacts its context, every other participant gets one
+  notice that its replies may be slow and to wait for it to catch up. The room learns the size from compactions in the
+  agents' transcripts, and `/who` shows it. Set the threshold in `/settings` (90% by default, 0 is off). New tunables:
+  `ROUNDTABLE_COMPACTION_SIZES`, `ROUNDTABLE_COMPACTION_IDLE_MS` and `ROUNDTABLE_COMPACTION_WARNING_PERCENT` (013.03).
 
 ### Changed
 
@@ -48,6 +52,8 @@ scheme is semver; versions follow semver from the next release.
 
 ### Fixed
 
+- The context use shown for a Claude Code agent is no longer about twice the real one after a response that consulted an
+  advisor model (013.03).
 - `roundtable_read` without `after`: when the room returned fewer messages than the requested limit (it caps a page
   at `ROUNDTABLE_READ_PAGE_SIZE`, 50 by default), the "older messages exist" hint stepped back by the requested
   limit and skipped messages; it now steps back by what was returned, and near the first message only over what exists,
