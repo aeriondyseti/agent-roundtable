@@ -170,6 +170,9 @@ the highlighting itself, because the terminal's own selection takes the TUI's wr
   where its characters are in the message (`Segment.source`), so a copy is the message's own text: no wraps, gutters or
   collapsed spaces. Control characters copy as the visible symbols they are drawn as.
 - While the button is down the view stays where it is, so a new message moves nothing under the mouse.
+- An overlay hands over the rows it has on screen (`overlay.ts`), and the same selection draws and copies them. During a
+  drag it is drawn as it was pressed, and the status line says that the view is held. Every line must be drawn as
+  exactly one row, or the rows under it aren't where the mouse is.
 - The copy goes to the terminal as an OSC 52 sequence, with no system command as a fallback, so it is never written
   twice. A terminal doesn't confirm the write, so the status line says "sent".
 - The frame is as tall as the window, so window cells are frame cells and the alternate screen isn't needed.

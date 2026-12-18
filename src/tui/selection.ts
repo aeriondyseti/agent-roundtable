@@ -49,15 +49,20 @@ function selectedGlyphs(line: Line, from: number, to: number): Glyph[] {
   return glyphsOf(line).filter((g) => (source < 0 || g.seg === source) && g.col < to && g.col + Math.max(1, g.width) > from);
 }
 
+type Columns = [from: number, to: number];
+
 /** The columns of `row` inside `range` (`to` excluded), or null when the row is outside it. */
-function columnsIn(range: CellRange, row: number): [from: number, to: number] | null {
+function columnsIn(range: CellRange, row: number): Columns | null {
   if (row < range.from.row || row > range.to.row) return null;
   return [row === range.from.row ? range.from.col : 0, row === range.to.row ? range.to.col + 1 : Infinity];
 }
 
 /** `line`, the `row`-th of its list, with its characters inside `range` in reverse video. */
 export function highlighted(line: Line, row: number, range: CellRange): Line {
-  const columns = columnsIn(range, row);
+  return highlightedIn(line, columnsIn(range, row));
+}
+
+function highlightedIn(line: Line, columns: Columns | null): Line {
   if (!columns) return line;
   const chosen = selectedGlyphs(line, ...columns);
   const first = chosen[0];
@@ -125,6 +130,8 @@ export interface Pane {
   top: number;
   /** The window's column of a line's first cell. */
   left: number;
+  /** Drawn under the lines, and never part of a copy: a "more" marker or a hint. */
+  foot: readonly Line[];
   /** The part of the window where a drag can start. */
   area: { top: number; left: number; width: number; height: number };
 }
@@ -139,21 +146,26 @@ interface Selection {
   anchor: Mark;
   /** Null until the mouse moves to another cell: a press alone selects nothing. */
   focus: Mark | null;
-  /** While the button is down, the last line shown: the view stays there, so no text moves under the mouse. */
-  heldEnd: string | null;
-  /** How many characters the release sent to the clipboard; null until then. */
-  copied: number | null;
+  /** While the button is down, the pane as it was pressed: its view stays there, so no text moves under the mouse. */
+  held: Pane | null;
+  /** What the release copied: how many characters, and which columns of which lines, by key. Null until then. */
+  copied: { characters: number; columns: ReadonlyMap<string, Columns> } | null;
 }
 
 export interface SelectionControl {
-  /** The pane's shown lines, highlight included. Call it on every render, with null when nothing can be selected. */
+  /** The pane's shown lines, highlight included, and its foot. Call it on every render, with null when nothing can be selected. */
   draw(pane: Pane | null): Line[];
   /** The line the view of the pane `id` must end after while the button is down (an index), or null to show it as usual. */
   heldEnd(id: string, keys: readonly string[]): number | null;
+  /** The pane `id` as it was when the button went down, while it is down: an overlay is drawn from it. */
+  held(id: string): Pane | null;
   mouse(event: MouseEvent): void;
   /** A key, a paste or a scroll ends the highlight. */
   clear(): void;
+  /** How many characters the highlight sent to the clipboard, or null while it has sent none. */
   readonly copied: number | null;
+  /** Whether the button is down, so that the view is held. */
+  readonly holding: boolean;
 }
 
 /** The mouse selection over one pane at a time. `copyText` gets the text once, on release. */
@@ -188,15 +200,22 @@ export function useSelection(copyText: (text: string) => void): SelectionControl
     draw(pane) {
       shown.current = pane;
       if (!pane) return [];
-      const range = drawn && rangeIn(pane, drawn);
       const lines = pane.lines.slice(pane.first, pane.end);
-      return range ? lines.map((line, i) => highlighted(line, pane.first + i, range)) : lines;
+      // Once copied, each line keeps its own highlight: an end of it can scroll out while the rest is on screen.
+      const columns = drawn?.pane === pane.id ? drawn.copied?.columns : undefined;
+      const range = drawn && !columns ? rangeIn(pane, drawn) : null;
+      const marked = lines.map((line, i) => {
+        const row = pane.first + i;
+        return highlightedIn(line, columns ? (columns.get(pane.keys[row]!) ?? null) : range && columnsIn(range, row));
+      });
+      return [...marked, ...pane.foot];
     },
     heldEnd(id, keys) {
-      if (drawn?.pane !== id || drawn.heldEnd === null) return null;
-      const last = keys.indexOf(drawn.heldEnd);
+      if (drawn?.pane !== id || drawn.held === null) return null;
+      const last = keys.indexOf(drawn.held.keys[drawn.held.end - 1]!);
       return last < 0 ? null : last + 1;
     },
+    held: (id) => (drawn?.pane === id ? drawn.held : null),
     mouse(event) {
       const pane = shown.current;
       const s = current.current;
@@ -204,11 +223,11 @@ export function useSelection(copyText: (text: string) => void): SelectionControl
       if (event.kind === 'press') {
         const { row, col, button } = event;
         const inside = pane !== null && pane.end > pane.first && row >= pane.area.top && row < pane.area.top + pane.area.height && col >= pane.area.left && col < pane.area.left + pane.area.width;
-        if (button === 'left' && inside) set({ pane: pane.id, anchor: markAt(pane, event), focus: null, heldEnd: pane.keys[pane.end - 1]!, copied: null });
+        if (button === 'left' && inside) set({ pane: pane.id, anchor: markAt(pane, event), focus: null, held: pane, copied: null });
         else if (s) set(null);
         return;
       }
-      if (event.button !== 'left' || !s || s.heldEnd === null) return;
+      if (event.button !== 'left' || !s || s.held === null) return;
       if (!pane || pane.id !== s.pane) return set(null);
       const mark = markAt(pane, event);
       const moved = s.focus !== null || mark.key !== s.anchor.key || mark.col !== s.anchor.col;
@@ -216,13 +235,15 @@ export function useSelection(copyText: (text: string) => void): SelectionControl
       if (event.kind === 'drag') return set(next);
       const range = rangeIn(pane, next);
       const text = range ? selectedText(pane.lines, range) : '';
-      if (text === '') return set(null);
+      if (!range || text === '') return set(null);
       copyText(text);
-      set({ ...next, heldEnd: null, copied: splitGraphemes(text).length });
+      const columns = new Map(pane.keys.slice(range.from.row, range.to.row + 1).map((key, i) => [key, columnsIn(range, range.from.row + i)!]));
+      set({ ...next, held: null, copied: { characters: splitGraphemes(text).length, columns } });
     },
     clear() {
       if (current.current) set(null);
     },
-    copied: drawn?.copied ?? null,
+    copied: drawn?.copied?.characters ?? null,
+    holding: drawn !== null && drawn.held !== null,
   };
 }

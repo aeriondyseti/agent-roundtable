@@ -137,6 +137,15 @@ export function wrapText(text: string, width: number): string[] {
   return wrapRows(clean, 0, clean.length, width).map((r) => r.text);
 }
 
+/** `text` word-wrapped to `width` columns, `indent` included. A copy gives it back without the indent and the wraps. */
+export function wrapLines(text: string, opts: { width: number; indent: string; style: Omit<Segment, 'text'> }): Line[] {
+  const body = { text: sanitize(text.replace(/\r\n?/g, '\n')) };
+  return wrapRows(body.text, 0, body.text.length, opts.width - cols(opts.indent)).map((row) => [
+    { text: opts.indent },
+    { ...opts.style, text: row.text, source: { body, range: row.range } },
+  ]);
+}
+
 /** `wrapText` over one part of an already sanitized text; each row also knows where its characters are in that text. */
 function wrapRows(text: string, from: number, to: number, width: number): Array<{ text: string; range: SourceRange }> {
   const w = Math.max(1, width);
