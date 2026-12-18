@@ -166,6 +166,26 @@ The bar:
 Tests assert bars through the monochrome rendering, plus rendered colour and mono frames: `src/tui/topbar.test.ts`,
 `src/tui/topgrid.test.tsx`, `src/tui/layout.test.tsx`.
 
+## Compaction: what the harnesses report
+
+Probed on 2026-12-18 with Claude Code 2.1.353 and Codex 0.179.0. `scripts/acceptance/smoke-compaction.mjs` checks the hooks
+again, for example after a harness update.
+
+- Both harnesses run `PreCompact` before a compaction and `PostCompact` after it, automatic or manual. The transcript records
+  it only when it's over, moments before `PostCompact`, so either can show the end first, and only the first counts. A
+  cancelled compaction reports no end.
+- A subagent's compaction runs the same hooks with the parent's `session_id` and its own `agent_id`, so a report with an
+  `agent_id` is ignored.
+- A Codex hook process has no `CODEX_THREAD_ID`; the session comes from the hook's input, and the harness from the process's
+  ancestry.
+- A hook's output matters: in Claude Code, exit code 2 blocks the compaction and stdout becomes instructions for the summary;
+  in Codex, `continue: false` on stdout stops it. The command therefore always exits with 0 and prints nothing.
+- The size at which an agent compacts depends on the model and on settings, and differs between sessions of one model (368,000
+  and 968,000 tokens for Opus 5.5). The room takes the largest of the last three, and a session's own count before its model's.
+- Manual compactions say nothing about that size. Neither do those of an idle session, which Claude Code can compact far below
+  it; `compactionIdleMs` tells those apart.
+- agy 1.6.0 has no compaction hook.
+
 ## The TUI's mouse
 
 With `ROUNDTABLE_TUI_MOUSE` on, the terminal reports presses, drags, releases and the wheel to the TUI, which then does
