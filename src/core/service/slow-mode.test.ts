@@ -190,6 +190,36 @@ test('an agent that joins again in a new session while it compacts: the others a
   assert.equal((await f.send('b', ['a'], 'x')).status, 'sent');
 });
 
+test('when the join cannot settle the old session, the others are still told once: at the time limit, or by a repeated join', async (t) => {
+  for (const again of [false, true]) {
+    const f = await fixture(t, again ? 60_000 : 700);
+    await f.report('a', 'start');
+    assert.equal((await f.send('b', ['a'], 'x')).status, 'not_sent');
+    const now = { harness: 'codex', sessionId: '00000000-0000-4000-8000-0000000000aa', source: 'codex-env' };
+    const enqueue = f.room.ledger.enqueue;
+    const error = t.mock.method(console, 'error', () => {});
+    f.room.ledger.enqueue = () => { throw new Error('disk full'); };
+    await f.call('join', { name: 'a', native: now, expectedPrevious: { harness: 'codex', sessionId: IDS.a } } as never);
+    f.room.ledger.enqueue = enqueue;
+    assert.equal(error.mock.callCount(), 1);
+    error.mock.restore();
+    assert.equal(notices(f).length, 0);
+    if (again) await f.call('join', { name: 'a', native: now } as never);
+    else await new Promise((r) => setTimeout(r, 1000));
+    assert.deepEqual(notices(f).map((n) => [n.message.body.slice(0, 27), n.deliveries.map((d) => d.recipient).sort()]), [['a is back in a new session,', ['b', 'c']]]);
+  }
+});
+
+test('a join that is refused leaves the compaction as it was', async (t) => {
+  const f = await fixture(t);
+  await f.report('a', 'start');
+  await assert.rejects(f.call('join', { name: 'a', native: { harness: 'codex', sessionId: '00000000-0000-4000-8000-0000000000aa', source: 'codex-env' } } as never));
+  assert.equal((await f.send('b', ['a'], 'x')).status, 'not_sent');
+  await f.report('a', 'end');
+  assert.equal(notices(f).length, 1);
+  assert.match(notices(f)[0]!.message.body, /^a has finished compacting/);
+});
+
 test('what waits survives a restart, and a failed save releases nothing and is tried again', async (t) => {
   const f = await fixture(t);
   await f.report('a', 'start');
