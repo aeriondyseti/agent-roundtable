@@ -70,8 +70,9 @@ The shell join is required, not a fallback: it hands the room the session's deli
 only the agent's shell has, and the room keeps them in memory only. After a room service restart or an agy relaunch the
 agent shows `rebind_needed` and must run the same join again; messages to it wait until it does. The room delivers
 with the `agy` executable named by `ROUNDTABLE_AGY_EXECUTABLE`, else `agy.exe` on the room service's PATH. Any agy
-build can join, as any Claude Code or Codex build can; after an agy update, watch the first deliveries for `failed`
-or `uncertain`.
+build can join, as any Claude Code or Codex build can. After an agy update, check that the first deliveries to an agy
+agent reach `replied`: a change that agy doesn't report as an error still shows as `submitted`, so the absence of
+`failed` or `uncertain` doesn't prove delivery.
 
 **Note:** an agy agent hosted by an editor through ACP (`agy acp`) can't join. Its shell has no delivery address or
 token, so the room refuses the join. An agy session in a terminal, or `agy -p` in print mode, can join.

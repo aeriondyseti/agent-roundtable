@@ -68,9 +68,16 @@ export async function start({ name, root, dist, whoIs, who, joinTimeoutMs = 240_
   if (!name.startsWith('fx')) throw new Error('fixture names must start with "fx" (safety: never a real participant)');
   const { joinScript, roomScript } = writeScripts(root, dist, name);
   const env = { ...process.env, ROUNDTABLE_ROOT: root };
-  for (const k of Object.keys(env)) if (/^ANTIGRAVITY_/i.test(k)) delete env[k];
+  // Only agy's own identity may reach the fixture's shell: a runner started from a Claude or Codex session would
+  // otherwise hand its session's variables down, and the fixture's `roundtable join` would bind that live session.
+  for (const k of Object.keys(env)) if (/^(ANTIGRAVITY_|CODEX_THREAD_ID$|CODEX_SESSION_ID$|CLAUDE_CODE_SESSION_ID$|CLAUDE_CODE_MESSAGING_TOKEN$)/i.test(k)) delete env[k];
   log(`${name} model ${AGY_FIXTURE_MODEL}`);
   const child = spawn('agy', ['--model', AGY_FIXTURE_MODEL, '--input-format', 'stream-json', '--output-format', 'stream-json', '-p='], { cwd: root, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+  // A spawn that fails (agy not on PATH) emits 'error'; without a listener it would end the runner before any caller's
+  // cleanup ran. It is reported through exited() and the join's error instead; a broken stdin pipe shows the same way.
+  let spawnError = null;
+  child.on('error', (e) => { spawnError = e; });
+  child.stdin.on('error', () => {});
   const stderr = [];
   child.stderr.setEncoding('utf8');
   child.stderr.on('data', (d) => { if (stderr.join('').length < 20_000) stderr.push(d); });
@@ -108,7 +115,7 @@ export async function start({ name, root, dist, whoIs, who, joinTimeoutMs = 240_
       await sleep(500);
     }
   })();
-  const exited = () => child.exitCode !== null || child.signalCode !== null;
+  const exited = () => spawnError !== null || child.exitCode !== null || child.signalCode !== null;
   const stopAll = async () => {
     polling = false;
     await poll;
@@ -121,13 +128,14 @@ export async function start({ name, root, dist, whoIs, who, joinTimeoutMs = 240_
     if (conversationId) {
       try { await run('agy', ['conversations', 'clean', '-y', conversationId], { windowsHide: true }); } catch (e) { errors.push(`agy conversations clean: ${(e.stderr || e.message || '').toString().trim()}`); }
       if ((await savedConversations()).has(conversationId.toLowerCase())) errors.push(`conversation ${conversationId} still saved`);
-    } else errors.push('no conversation id seen: check `agy conversations list` for a leftover');
+    } else if (!spawnError) errors.push('no conversation id seen: check `agy conversations list` for a leftover');
     if (errors.length) throw new Error(`fixture ${name}: cleanup incomplete: ${errors.join('; ')}`);
   };
   const started = Date.now();
   try {
     child.stdin.write(JSON.stringify({ event: 'user', message: { content: rules(name, joinScript, roomScript) } }) + '\n');
     while (results === 0 && !exited() && Date.now() - started < joinTimeoutMs) await sleep(250);
+    if (spawnError) throw new Error(`fixture ${name}: agy could not start (${spawnError.code ?? spawnError.message})`);
     if (!conversationId) throw new Error(`fixture ${name}: agy reported no conversation id`);
     log(`${name} agy conversation ${conversationId}`);
     let joined = false;

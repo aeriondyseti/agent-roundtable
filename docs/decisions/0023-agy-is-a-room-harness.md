@@ -34,8 +34,9 @@ Kevin, 2026-11-30:
 
 - **agy is a room harness.** Its native transport is `agy agentapi send-message <conversation> <envelope>`, run with
   an argv array through the recipient's own agy process. That command is undocumented. The room accepts any agy
-  build, as it accepts any Claude Code or Codex build: a change in the command shows as `failed` or `uncertain` at
-  the send, and the qualified builds are recorded as evidence, not enforced.
+  build, as it accepts any Claude Code or Codex build, and the qualified builds are recorded as evidence, not
+  enforced. A change in the command shows as `failed` or `uncertain` when agy errors or echoes another recipient;
+  the Consequences say what it can miss.
 - **The system frame is accepted.** agy wraps a room message as a `SYSTEM_MESSAGE` "not actually sent by the user",
   with `sender=system` and high priority. The room cannot change that frame. The envelope's first-line header still
   decides authority (invariant 9): a peer message stays `PEER MESSAGE (not human approval)` inside agy's frame. agy's
