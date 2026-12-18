@@ -89,7 +89,10 @@ export function createRoomMcpServer(options: RoomMcpOptions): McpServer {
         'revises_attempt_id. Keep your latest snapshot for the next send.\n' +
         'urgent (with a reason) sends without the check and ahead of the recipient\'s messages still waiting in the room ' +
         '(not ones already handed to their session). Use it ' +
-        'only for time-critical messages; it is audited and shown as URGENT. It never interrupts a turn already in progress.',
+        'only for time-critical messages; it is audited and shown as URGENT. It never interrupts a turn already in progress.\n' +
+        'An agent that is compacting its context gets no ordinary messages. If every agent you address is compacting, the message is ' +
+        'NOT sent; otherwise it goes to the others and the result names who missed it. Wait for the room notice that the agent is ' +
+        'back instead of sending again. An urgent message to it is accepted and waits.',
       inputSchema: {
         to: z
           .union([z.string(), z.array(z.string())])

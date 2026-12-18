@@ -68,10 +68,10 @@ test('a post that only compacting agents would get is NOT SENT, with the reason;
   assert.equal(refused.status, 'not_sent');
   if (refused.status !== 'not_sent') return;
   assert.equal(refused.reason, 'recipients_compacting');
-  assert.match(refused.guidance, /^a has been compacting its context since \d\d:\d\d\. The room sends you a notice/);
+  assert.match(refused.guidance, /^NOT SENT, and nothing was queued\. a has been compacting its context since \d\d:\d\d\. The room sends you a notice/);
   for (const surface of ['mcp', 'cli'] as const) {
     const text = guardedSendText(refused, surface);
-    assert.match(text, /^NOT SENT: every agent you addressed is compacting its context\. Nothing was queued\./);
+    assert.match(text, /^NOT SENT, and nothing was queued\. a has been/);
     assert.match(text, /go on with other work/);
     assert.ok(text.includes(refused.attemptId));
   }
@@ -171,6 +171,23 @@ test('at the time limit the wait ends and the notice says that no end was seen; 
   await settle(f);
   assert.equal(notices(f).length, 1);
   assert.deepEqual(f.got.a, ['directive']);
+});
+
+test('an agent that joins again in a new session while it compacts: the others are told, and what waited needs a new message', async (t) => {
+  const f = await fixture(t);
+  await f.report('a', 'start');
+  await f.call('send', { caller: human, to: ['a'], body: 'directive' });
+  assert.equal((await f.send('b', ['a'], 'x')).status, 'not_sent');
+  const now = '00000000-0000-4000-8000-0000000000aa';
+  await f.call('join', { name: 'a', native: { harness: 'codex', sessionId: now, source: 'codex-env' }, expectedPrevious: { harness: 'codex', sessionId: IDS.a } } as never);
+  await settle(f);
+  assert.equal(notices(f).length, 1);
+  assert.match(notices(f)[0]!.message.body, /^a is back in a new session/);
+  assert.deepEqual(notices(f)[0]!.deliveries.map((d) => d.recipient).sort(), ['b', 'c']);
+  assert.deepEqual(f.room.ledger.queued('a').map((d) => [d.waiting, d.held]), [['rebind_needed', true]]);
+  assert.deepEqual(await f.report('a', 'end'), { recorded: false }, "the old session's end");
+  assert.equal(notices(f).length, 1);
+  assert.equal((await f.send('b', ['a'], 'x')).status, 'sent');
 });
 
 test('what waits survives a restart, and a failed save releases nothing and is tried again', async (t) => {

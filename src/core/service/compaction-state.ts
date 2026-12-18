@@ -56,6 +56,14 @@ export class CompactionStates {
     return Object.entries(this.states).flatMap(([scope, s]) => (s.since ? [scope] : []));
   }
 
+  /** The room can't learn more about this binding: its name has moved to another session. */
+  forget(scope: string): void {
+    if (!this.states[scope]) return;
+    const { [scope]: _, ...rest } = this.states;
+    this.deps.save(rest);
+    this.states = rest;
+  }
+
   /** Back to what is saved, after a transaction that included a change here was rolled back. */
   reload(): void {
     this.states = this.deps.load() ?? {};

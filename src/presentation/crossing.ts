@@ -71,11 +71,11 @@ export function inboxPageText(page: InboxReviewPage, surface: Surface = 'mcp'): 
   return lines.join('\n');
 }
 
-const NOT_SENT_HEAD: Record<Extract<GuardedSendOutcome, { status: 'not_sent' }>['reason'], string> = {
+const NOT_SENT_HEAD: Record<Extract<GuardedSendOutcome, { status: 'not_sent' }>['reason'], string | null> = {
   snapshot_required: 'NOT SENT: no snapshot was given. Nothing was queued.',
   snapshot_stale: 'NOT SENT: messages addressed to you arrived that your snapshot does not cover. Nothing was queued.',
   snapshot_invalid: 'NOT SENT: that snapshot is not valid for you here (another session or room, or malformed). Nothing was queued.',
-  recipients_compacting: 'NOT SENT: every agent you addressed is compacting its context. Nothing was queued.',
+  recipients_compacting: null, // the room's guidance says it
 };
 
 /**
@@ -96,7 +96,8 @@ export function guardedSendText(outcome: GuardedSendOutcome, surface: Surface = 
         : `${outcome.newSinceSnapshot} message(s) not covered by your snapshot`;
     return `Sent URGENT over ${over}. Read your inbox (${HINT[surface].inbox}) before your next ordinary send.`;
   }
-  const lines = [NOT_SENT_HEAD[outcome.reason]];
+  const head = NOT_SENT_HEAD[outcome.reason];
+  const lines = head === null ? [] : [head];
   if (outcome.guidance.trim()) lines.push(outcome.guidance.trim());
   lines.push('', inboxPageText(outcome.inbox, surface), '');
   if (outcome.reason === 'recipients_compacting') {

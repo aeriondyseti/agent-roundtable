@@ -17,8 +17,8 @@ export interface MessageCrossingInfo {
   newSinceSnapshot: number | null;
   revisesAttemptId: string | null;
   /** Recipients the sender asked for who didn't get this message, because they were compacting (013.02). Nothing is
-   * queued for them. Absent when there were none. */
-  compacting?: string[];
+   * queued for them. null when nobody was left out; absent on messages sent before 013.02. */
+  compacting?: string[] | null;
 }
 
 /** Presentation only. This is not an implicit token for subsequent sends. */
@@ -115,7 +115,8 @@ export type GuardedSendOutcome =
     }
   | {
       status: 'not_sent';
-      /** `recipients_compacting` is no crossing: every agent the message is for is compacting (013.02). */
+      /** `recipients_compacting` is no crossing: every agent the message is for is compacting (013.02).
+       * `guidance` then says all of it, including that nothing was sent. */
       reason: 'snapshot_required' | 'snapshot_stale' | 'snapshot_invalid' | 'recipients_compacting';
       attemptId: string;
       inbox: InboxReviewPage;

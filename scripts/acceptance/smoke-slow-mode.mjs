@@ -1,6 +1,6 @@
 // Live check of slow mode (013.02): a throwaway Claude Code run compacts in a scratch room while others post to it. An agent's
 // post must come back NOT SENT, a post to two agents must reach only the other, the human's message must wait and then reach the
-// real session, and the others must get one notice.
+// real session, and the others must get one notice for each compaction.
 // Usage: npm run build, then: node scripts/acceptance/smoke-slow-mode.mjs   (under a minute; real, small model calls)
 // The hooks are given for this run only; no harness configuration is written. The posting agents are names with no session.
 import { execFileSync, spawn } from 'node:child_process';
@@ -31,10 +31,13 @@ const agents = await RoomClient.connect(root, { client: 'cli', autoStart: false 
 const results = [];
 const check = (what, ok, detail) => { results.push(ok); console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : `: ${JSON.stringify(detail)}`}`); };
 let onStart, onEnd;
+const ends = new Set(); // the compactions whose end the room published
 const started = new Promise((r) => { onStart = r; }), ended = new Promise((r) => { onEnd = r; });
 client.onEvent((e) => {
   if (e.type !== 'participant.updated' || e.participant.name !== 'worker' || !e.participant.compacting) return;
-  if (e.participant.compacting.since) onStart(); else onEnd(e.participant.compacting.ended);
+  const { since, ended: end } = e.participant.compacting;
+  if (since) onStart();
+  else { ends.add(end.startedAt); onEnd(end); }
 });
 await client.request('subscribe', {});
 const deliveryOf = async (id) => (await client.request('deliveries', { messageId: id })).deliveries.find((d) => d.recipient === 'worker');
@@ -80,7 +83,7 @@ try {
   for (let i = 0; i < 40 && !times; i++) { const path = findTranscript(ids.worker); times = path ? readFileSync(path, 'utf8').split(marker).length - 1 : 0; if (!times) await new Promise((r) => setTimeout(r, 250)); }
   check('and the real session has it', times > 0, { times });
   const notices = (await client.request('read', { limit: 50 })).items.filter((i) => i.message.kind === 'system');
-  check('the others got one notice', notices.length >= 1 && /^worker has finished compacting/.test(notices[0].message.body) && notices[0].deliveries.map((d) => d.recipient).sort().join() === 'bystander,poster', notices);
+  check('the others got one notice for each compaction that ended', notices.length === ends.size && notices.every((n) => /^worker has finished compacting/.test(n.message.body) && n.deliveries.map((d) => d.recipient).sort().join() === 'bystander,poster'), { ends: [...ends], notices });
   await finish(results.every(Boolean) ? 0 : 1);
 } catch (e) {
   console.error('FAIL', e.message);
