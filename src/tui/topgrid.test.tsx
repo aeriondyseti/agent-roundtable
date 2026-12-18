@@ -156,7 +156,7 @@ test('like pieces line up (Kevin): reset times, caveats and percentages each hav
   assert.ok(text[1]!.includes('7.0%'), 'the Fable value renders');
 });
 test('help keys never run into their descriptions (measured key column)', () => {
-  for (const line of helpLines(true).filter((l) => l.length === 2)) assert.match(line[0]!.text, / {2}$/, `"${line[0]!.text}" keeps a gap before its description`);
+  for (const line of helpLines(true, true).filter((l) => l.length === 2)) assert.match(line[0]!.text, / {2}$/, `"${line[0]!.text}" keeps a gap before its description`);
 });
 
 test('the grid yields to the wrapping chips on a short terminal and while an overlay is open (the saved density is kept)', async () => {

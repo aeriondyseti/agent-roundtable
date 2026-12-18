@@ -7,9 +7,12 @@
 // The TUI turns on the Kitty keyboard protocol where the terminal has it (run.tsx), because only then is Shift+Enter
 // (ESC[13;2u) different from Enter. It also changes the bytes of other keys (the number pad, Ctrl+Enter, Ctrl+H), so
 // `useKeys` turns those back into what they were. Every key handler in the TUI goes through `useKeys`.
-import { useEffect, useRef, type MutableRefObject } from 'react';
-import { useInput, useStdin, type Key } from 'ink';
+//
+// Mouse reports (012.01) come on the same input. `useKeys` takes them out, so no key handler sees one; `useMouse` gets them.
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, type MutableRefObject } from 'react';
+import { useInput, useStdin, useStdout, type Key } from 'ink';
 import type { EventEmitter } from 'node:events';
+import { MOUSE_OFF, MOUSE_ON, mouseReader, type InputParts, type MouseEvent } from './mouse.js';
 
 export type RawKey = 'ctrl-enter' | 'ctrl-backspace' | null;
 
@@ -73,24 +76,56 @@ export function isProtocolReply(raw: string | null): boolean {
   return /^\u001B\[\?[\d;]*[uc]$/.test(raw ?? '');
 }
 
-/**
- * The raw bytes of the key currently being handled. Call this BEFORE useInput in the same component: listeners run in
- * registration order, so the ref is up to date when the useInput handler reads it.
- */
-export function useRawKey(): MutableRefObject<string | null> {
-  const last = useRef<string | null>(null);
+/** Calls `listener` with the raw bytes of each of Ink's input events, split into the mouse's part and what was typed. */
+function useInputParts(listener: (raw: string, parts: InputParts) => void): void {
   const { internal_eventEmitter: emitter } = useStdin() as unknown as { internal_eventEmitter?: EventEmitter };
+  const handle = useEffectEvent(listener);
   useEffect(() => {
     if (!emitter) return;
-    const onInput = (data: string) => {
-      last.current = data;
-    };
+    const read = mouseReader();
+    const onInput = (raw: string) => handle(raw, read(raw));
     emitter.on('input', onInput);
     return () => {
       emitter.removeListener('input', onInput);
     };
   }, [emitter]);
+}
+
+/**
+ * The raw bytes of the key currently being handled, and the part of them that was typed. Call this BEFORE useInput in the
+ * same component: listeners run in registration order, so the ref is up to date when the useInput handler reads it.
+ */
+function useRawKey(): MutableRefObject<{ raw: string; typed: string | null } | null> {
+  const last = useRef<{ raw: string; typed: string | null } | null>(null);
+  useInputParts((raw, { typed }) => {
+    last.current = { raw, typed };
+  });
   return last;
+}
+
+/**
+ * The mouse, while `handler` isn't null: turns the terminal's reports on, and off again on every way out. Ink unmounts the
+ * app when it quits, when a component throws and when the process ends on an uncaught error or a signal.
+ */
+export function useMouse(handler: ((event: MouseEvent) => void) | null): void {
+  const { stdout } = useStdout();
+  const { stdin } = useStdin();
+  const on = handler !== null && stdout.isTTY;
+  useLayoutEffect(() => {
+    if (!on) return;
+    stdout.write(MOUSE_ON);
+    return () => {
+      // Ink has often left raw mode by now, and the Windows console host before Windows Terminal's current one passes
+      // mouse modes on to the terminal only in raw mode: the mouse would stay taken after the TUI is gone.
+      const back = stdin.isTTY && !stdin.isRaw;
+      if (back) stdin.setRawMode(true);
+      stdout.write(MOUSE_OFF);
+      if (back) stdin.setRawMode(false);
+    };
+  }, [on, stdin, stdout]);
+  useInputParts((_raw, { mouse }) => {
+    if (mouse) handler?.(mouse);
+  });
 }
 
 /** One key as a handler sees it: Ink's text and key, and the raw bytes `classifyRawKey` reads. */
@@ -135,7 +170,17 @@ export function withoutProtocol(press: KeyPress): KeyPress | null {
 export function useKeys(handler: (input: string, key: Key, raw: string | null) => void): void {
   const rawKey = useRawKey();
   useInput((input, key) => {
-    const press = withoutProtocol({ input, key, raw: rawKey.current });
+    const event = rawKey.current;
+    if (event && event.typed === null) return; // all of it was the mouse's
+    const typed = event && event.typed !== event.raw ? besideReport(event.typed!, key) : { input, key, raw: event?.raw ?? null };
+    const press = withoutProtocol(typed);
     if (press) handler(press.input, press.key, press.raw);
   });
+}
+
+/** What was typed in the same input event as a mouse report. Ink read the two as one key, so its `key` says nothing. */
+function besideReport(typed: string, key: Key): KeyPress {
+  const none = Object.fromEntries(Object.keys(key).map((k) => [k, false])) as unknown as Key;
+  const escape = typed === '\u001B';
+  return { input: escape ? '' : typed, key: { ...none, eventType: undefined, escape }, raw: typed };
 }

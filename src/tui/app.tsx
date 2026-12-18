@@ -37,7 +37,7 @@ import {
   type Draft,
   type History,
 } from './composer.js';
-import { DELIVERY_LEGEND, colorFor, cols, conversationLines, deliveryMark, fitLine, lineText, participantsSummary, relativeTime, sanitize, usageLabel, type Line } from './format.js';
+import { DELIVERY_LEGEND, colorFor, cols, conversationRows, deliveryMark, fitLine, lineText, participantsSummary, relativeTime, sanitize, usageLabel, type Line } from './format.js';
 import { detailLines } from './detail.js';
 import { ActivityPane } from './activity.js';
 import { SettingsPane } from './settings.js';
@@ -46,7 +46,8 @@ import { accountLines, activityLabel, livenessDot, participantLines, workspaceDe
 import { leftPanelFits, leftPanelMinCols, sidePanelLines, type TuiLayout } from './sidepanel.js';
 import { agentGrid, budgetGrid } from './topgrid.js';
 import { surfaceStyle } from './bars.js';
-import { bsIsCtrlBackspaceIn, classifyRawKey, useKeys } from './raw-keys.js';
+import { bsIsCtrlBackspaceIn, classifyRawKey, useKeys, useMouse } from './raw-keys.js';
+import { useSelection } from './selection.js';
 import type { TopBarMode } from './prefs.js';
 import type { RoomSource } from './source.js';
 import { COLOR_THEME, ThemeContext, useTheme, type Theme } from './theme.js';
@@ -85,6 +86,10 @@ export interface AppProps {
   windowsTerminal?: boolean;
   /** The terminal reports Shift+Enter apart from Enter (run.tsx asks it). Without that it sends, so the hints leave it out. */
   shiftEnter?: boolean;
+  /** Puts highlighted text on the clipboard (run.tsx). Absent = the TUI leaves the mouse to the terminal. */
+  copyText?: (text: string) => void;
+  /** Rows the wheel scrolls per step (config: tuiWheelRows). */
+  wheelRows?: number;
 }
 
 /** The conversation keeps at least this many rows however much the draft grows. */
@@ -130,6 +135,8 @@ function Room({
   composerMaxRows = DEFAULT_CONFIG.tuiComposerMaxRows,
   windowsTerminal = bsIsCtrlBackspaceIn(),
   shiftEnter = false,
+  copyText,
+  wheelRows = DEFAULT_CONFIG.tuiWheelRows,
 }: Omit<AppProps, 'theme'>) {
   const t = useTheme();
   const { exit } = useApp();
@@ -270,9 +277,9 @@ function Room({
   const composerHeight = 1 /* rule */ + 1 /* To: */ + draftRows + (feedback ? 1 : 0) + suggestionRows;
   const viewportHeight = 2 + conversationExtra + Math.max(0, spare);
   const seqById = useMemo(() => new Map(view.items.map((i) => [i.message.id, i.message.seq] as const)), [view.items]);
-  const lines = useMemo(
+  const { lines, keys: lineKeys } = useMemo(
     // -1: the conversation box has one column of left padding.
-    () => conversationLines(view.items, { width: convWidth - 1, humanName, seqById }),
+    () => conversationRows(view.items, { width: convWidth - 1, humanName, seqById }),
     [view.items, convWidth, humanName, seqById],
   );
   const scroll = useScroll(lines.length, view.items.length, viewportHeight);
@@ -297,15 +304,46 @@ function Room({
   // Help pages like /detail (same offset state; both reset when the overlay closes).
   const help = useMemo(() => {
     if (overlay !== 'help') return null;
-    const all = helpLines(shiftEnter);
+    const all = helpLines(shiftEnter, copyText !== undefined);
     const room = Math.max(1, viewportHeight - 1);
     const max = Math.max(0, all.length - room);
     const off = Math.min(detailOffset, max);
     return { visible: all.slice(off, off + room), below: Math.max(0, all.length - off - room), max };
-  }, [overlay, detailOffset, viewportHeight]);
+  }, [overlay, detailOffset, viewportHeight, shiftEnter, copyText]);
   const pager = detail ?? help;
-  const endLine = lines.length - scroll.offset;
-  const visible = lines.slice(Math.max(0, endLine - viewportHeight), endLine);
+  // The mouse (012.01): a drag over the conversation highlights its text, and letting go copies it.
+  const selection = useSelection(copyText ?? (() => {}));
+  const paneId = `conversation/${convWidth}`;
+  const endLine = selection.heldEnd(paneId, lineKeys) ?? lines.length - scroll.offset;
+  const firstLine = Math.max(0, endLine - viewportHeight);
+  // Mouse positions are cells of the window. The frame fills it from its first row (every frame is as tall as the window),
+  // except in a window shorter than the smallest frame, where the frame's top has scrolled out.
+  const viewportTop = 1 /* header */ + (banner ? 1 : 0) + topShown.length + 1 /* rule */ - (height === undefined ? Math.max(0, rows - window.rows) : 0);
+  const convLeft = showLeft ? panelWidth : 0;
+  const visible = selection.draw(
+    overlay
+      ? null
+      : {
+          id: paneId,
+          lines,
+          keys: lineKeys,
+          first: firstLine,
+          end: endLine,
+          top: viewportTop + viewportHeight - (endLine - firstLine), // short conversations sit at the bottom
+          left: convLeft + 1,
+          area: { top: viewportTop, left: convLeft, width: convWidth, height: viewportHeight },
+        },
+  );
+  useMouse(
+    copyText
+      ? (event) => {
+          if (event.kind !== 'wheel') return selection.mouse(event);
+          if (overlay || selection.dragging) return;
+          selection.clear();
+          scroll.line(event.direction * wheelRows);
+        }
+      : null,
+  );
 
   const edit = (next: Draft) => {
     setDraft(next);
@@ -509,11 +547,13 @@ function Room({
   };
 
   usePaste((text) => {
+    selection.clear();
     if (overlay) return;
     edit(insert(draft, text.replace(/\r\n?/g, '\n')));
   });
 
   useKeys((input, key, rawKey) => {
+    selection.clear();
     if (key.ctrl && input === 'c') return exit(); // from any overlay; Ink's own exit misses the CSI-u form (run.tsx)
     if (overlay !== null && typeof overlay === 'object' && 'activity' in overlay) return; // the activity pane owns its keys
     if (overlay === 'settings') return; // so does the settings pane
@@ -713,7 +753,7 @@ function Room({
         suggestionLimit={suggestionLimit}
         suggestionFolded={suggestionRows === 1 && suggestions.length > 1}
       />
-      <StatusBar offset={scroll.offset} unseen={scroll.unseen} width={colsTotal} />
+      <StatusBar offset={scroll.offset} unseen={scroll.unseen} copied={selection.copied} width={colsTotal} />
     </Box>
   );
 }
@@ -849,7 +889,8 @@ interface Scroll {
   offset: number;
   unseen: number;
   page(direction: 1 | -1): void;
-  line(direction: 1 | -1): void;
+  /** Up by `rows`, or down when negative. */
+  line(rows: number): void;
   toTop(): void;
   toLive(): void;
 }
@@ -869,19 +910,21 @@ function useScroll(lineCount: number, messageCount: number, viewportHeight: numb
     }
   }, [lineCount, messageCount]);
 
-  const to = (offset: number) =>
+  const move = (from: (offset: number) => number) =>
     setState((s) => {
-      const next = Math.min(maxOffset, Math.max(0, offset));
+      const next = Math.min(maxOffset, Math.max(0, from(Math.min(s.offset, maxOffset))));
       return { offset: next, unseen: next === 0 ? 0 : s.unseen };
     });
+  // Relative to the latest state: several wheel steps can arrive before the next render.
+  const by = (delta: number) => move((offset) => offset + delta);
   const offset = Math.min(state.offset, maxOffset);
   return {
     offset,
     unseen: state.unseen,
-    page: (d) => to(offset + d * Math.max(1, viewportHeight - 1)),
-    line: (d) => to(offset + d),
-    toTop: () => to(maxOffset),
-    toLive: () => to(0),
+    page: (d) => by(d * Math.max(1, viewportHeight - 1)),
+    line: by,
+    toTop: () => move(() => maxOffset),
+    toLive: () => move(() => 0),
   };
 }
 
@@ -1075,7 +1118,7 @@ function Composer(props: {
  * The help as lines (6.10: a pager like /detail, so a growing command list never falls off a short terminal). The key
  * column is measured, so like items line up and no key runs into its description.
  */
-export function helpLines(shiftEnter: boolean): Line[] {
+export function helpLines(shiftEnter: boolean, mouse: boolean): Line[] {
   const keys: Array<[string, string]> = [
     ['Enter', 'send (to everyone unless you start with @names)'],
     ['@name …', 'address one or more agents; Tab completes names'],
@@ -1086,6 +1129,13 @@ export function helpLines(shiftEnter: boolean): Line[] {
     ['Esc', 'clear the draft (never interrupts an agent)'],
     ['PgUp / PgDn, Shift+↑/↓', 'scroll the conversation (and this help)'],
     ['End (empty draft), Ctrl+End', 'back to live'],
+    ...(mouse
+      ? ([
+          ['Drag with the mouse', 'highlight text in the conversation; letting go copies it'],
+          ['Shift+drag', "the terminal's own selection, anywhere on the screen"],
+          ['Mouse wheel', 'scroll the conversation'],
+        ] as Array<[string, string]>)
+      : []),
     ['Ctrl+B', 'layout: top bar ⇄ left panel'],
     ['Ctrl+T', 'top bar: full grid ⇄ compact'],
     ['Ctrl+C', 'quit'],
@@ -1149,15 +1199,18 @@ function WhoOverlay({ participants }: { participants: ParticipantState[] }) {
   );
 }
 
-function StatusBar({ offset, unseen, width }: { offset: number; unseen: number; width: number }) {
+function StatusBar({ offset, unseen, copied, width }: { offset: number; unseen: number; copied: number | null; width: number }) {
   const t = useTheme();
+  // Only that it was sent: the terminal doesn't say whether the text reached the clipboard (invariant 3).
+  const note = copied === null ? '' : `Sent ${copied} character${copied === 1 ? '' : 's'} to the clipboard`;
   // While scrolled, the scroll state owns the line (it must never be clipped); hints only when there's room.
   if (offset > 0) {
+    const scrolled = `↑ scrolled${unseen > 0 ? ` · ${unseen} new below` : ''} · End to follow live`;
+    const both = width >= cols(scrolled) + cols(note) + 2; // else the note has the line until the highlight goes
     return (
-      <Box width={width}>
-        <Text color={t.color('cyan')} wrap="truncate">
-          ↑ scrolled{unseen > 0 ? ` · ${unseen} new below` : ''} · End to follow live
-        </Text>
+      <Box width={width} justifyContent="space-between">
+        {(note === '' || both) && <Text color={t.color('cyan')} wrap="truncate">{scrolled}</Text>}
+        {note !== '' && <Text color={t.color('green')} wrap="truncate">{note}</Text>}
       </Box>
     );
   }
@@ -1165,7 +1218,11 @@ function StatusBar({ offset, unseen, width }: { offset: number; unseen: number; 
   return (
     <Box width={width} justifyContent="space-between">
       <Text dimColor>● live</Text>
-      {width >= hints.length + 10 && <Text dimColor>{hints}</Text>}
+      {note !== '' ? (
+        <Text color={t.color('green')} wrap="truncate">{note}</Text>
+      ) : (
+        width >= hints.length + 10 && <Text dimColor>{hints}</Text>
+      )}
     </Box>
   );
 }
