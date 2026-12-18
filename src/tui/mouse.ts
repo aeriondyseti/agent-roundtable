@@ -12,9 +12,9 @@ export type MouseEvent =
   | { kind: 'wheel'; direction: 1 | -1 };
 
 const REPORT = /^\u001B\[<(\d+);(\d+);(\d+)([Mm])/;
-/** A report that isn't all there yet. Right after a byte that acted as Esc, "[" alone is not enough to be one. */
+/** A report that isn't all there yet. Right after a byte that acted as Esc, "[" alone can be a typed key. */
 const REPORT_START = /^\u001B(\[(<[\d;]*)?)?$/;
-const REPORT_START_AFTER_ESC = /^\u001B\[<\d[\d;]*$/;
+const REPORT_START_AFTER_ESC = /^\u001B\[<[\d;]*$/;
 
 /** The event of one report. Null for what the TUI has no use for: sideways wheels and extra buttons. */
 function decode(code: number, col: number, row: number, final: string): MouseEvent | null {

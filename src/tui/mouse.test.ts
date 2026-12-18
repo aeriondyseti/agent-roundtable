@@ -50,6 +50,10 @@ test('review fix: a whole report after an Esc key, Alt+[ or an abandoned piece i
   assert.deepEqual(read(ESC, ESC), [{ mouse: null, typed: ESC }, { mouse: null, typed: ESC }], 'Esc twice is two keys');
 });
 
+test('review fix: after a byte that acted as Esc, "[<" in one read starts a report', () => {
+  assert.deepEqual(read(ESC, '[<', '0;10;5M'), [{ mouse: null, typed: ESC }, { mouse: null, typed: null }, { mouse: press, typed: null }]);
+});
+
 test('review fix: with the Kitty protocol a lone ESC byte is the start of a report, never the Esc key', () => {
   for (const pieces of [[ESC, '[<0;10;5M'], [ESC, '[', '<0;10;5M'], [ESC, '[<0', ';10;5M']]) {
     const got = reading(false)(...pieces);

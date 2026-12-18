@@ -9,7 +9,8 @@ revisit-when: when a draft is seen cleared by the mouse in a terminal without th
 # A mouse report split after its first byte acts as Esc
 
 In a terminal without the Kitty keyboard protocol, a mouse report whose first byte (ESC) arrives more than 20 ms before
-the rest acts as the Esc key: it clears the draft or closes an overlay. The rest of the report is still taken out.
+the rest acts as the Esc key: it clears the draft or closes an overlay. The rest of the report is taken out, unless it
+is cut a second time right after its "[": that "[" can be a typed key too, so it and what follows reach the composer.
 
 ## Why it waits
 

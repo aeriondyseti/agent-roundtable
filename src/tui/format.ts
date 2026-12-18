@@ -388,9 +388,15 @@ export function bodyLines(body: string, width: number, style: Segment = { text: 
       flushProse(at - 1);
       fence = open;
       // The whole info string is shown (wrapped, never dropped — invariant 9).
-      hardWrap(sanitize(open.info || 'code'), width - INDENT.length - 2).forEach((part, i) =>
-        out.push([{ text: INDENT }, { text: `${i === 0 ? '┌' : ' '} ${part}`, dim: true, source: wholeLine }]),
-      );
+      const infoAt = at + raw.trimEnd().length - open.info.length;
+      let drawn = 0;
+      hardWrap(sanitize(open.info || 'code'), width - INDENT.length - 2).forEach((part, i) => {
+        const partAt = infoAt + drawn;
+        // The ┌ stands for the fence's own characters; after it the info string is the message's, character by character.
+        const range: SourceRange = (from, to) => [i === 0 && from === 0 ? at : partAt + Math.max(0, from - 2), partAt + Math.max(0, to - 2)];
+        out.push([{ text: INDENT }, { text: `${i === 0 ? '┌' : ' '} ${part}`, dim: true, source: open.info ? { body: clean, range } : wholeLine }]);
+        drawn += part.length;
+      });
       continue;
     }
     if (fence !== null) {

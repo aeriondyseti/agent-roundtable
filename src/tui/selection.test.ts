@@ -48,6 +48,17 @@ test('a code block copies without its gutter; tabs stay tabs, also when only hal
   assert.equal(marked(lines[1]!, 1, range(1, 0, 1, END)), '  x = 1', 'the gutter is not highlighted either');
 });
 
+test('review fix: a part of a code block\'s info string copies just that part; from the ┌ on, the fence comes too', () => {
+  const lines = bodyLines('```src/app.ts\nx\n```', 40);
+  assert.equal(lineText(lines[0]!), '  ┌ src/app.ts');
+  assert.equal(selectedText(lines, range(0, 8, 0, 13)), 'app.ts');
+  assert.equal(selectedText(lines, range(0, 0, 0, 6)), '```src');
+  assert.equal(selectedText(lines, range(0, 8, 1, END)), 'app.ts\nx');
+  const wrapped = bodyLines('``` abcdefghijkl  \nx\n```', 10);
+  assert.deepEqual(wrapped.slice(0, 2).map(lineText), ['  ┌ abcdef', '    ghijkl']);
+  assert.equal(selectedText(wrapped, range(0, 9, 1, 5)), 'fgh');
+});
+
 test('control characters are copied as the visible symbols they are shown as', () => {
   assert.equal(all(bodyLines('a\u001B[31mb', 40)), 'a␛[31mb');
 });
