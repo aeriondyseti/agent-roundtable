@@ -35,9 +35,9 @@ scheme is semver; versions follow semver from the next release.
 
 - The room database has a new format, and the first start of this version upgrades it in place: every message so far
   belongs to the room's first pairing session (a stretch of work from opening to end). An older version refuses the
-  upgraded database. To be able to go back, run `roundtable shutdown` with the old version before you install this
-  one, then copy the whole `.roundtable` folder: recent messages can still be in the files beside the database. To go
-  back, replace the whole folder with the copy (011.01).
+  upgraded database. To be able to go back, before you install this version: close the TUI, which would start the
+  service again, run `roundtable shutdown`, then copy the whole `.roundtable` folder, since recent messages can still be
+  in the files beside the database. To go back, replace the whole folder with the copy (011.01).
 - After a `baseline`, the `roundtable_inbox` result, its description and the room skill tell the agent to keep the
   snapshot it returns: the skip lives only in that token, and without it a cold inbox starts over from the whole
   history (007.07).
