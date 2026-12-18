@@ -190,9 +190,9 @@ test('an agent that joins again in a new session while it compacts: the others a
   assert.equal((await f.send('b', ['a'], 'x')).status, 'sent');
 });
 
-test('when the join cannot settle the old session, the others are still told once: at the time limit, or by a repeated join', async (t) => {
-  for (const again of [false, true]) {
-    const f = await fixture(t, again ? 60_000 : 700);
+test('when the join cannot settle the old session, the others are still told once: at the time limit, or by the next join', async (t) => {
+  for (const next of ['none', 'same session', 'third session']) {
+    const f = await fixture(t, next === 'none' ? 700 : 60_000);
     await f.report('a', 'start');
     assert.equal((await f.send('b', ['a'], 'x')).status, 'not_sent');
     const now = { harness: 'codex', sessionId: '00000000-0000-4000-8000-0000000000aa', source: 'codex-env' };
@@ -204,8 +204,12 @@ test('when the join cannot settle the old session, the others are still told onc
     assert.equal(error.mock.callCount(), 1);
     error.mock.restore();
     assert.equal(notices(f).length, 0);
-    if (again) await f.call('join', { name: 'a', native: now } as never);
-    else await new Promise((r) => setTimeout(r, 1000));
+    const third = { ...now, sessionId: '00000000-0000-4000-8000-0000000000ab' };
+    if (next === 'same session') await f.call('join', { name: 'a', native: now } as never);
+    else if (next === 'third session') {
+      await assert.rejects(f.call('join', { name: 'a', native: third } as never), 'refused: it changes nothing');
+      await f.call('join', { name: 'a', native: third, expectedPrevious: { harness: 'codex', sessionId: now.sessionId } } as never);
+    } else await new Promise((r) => setTimeout(r, 1000));
     assert.deepEqual(notices(f).map((n) => [n.message.body.slice(0, 27), n.deliveries.map((d) => d.recipient).sort()]), [['a is back in a new session,', ['b', 'c']]]);
   }
 });

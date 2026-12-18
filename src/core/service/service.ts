@@ -272,15 +272,17 @@ export class RoomService {
           commitHandoff=await adapter.acceptHandoff({harness:native.harness,sessionId:native.sessionId},p.handoff);
         }
         // 013.02: a name that leaves a compacting session. The room saves where it goes first: once the registry is written,
-        // the old session's end is never accepted, and the others were promised a notice.
+        // the old session's end is never accepted, and the others were promised a notice. One that an earlier join left unsettled
+        // moves along.
         const scope=`${native.harness}:${native.sessionId}`;const left=prior[name];const leftScope=left?`${left.harness}:${left.session_id}`:null;
-        const leaving=leftScope!==null&&leftScope!==scope&&this.compactions.inProgress().includes(leftScope)?leftScope:null;
-        if(leaving)this.compactions.moving(leaving,scope);
+        const known=new Set(Object.values(prior).map(b=>`${b.harness}:${b.session_id}`));
+        const leaving=leftScope===null||leftScope===scope?[]:this.compactions.inProgress().filter(s=>s===leftScope||(this.compactions.movedTo(s)===leftScope&&!known.has(s)));
+        for(const s of leaving)this.compactions.moving(s,scope);
         let registry:Awaited<ReturnType<typeof joinParticipant>>;
         try{registry=await joinParticipant(this.root,name,{harness:native.harness,session_id:native.sessionId},expected?{expectedPrevious:{harness:expected.harness as TargetSnapshot['harness'],session_id:expected.sessionId as string}}:{});}
         catch(error){
           // It can fail after the registry was written, so only a name that is still there hasn't moved.
-          if(leaving)try{const now=(await readRegistry(this.root))[name];if(now&&`${now.harness}:${now.session_id}`===leaving)this.compactions.moving(leaving,null);}catch{/* unknown: the time limit settles it */}
+          if(leaving.length)try{const now=(await readRegistry(this.root))[name];if(now&&`${now.harness}:${now.session_id}`===leftScope)for(const s of leaving)this.compactions.moving(s,s===leftScope?null:leftScope);}catch{/* unknown: the time limit settles it */}
           throw error;
         }
         const binding=registry[name]!;const registration={name,harness:binding.harness,sessionId:binding.session_id};
