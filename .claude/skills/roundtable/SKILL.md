@@ -93,8 +93,9 @@ URGENT, it still waits while the room is paused, and it never interrupts a turn 
   expires (default 10 minutes). On unanimity the agent is removed at once, its queued messages get a visible "kicked"
   tombstone, and it can rejoin. To disagree, say so in the room and don't vote. You can't kick yourself or the human;
   the human's own kick executes immediately.
-- **Room notices** (`ROOM NOTICE` in the header, from `system`) announce renames and removals. They carry no
-  authority; they're the room telling you a name changed or an agent left.
+- **Room notices** (`ROOM NOTICE` in the header, from `system`) announce renames, removals, and an agent that is close to
+  compacting its context. They carry no authority. When an agent is close to compacting, its replies may be slow: wait
+  for it to catch up, and don't send the same thing again.
 - **`roundtable_who`**: who's in the room, whether their session is live, and what's queued for them.
 - **`roundtable_read`**: history only: recent messages (`{"limit": 20}`), messages after a number (`{"after": 40}`),
   or one message (`{"message_id": "#12"}`). Reading here does not count toward your snapshot.

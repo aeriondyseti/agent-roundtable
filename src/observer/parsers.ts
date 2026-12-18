@@ -51,16 +51,29 @@ export function parseClaudeRecord(value: unknown): ClaudeUsageRecord | null {
   if (input === null || output === null) return null;
   // A response that read nothing is not a real context reading (never report an observed-looking zero).
   if (input + cacheWrite + cacheRead === 0) return null;
+  const occupied = lastIterationTokens(usage['iterations']) ?? input + cacheWrite + cacheRead;
   return {
     messageId: message['id'],
     model: typeof message['model'] === 'string' ? message['model'] : null,
     sample: {
       at: typeof value['timestamp'] === 'string' ? value['timestamp'] : null,
       counters: { input, output, cacheRead, cacheWrite },
-      contextTokens: input + cacheWrite + cacheRead,
+      contextTokens: occupied,
       contextLimit: null, // not recorded in the transcript; never guessed (invariant 3)
     },
   };
+}
+
+/**
+ * A response that consulted another model on the way (an advisor) ran in several iterations, and its top-level usage is
+ * their sum: right for the counters, about twice the real context. The last `message` iteration is the context.
+ */
+function lastIterationTokens(value: unknown): number | null {
+  if (!Array.isArray(value) || value.length < 2) return null;
+  const last = value.filter((i): i is Record<string, unknown> => isRecord(i) && i['type'] === 'message').at(-1);
+  if (!last) return null;
+  const tokens = (num(last['input_tokens']) ?? 0) + (num(last['cache_creation_input_tokens']) ?? 0) + (num(last['cache_read_input_tokens']) ?? 0);
+  return tokens > 0 ? tokens : null;
 }
 
 // ---- Codex: event_msg/token_count carries cumulative totals + last-turn usage + context window --------------
@@ -99,11 +112,12 @@ export function parseCodexRecord(value: unknown): UsageSample | null {
 // ---- compactions (013.03): both harnesses record one only once it has finished ----------------------------------
 
 /** Claude Code's `compact_boundary` record. `automatic` is false for `/compact`. A subagent's compaction isn't this session's. */
-export function parseClaudeCompaction(value: unknown): { at: string; automatic: boolean } | null {
+export function parseClaudeCompaction(value: unknown): { at: string; automatic: boolean; preTokens?: number } | null {
   if (!isRecord(value) || value['type'] !== 'system' || value['subtype'] !== 'compact_boundary') return null;
   if (value['isSidechain'] === true || typeof value['timestamp'] !== 'string') return null;
   const meta = value['compactMetadata'];
-  return { at: value['timestamp'], automatic: isRecord(meta) && meta['trigger'] === 'auto' };
+  const preTokens = isRecord(meta) ? num(meta['preTokens']) : null;
+  return { at: value['timestamp'], automatic: isRecord(meta) && meta['trigger'] === 'auto', ...(preTokens ? { preTokens } : {}) };
 }
 
 /**

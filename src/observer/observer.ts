@@ -32,7 +32,7 @@ export interface UsageCursor {
 }
 
 interface CompactionState {
-  model: string | null;
+  model?: string;
   lastAt: string | null;
   recentAutomatic: CompactionSample[];
   /** Codex: context readings since the current turn started. */
@@ -121,7 +121,7 @@ export class UsageObserver {
             percent: latest.context.limit ? Math.round((latest.context.tokens / latest.context.limit) * 1000) / 10 : null,
           }
         : null,
-      compaction: { model: latest.compaction.model, lastAt: latest.compaction.lastAt, recentAutomatic: latest.compaction.recentAutomatic.map((c) => ({ ...c })) },
+      compaction: { ...(latest.compaction.model !== undefined ? { model: latest.compaction.model } : {}), lastAt: latest.compaction.lastAt, recentAutomatic: latest.compaction.recentAutomatic.map((c) => ({ ...c })) },
       ...(stale ? { reason: lastAt === null ? 'reading has no timestamp' : 'no new usage recently' } : {}),
     };
   }
@@ -206,7 +206,7 @@ export class UsageObserver {
 
 function applyClaude(state: FileState, record: unknown, limits: Readonly<Record<string, number>>): void {
   const compacted = parseClaudeCompaction(record);
-  if (compacted) return noteCompaction(state, compacted.at, compacted.automatic);
+  if (compacted) return noteCompaction(state, compacted.at, compacted.automatic, compacted.preTokens);
   const parsed = parseClaudeRecord(record);
   if (!parsed) return;
   state.sawUsage = true;
@@ -215,7 +215,7 @@ function applyClaude(state: FileState, record: unknown, limits: Readonly<Record<
     state.seenIds.add(parsed.messageId);
   }
   state.lastMessageId = parsed.messageId;
-  state.compaction.model = parsed.model;
+  if (parsed.model !== null) state.compaction.model = parsed.model;
   if (parsed.sample.contextTokens !== null) {
     const known = parsed.model !== null && Object.hasOwn(limits, parsed.model) ? limits[parsed.model]! : null;
     state.context = { tokens: parsed.sample.contextTokens, limit: parsed.sample.contextLimit ?? known, at: parsed.sample.at };
@@ -234,7 +234,7 @@ function applyCodex(state: FileState, record: unknown): void {
         state.compaction.model = mark.model;
         return;
       case 'compacted':
-        return noteCompaction(state, mark.at, state.compaction.turnReadings > 0);
+        return noteCompaction(state, mark.at, state.compaction.turnReadings > 0, undefined);
     }
   }
   const sample = parseCodexRecord(record);
@@ -246,17 +246,20 @@ function applyCodex(state: FileState, record: unknown): void {
   if (sample.at) state.lastAt = sample.at;
 }
 
-/** The size of an automatic compaction is the last context reading before it, so it compares with later readings. */
-function noteCompaction(state: FileState, at: string, automatic: boolean): void {
+/**
+ * The size of an automatic compaction is the last context reading before it, so it compares with later readings, but
+ * never more than the harness itself recorded (`recorded`, where it does).
+ */
+function noteCompaction(state: FileState, at: string, automatic: boolean, recorded: number | undefined): void {
   const c = state.compaction;
   c.lastAt = at;
-  const tokens = state.context?.tokens ?? 0;
-  if (!automatic || tokens === 0 || c.model === null) return;
+  const tokens = Math.min(state.context?.tokens ?? 0, recorded ?? Infinity);
+  if (!automatic || tokens === 0 || c.model === undefined) return;
   c.recentAutomatic = [...c.recentAutomatic, { at, tokens, model: c.model }].slice(-RECENT_COMPACTIONS);
 }
 
 function noCompaction(): CompactionState {
-  return { model: null, lastAt: null, recentAutomatic: [], turnReadings: 0 };
+  return { lastAt: null, recentAutomatic: [], turnReadings: 0 };
 }
 
 function freshState(path: string): FileState {

@@ -15,11 +15,11 @@ import { ContextWarnings, type ContextWarningDeps, type LearnedSizes, type Warne
 const at = (min: number) => new Date(Date.parse('2026-12-18T10:00:00Z') + min * 60_000).toISOString();
 const MODEL = 'claude-opus-5-5';
 const auto = (min: number, tokens: number, model = MODEL): CompactionSample => ({ at: at(min), tokens, model });
-interface Reading { used: number; at: number; lastAt?: string | null; autos?: CompactionSample[]; status?: UsageSnapshot['status']; model?: string | null }
+interface Reading { used: number; at: number; lastAt?: string | null; autos?: CompactionSample[]; status?: UsageSnapshot['status']; model?: string | undefined }
 const usage = (r: Reading): UsageSnapshot => ({
   source: 'claude-transcript', status: r.status ?? 'ok', observedAt: at(r.at), cumulative: null,
   context: { usedTokens: r.used, limitTokens: 1_000_000, percent: r.used / 10_000 },
-  compaction: { model: r.model === undefined ? MODEL : r.model, lastAt: r.lastAt ?? null, recentAutomatic: r.autos ?? [] },
+  compaction: { ...('model' in r ? {} : { model: MODEL }), lastAt: r.lastAt ?? null, recentAutomatic: r.autos ?? [] },
 });
 const person = (u: UsageSnapshot | null, sessionId = 's1'): ParticipantState => ({ name: 'fable', harness: 'claude', sessionId, liveness: 'online', livenessCheckedAt: null, activity: 'busy', pending: 0, usage: u });
 
@@ -53,6 +53,8 @@ test('one warning per fill-up: not again while readings move around the threshol
   await see(w, { used: 350_000, at: 5, ...first });
   assert.equal(store.posts.length, 1);
   const second = { lastAt: at(6), autos: [auto(0, 368_000), auto(6, 367_000)] };
+  await see(w, { used: 367_000, at: 5.9, ...second });
+  assert.equal(store.posts.length, 1, 'the full reading from before the compaction, seen just after it');
   await see(w, { used: 60_000, at: 7, ...second });
   await see(w, { used: 340_000, at: 8, ...second });
   assert.equal(store.posts.length, 2);
@@ -83,10 +85,10 @@ test('a restart sends no repeat, and neither a restart nor a join warns about a 
 test('no size, no model, a stale reading or a threshold of 0: no warning', async () => {
   const { store, create, see } = setup();
   const w = create();
-  assert.equal(await see(w, { used: 999_000, at: 1 }), null, 'unknown, never the model limit');
+  assert.equal(await see(w, { used: 999_000, at: 1 }), undefined, 'unknown, never the model limit');
   await see(w, { used: 999_000, at: 2 });
   const known = { used: 360_000, lastAt: at(0), autos: [auto(0, 368_000)] };
-  assert.equal(await see(w, { ...known, at: 3, model: null }), null);
+  assert.equal(await see(w, { ...known, at: 3, model: undefined }), undefined);
   await see(w, { ...known, at: 4, status: 'stale' });
   store.percent = 0;
   await see(w, { ...known, at: 5 });

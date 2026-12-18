@@ -192,13 +192,13 @@ export interface UsageSnapshot {
     usedTokens: number;
     limitTokens: number | null;
     percent: number | null;
-    /** The size at which this agent compacts, learned or configured (013.03). null: not known; absent: an older service. */
-    compactsAt?: number | null;
+    /** The size at which this agent compacts, learned or configured (013.03); absent when it isn't known. */
+    compactsAt?: number;
   } | null;
   /** Compactions recorded in the transcript (013.03); absent when the source isn't read for them. */
   compaction?: {
-    /** The model of the latest reading; null when the transcript doesn't name it. */
-    model: string | null;
+    /** The model of the latest reading; absent when the transcript doesn't name it. */
+    model?: string;
     /** When the latest compaction of any kind finished; null when none is recorded. */
     lastAt: string | null;
     /** The latest automatic ones, oldest first. Manual ones are left out: they can happen at any size. */

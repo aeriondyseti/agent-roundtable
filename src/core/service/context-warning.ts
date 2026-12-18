@@ -58,24 +58,28 @@ export class ContextWarnings {
     this.firstSeen.delete(`${harness}:${sessionId}`);
   }
 
-  /** Learn from this reading and add the size at which the agent compacts (null: not known). */
+  /** Learn from this reading and add the size at which the agent compacts, when it's known. */
   annotate(p: ParticipantState): ParticipantState {
     const usage = p.usage;
     if (!usage?.context || !usage.compaction) return p;
     this.learn(p);
-    return { ...p, usage: { ...usage, context: { ...usage.context, compactsAt: this.sizeFor(p) } } };
+    const size = this.sizeFor(p);
+    return size === undefined ? p : { ...p, usage: { ...usage, context: { ...usage.context, compactsAt: size } } };
   }
 
   /** Warn the others once per fill-up, on a fresh reading at or over the threshold. */
   async observed(p: ParticipantState): Promise<void> {
     const usage = p.usage;
-    const size = usage?.context?.compactsAt ?? null;
-    if (!usage?.context || !usage.compaction || size === null || usage.status !== 'ok' || usage.observedAt === null) return;
+    const size = usage?.context?.compactsAt;
+    if (!usage?.context || !usage.compaction || size === undefined || usage.status !== 'ok' || usage.observedAt === null) return;
     const scope = scopeOf(p);
     const first = this.firstSeen.get(scope);
     if (first === undefined) this.firstSeen.set(scope, usage.observedAt);
     if (first === undefined || first === usage.observedAt) return;
-    const fill = usage.compaction.lastAt ?? FIRST_FILL;
+    // Right after a compaction the latest reading is still the full one from before it: it belongs to the old fill-up.
+    const compactedAt = usage.compaction.lastAt;
+    if (compactedAt !== null && Date.parse(usage.observedAt) <= Date.parse(compactedAt)) return;
+    const fill = compactedAt ?? FIRST_FILL;
     if (this.warned[scope] === fill) return;
     const percent = await this.deps.percent();
     if (percent === 0 || usage.context.usedTokens < (size * percent) / 100) return;
@@ -100,14 +104,14 @@ export class ContextWarnings {
     if (changed) this.deps.saveSizes(this.sizes);
   }
 
-  private sizeFor(p: ParticipantState): number | null {
+  private sizeFor(p: ParticipantState): number | undefined {
     const model = p.usage!.compaction!.model;
-    if (model === null) return null;
+    if (model === undefined) return undefined;
     if (Object.hasOwn(this.deps.configuredSizes, model)) return this.deps.configuredSizes[model]!;
     const known = this.sizes[`${p.harness}:${model}`] ?? [];
     const own = known.filter((k) => k.scope === scopeOf(p));
     const recent = (own.length ? own : known).slice(-RECENT);
-    return recent.length ? Math.max(...recent.map((k) => k.tokens)) : null;
+    return recent.length ? Math.max(...recent.map((k) => k.tokens)) : undefined;
   }
 }
 

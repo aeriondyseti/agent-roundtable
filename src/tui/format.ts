@@ -391,9 +391,9 @@ export function usageLabel(usage: UsageSnapshot | null): { text: string; color?:
 
 /** Where this agent compacts, for `/who`: the size, or that it isn't known. null when there is nothing to say. */
 export function compactionLabel(usage: UsageSnapshot | null): string | null {
-  const at = usage?.status === 'unavailable' ? undefined : usage?.context?.compactsAt;
-  if (at === undefined) return null;
-  return at === null ? 'compaction size unknown' : `compacts near ${compactTokens(at)}`;
+  if (!usage?.context || usage.status === 'unavailable') return null;
+  const at = usage.context.compactsAt;
+  return at === undefined ? 'compaction size unknown' : `compacts near ${compactTokens(at)}`;
 }
 
 /** Header summary: how many agents, and anything that needs the human's attention. */

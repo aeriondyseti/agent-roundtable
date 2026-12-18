@@ -219,6 +219,22 @@ test('Claude compactions: the size is the last reading before an automatic one; 
   assert.deepEqual(second.compaction, { model: 'claude-opus-5-5', lastAt: T(5), recentAutomatic: [sample] }, 'a manual one still ends the fill-up');
 });
 
+test('a Claude response in several iterations: the context is the last one, the counters the sum, and the size never more than recorded', async () => {
+  const d = dirs();
+  const p = join(d.claudeProjectsDir, 'X--repo');
+  mkdirSync(p);
+  const step = (type: string, read: number) => ({ type, input_tokens: 0, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: read });
+  const line = (id: string, min: number, iterations: object[]) => JSON.stringify({ type: 'assistant', timestamp: T(min), message: { id, model: 'claude-opus-5-5', usage: { input_tokens: 0, output_tokens: 2, cache_creation_input_tokens: 0, cache_read_input_tokens: 731_407, iterations } } }) + '\n';
+  const file = join(p, 'it.jsonl');
+  writeFileSync(file, line('m1', 9, [step('message', 365_139), step('advisor_message', 338_872), step('message', 366_268)]));
+  const snap = await d.observer.snapshot({ harness: 'claude', sessionId: 'it' });
+  assert.equal(snap.context?.usedTokens, 366_268);
+  assert.equal(snap.cumulative?.cacheRead, 731_407);
+  // Without the breakdown the reading is inflated, but the record's own size bounds what is learned.
+  appendFileSync(file, line('m2', 8, []) + claudeCompact(T(7), 'auto').replace('999999', '368734'));
+  assert.equal((await d.observer.snapshot({ harness: 'claude', sessionId: 'it' })).compaction?.recentAutomatic[0]?.tokens, 368_734);
+});
+
 test('Codex compactions: one in the middle of a turn is automatic; one that opens a turn may be manual, so it gives no size', async () => {
   const d = dirs();
   const day = join(d.codexSessionsDir, '2026', '12', '18');
@@ -247,5 +263,5 @@ test('compaction state survives a restart, mid-turn included, and a cursor from 
   const old = restored();
   delete cursors[0].compaction;
   old.restoreCursors(cursors);
-  assert.deepEqual((await old.snapshot({ harness: 'codex', sessionId: 'thread-r' })).compaction, { model: null, lastAt: T(7), recentAutomatic: [] }, 'unknown stays unknown');
+  assert.deepEqual((await old.snapshot({ harness: 'codex', sessionId: 'thread-r' })).compaction, { lastAt: T(7), recentAutomatic: [] }, 'unknown stays unknown');
 });
