@@ -60,7 +60,6 @@ test('a handoff that does not verify refuses the join and writes nothing', async
   const room = new RoomService(root, [await agyAdapter(t, { status: 'unauthenticated', detail: 'HTTP 401' })]);
   try {
     await assert.rejects(call(room, 'join', { name: 'agy1', native, handoff }), /did not confirm this conversation/);
-    await assert.rejects(call(room, 'join', { name: 'agy1', native, handoff: { ...handoff, version: 'cli-9.9.9' } }), /not qualified/);
     assert.equal((await call(room, 'who', {})).participants.some((p) => p.name === 'agy1'), false);
   } finally {
     await room.close();

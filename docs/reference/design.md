@@ -18,7 +18,7 @@ agent at once, watches the conversation and delivery state in a polished TUI, an
 ## Scope
 
 In:
-- **Harnesses:** Claude Code, Codex and agy (Antigravity CLI, qualified builds only; ADR-0023), including several
+- **Harnesses:** Claude Code, Codex and agy (Antigravity CLI; ADR-0023), including several
   instances of each. Agents attach from sessions that are already running.
 - **Registration:** agents self-register with `roundtable join` (CLI) or `roundtable_join` (MCP) into the repo-root
   `session.toml`. Each `[participants.<name>]` holds **only** `harness` and `session_id`.
@@ -104,9 +104,9 @@ Key design choices:
      Claude session. A declared `--as` name is a fallback only when detection is unavailable.
 5. **Minimal registry.** `session.toml` holds only harness and session id. Everything else (pids, pipes, keys,
    executables, cwd) is derived at send time, except agy's delivery address and scoped token, which only the agent's
-   own shell holds: `roundtable join` from that shell hands them to the service, whose agy adapter checks the build
-   (`ROUNDTABLE_AGY_QUALIFIED_VERSIONS`) and the conversation, then keeps them in memory only (ADR-0023). Before a
-   send it also checks the build of the `agy` executable it runs, which can update in place. After a
+   own shell holds: `roundtable join` from that shell hands them to the service, whose agy adapter checks the
+   conversation, then keeps them in memory only (ADR-0023). As for Claude Code and Codex, any agy build may join;
+   a transport change shows as `failed` or `uncertain` at the send. After a
    service restart or an agy relaunch the participant shows `rebind_needed`, its deliveries wait held, and the same
    session's next join from its shell releases them.
 6. **Pause is cooperative.** It holds future deliveries and sends one stop-request message, which is exempt from the

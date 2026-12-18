@@ -22,8 +22,6 @@ export interface RoomConfig {
   codexMaxEnvelopeChars: number;
   /** Max envelope characters for the Claude messaging pipe. */
   claudeMaxEnvelopeChars: number;
-  /** agy builds the room is qualified on (ADR-0023), comma-separated, e.g. "1.5.20"; a join from any other build is refused. */
-  agyQualifiedVersions: string;
   /** Timeout for one call to an agy session's local language server (GetConversation). */
   agyRpcTimeoutMs: number;
   /** Max envelope characters for `agy agentapi send-message` (Windows command line, worst-case quoting). */
@@ -142,7 +140,6 @@ export const DEFAULT_CONFIG: Readonly<RoomConfig> = Object.freeze({
   sqliteBusyTimeoutMs: 5000,
   codexMaxEnvelopeChars: 24_000,
   claudeMaxEnvelopeChars: 900_000,
-  agyQualifiedVersions: '1.5.20',
   agyRpcTimeoutMs: 3000,
   agyMaxEnvelopeChars: 15_000,
   agyExecutable: null,
@@ -208,7 +205,6 @@ const ENV_KEYS: Record<keyof RoomConfig, string> = {
   sqliteBusyTimeoutMs: 'ROUNDTABLE_SQLITE_BUSY_TIMEOUT_MS',
   codexMaxEnvelopeChars: 'ROUNDTABLE_CODEX_MAX_ENVELOPE_CHARS',
   claudeMaxEnvelopeChars: 'ROUNDTABLE_CLAUDE_MAX_ENVELOPE_CHARS',
-  agyQualifiedVersions: 'ROUNDTABLE_AGY_QUALIFIED_VERSIONS',
   agyRpcTimeoutMs: 'ROUNDTABLE_AGY_RPC_TIMEOUT_MS',
   agyMaxEnvelopeChars: 'ROUNDTABLE_AGY_MAX_ENVELOPE_CHARS',
   agyExecutable: 'ROUNDTABLE_AGY_EXECUTABLE',

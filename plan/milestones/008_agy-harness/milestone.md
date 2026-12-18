@@ -63,7 +63,8 @@ lands the adapter. The decisions 008.01's evidence raised, as they were put to K
 - 2: join from the shell; a room-service restart or agy relaunch needs a manual rejoin (no token carried across
   restarts until manual rejoins prove costly).
 - 3: deliver as agy does, into the running turn, with no hold: the easier one to build, until evidence says to hold.
-- 4: accepted, with a version check in the adapter.
+- 4: accepted, with a version check in the adapter. Changed 2026-12-17 (Kevin): no version check; any agy build is
+  accepted, as any Claude Code or Codex build is (ADR-0023's Changes).
 
 ## 5. New invariants
 

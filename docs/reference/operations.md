@@ -68,9 +68,10 @@ This is Kevin's act: it changes agy's own MCP config (user-level, not per projec
 
 The shell join is required, not a fallback: it hands the room the session's delivery address and scoped token, which
 only the agent's shell has, and the room keeps them in memory only. After a room service restart or an agy relaunch the
-agent shows `rebind_needed` and must run the same join again; messages to it wait until it does. Only agy builds listed
-in `ROUNDTABLE_AGY_QUALIFIED_VERSIONS` (default `1.5.20`) can join, and the `agy` executable the room runs to deliver
-must be one of them too (`ROUNDTABLE_AGY_EXECUTABLE`, else `agy.exe` on the room service's PATH).
+agent shows `rebind_needed` and must run the same join again; messages to it wait until it does. The room delivers
+with the `agy` executable named by `ROUNDTABLE_AGY_EXECUTABLE`, else `agy.exe` on the room service's PATH. Any agy
+build can join, as any Claude Code or Codex build can; after an agy update, watch the first deliveries for `failed`
+or `uncertain`.
 
 ### Without restarting (CLI fallback)
 
