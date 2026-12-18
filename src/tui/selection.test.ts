@@ -20,8 +20,10 @@ test('copying a whole body gives the message back, at any width', () => {
     'look:\n```ts\nif (x) {\n\treturn  1; // a long comment that wraps\n\n}\n```\nafter it',
     '~~~\nno info\n~~~',
     'a fence that never ends\n```\ncode',
+    '漢字漢字漢\u3000\n漢字', // review fix: at 12 the wide space wraps to a row that is drawn empty
+    'abcdefgh\u00a0\nnext',
   ];
-  for (const body of bodies) for (const width of [12, 20, 37, 120]) assert.equal(all(bodyLines(body, width)), body, `${width}: ${JSON.stringify(body)}`);
+  for (const body of bodies) for (const width of [10, 12, 20, 37, 120]) assert.equal(all(bodyLines(body, width)), body, `${width}: ${JSON.stringify(body)}`);
 });
 
 test('indented lines keep their indentation from the second row on, as a terminal selection would', () => {

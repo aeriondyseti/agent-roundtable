@@ -9,7 +9,7 @@
 // `useKeys` turns those back into what they were. Every key handler in the TUI goes through `useKeys`.
 //
 // Mouse reports (012.01) come on the same input. `useKeys` takes them out, so no key handler sees one; `useMouse` gets them.
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, type MutableRefObject } from 'react';
+import { createContext, useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, type MutableRefObject } from 'react';
 import { useInput, useStdin, useStdout, type Key } from 'ink';
 import type { EventEmitter } from 'node:events';
 import { MOUSE_OFF, MOUSE_ON, mouseReader, type InputParts, type MouseEvent } from './mouse.js';
@@ -76,19 +76,23 @@ export function isProtocolReply(raw: string | null): boolean {
   return /^\u001B\[\?[\d;]*[uc]$/.test(raw ?? '');
 }
 
+/** Whether the terminal's Kitty keyboard protocol is on (run.tsx asks for it): a lone ESC byte then isn't the Esc key. */
+export const KeyboardProtocolContext = createContext(false);
+
 /** Calls `listener` with the raw bytes of each of Ink's input events, split into the mouse's part and what was typed. */
 function useInputParts(listener: (raw: string, parts: InputParts) => void): void {
   const { internal_eventEmitter: emitter } = useStdin() as unknown as { internal_eventEmitter?: EventEmitter };
+  const protocol = useContext(KeyboardProtocolContext);
   const handle = useEffectEvent(listener);
   useEffect(() => {
     if (!emitter) return;
-    const read = mouseReader();
+    const read = mouseReader(!protocol);
     const onInput = (raw: string) => handle(raw, read(raw));
     emitter.on('input', onInput);
     return () => {
       emitter.removeListener('input', onInput);
     };
-  }, [emitter]);
+  }, [emitter, protocol]);
 }
 
 /**

@@ -88,6 +88,8 @@ export function selectedText(lines: readonly Line[], range: CellRange): string {
     const first = chosen[0];
     const last = chosen.at(-1);
     const source = first && line[first.seg]!.source;
+    // A row of only wide spaces is drawn empty; the rows around it take in what it stands for.
+    if (!first && line.some((s) => s.source)) continue;
     if (source) {
       const [start, end] = source.range(first.at, last!.at + last!.text.length);
       parts.push({ body: source.body, start, end, text: source.body.text.slice(start, end) });
@@ -151,7 +153,6 @@ export interface SelectionControl {
   mouse(event: MouseEvent): void;
   /** A key, a paste or a scroll ends the highlight. */
   clear(): void;
-  readonly dragging: boolean;
   readonly copied: number | null;
 }
 
@@ -221,9 +222,6 @@ export function useSelection(copyText: (text: string) => void): SelectionControl
     },
     clear() {
       if (current.current) set(null);
-    },
-    get dragging() {
-      return current.current !== null && current.current.heldEnd !== null;
     },
     copied: drawn?.copied ?? null,
   };

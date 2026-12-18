@@ -12,7 +12,9 @@ export type MouseEvent =
   | { kind: 'wheel'; direction: 1 | -1 };
 
 const REPORT = /^\u001B\[<(\d+);(\d+);(\d+)([Mm])/;
-const REPORT_START = /^\u001B\[(<[\d;]*)?$/;
+/** A report that isn't all there yet. Right after a byte that acted as Esc, "[" alone is not enough to be one. */
+const REPORT_START = /^\u001B(\[(<[\d;]*)?)?$/;
+const REPORT_START_AFTER_ESC = /^\u001B\[<\d[\d;]*$/;
 
 /** The event of one report. Null for what the TUI has no use for: sideways wheels and extra buttons. */
 function decode(code: number, col: number, row: number, final: string): MouseEvent | null {
@@ -33,25 +35,28 @@ export interface InputParts {
 /**
  * Reads input events one after another and takes the mouse reports out. Ink joins a report that comes in pieces, but
  * gives up after 20 ms and passes on what it has, so this holds a started report until the rest comes.
+ *
+ * `escapeIsAKey`: whether a lone ESC byte can be the Esc key. With the Kitty keyboard protocol it can't (the key is
+ * ESC[27u), so it starts a report. Without it nothing tells them apart, and the byte acts as Esc at once.
  */
-export function mouseReader(): (raw: string) => InputParts {
+export function mouseReader(escapeIsAKey: boolean): (raw: string) => InputParts {
   let held = '';
   return (raw) => {
-    const afterEscape = held === '\u001B';
     // Esc pressed right before a report: Ink reads the two as one sequence.
     const escape = raw.startsWith('\u001B\u001B[<') ? '\u001B' : '';
-    const joined = escape ? raw.slice(1) : held + raw;
+    // An event that starts with ESC is a new sequence: the rest of what was held never came.
+    const continues = !raw.startsWith('\u001B');
+    const afterEscape = continues && escapeIsAKey && held === '\u001B';
+    const joined = escape ? raw.slice(1) : continues ? held + raw : raw;
     held = '';
     const report = REPORT.exec(joined);
     if (report) {
       return { mouse: decode(Number(report[1]), Number(report[2]), Number(report[3]), report[4]!), typed: escape + joined.slice(report[0].length) || null };
     }
-    // After a real Esc key only a report's first digits count as one, so a "[" typed next is still a "[".
-    if (afterEscape ? /^\u001B\[<\d[\d;]*$/.test(joined) : REPORT_START.test(joined)) {
+    if ((afterEscape ? REPORT_START_AFTER_ESC : REPORT_START).test(joined)) {
       held = joined;
-      return { mouse: null, typed: escape || null };
+      return { mouse: null, typed: joined === '\u001B' && escapeIsAKey ? joined : escape || null };
     }
-    if (raw === '\u001B') held = raw; // the Esc key, or the first byte of a report: it acts as Esc either way
     return { mouse: null, typed: raw };
   };
 }

@@ -46,7 +46,7 @@ import { accountLines, activityLabel, livenessDot, participantLines, workspaceDe
 import { leftPanelFits, leftPanelMinCols, sidePanelLines, type TuiLayout } from './sidepanel.js';
 import { agentGrid, budgetGrid } from './topgrid.js';
 import { surfaceStyle } from './bars.js';
-import { bsIsCtrlBackspaceIn, classifyRawKey, useKeys, useMouse } from './raw-keys.js';
+import { bsIsCtrlBackspaceIn, classifyRawKey, KeyboardProtocolContext, useKeys, useMouse } from './raw-keys.js';
 import { useSelection } from './selection.js';
 import type { TopBarMode } from './prefs.js';
 import type { RoomSource } from './source.js';
@@ -114,7 +114,9 @@ type Overlay = 'help' | 'who' | 'settings' | { detail: number } | { activity: st
 export function App({ theme = COLOR_THEME, ...props }: AppProps) {
   return (
     <ThemeContext.Provider value={theme}>
-      <Room {...props} />
+      <KeyboardProtocolContext.Provider value={props.shiftEnter ?? false}>
+        <Room {...props} />
+      </KeyboardProtocolContext.Provider>
     </ThemeContext.Provider>
   );
 }
@@ -320,8 +322,10 @@ function Room({
   // except in a window shorter than the smallest frame, where the frame's top has scrolled out.
   const viewportTop = 1 /* header */ + (banner ? 1 : 0) + topShown.length + 1 /* rule */ - (height === undefined ? Math.max(0, rows - window.rows) : 0);
   const convLeft = showLeft ? panelWidth : 0;
+  // Only what is drawn can be selected: messages can be here already while the pane says loading, or that it failed.
+  const conversationShown = !overlay && view.loaded && view.items.length > 0;
   const visible = selection.draw(
-    overlay
+    !conversationShown
       ? null
       : {
           id: paneId,
@@ -334,12 +338,14 @@ function Room({
           area: { top: viewportTop, left: convLeft, width: convWidth, height: viewportHeight },
         },
   );
+  // Messages that arrived below a view held by a drag. Scrolled up, `scroll` counts them.
+  const belowHeld = scroll.offset > 0 ? scroll.unseen : lineKeys.slice(endLine).filter((k) => k.endsWith('/0')).length;
   useMouse(
     copyText
       ? (event) => {
           if (event.kind !== 'wheel') return selection.mouse(event);
-          if (overlay || selection.dragging) return;
-          selection.clear();
+          if (overlay) return;
+          selection.clear(); // a drag too, so one whose release got lost can't hold the view
           scroll.line(event.direction * wheelRows);
         }
       : null,
@@ -753,7 +759,7 @@ function Room({
         suggestionLimit={suggestionLimit}
         suggestionFolded={suggestionRows === 1 && suggestions.length > 1}
       />
-      <StatusBar offset={scroll.offset} unseen={scroll.unseen} copied={selection.copied} width={colsTotal} />
+      <StatusBar offset={lines.length - endLine} unseen={belowHeld} copied={selection.copied} width={colsTotal} />
     </Box>
   );
 }

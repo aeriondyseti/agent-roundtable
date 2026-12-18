@@ -96,6 +96,37 @@ test('a message that arrives during a drag moves nothing and changes nothing tha
   }
 });
 
+test('review fix: the status line says what a drag keeps out of view, and the wheel ends a drag whose release got lost', async () => {
+  const t = await setup(['copy this text']);
+  const at = t.cell('this');
+  await t.send([0, at]);
+  assert.match(t.rows().at(-1)!, /live/);
+  t.src.post('claude', ['astra'], 'an interruption');
+  await tick();
+  assert.match(t.rows().at(-1)!, /1 new below/);
+  assert.doesNotMatch(t.rows().at(-1)!, /● live/);
+  await t.send([65, at]);
+  assert.ok(t.rows().some((r) => r.includes('an interruption')));
+  assert.match(t.rows().at(-1)!, /● live/);
+  await t.send([32, right(at, 3)], [0, right(at, 3), 'm']);
+  assert.deepEqual(t.copied, [], 'the ended drag copies nothing');
+});
+
+test('review fix: messages that are not on screen cannot be copied while the room has not loaded', async () => {
+  const src = new FakeRoomSource({ participants: [agent('astra')] });
+  const request = src.request.bind(src);
+  src.request = ((method: string, params: never) => (method === 'who' ? Promise.reject(new Error('no answer')) : request(method as never, params))) as typeof src.request;
+  const copied: string[] = [];
+  const ui = render(<App source={src} humanName="Kevin" width={100} height={24} copyText={(text) => copied.push(text)} />);
+  await tick(100);
+  src.post('astra', ['human'], 'a message nobody sees');
+  await tick();
+  assert.match(plain(ui.lastFrame()), /Couldn't load the room/);
+  for (let row = 8; row <= 20; row++) ui.stdin.write(`\u001B[<0;2;${row}M\u001B[<32;60;${row}M\u001B[<0;60;${row}m`);
+  await tick();
+  assert.deepEqual(copied, []);
+});
+
 test('dragging out of the conversation stops at its edge; a press outside it starts nothing', async () => {
   const t = await setup(['first', 'last words']);
   await t.send([0, t.cell('last words')], [32, [90, 24]], [0, [90, 24], 'm']);
