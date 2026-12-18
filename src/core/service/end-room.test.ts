@@ -1,0 +1,328 @@
+// 011.02: ending and reopening a room (ADR-0024). Scratch rooms and fake adapters only.
+import assert from 'node:assert/strict';
+import { test, type TestContext } from 'node:test';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
+import path from 'node:path';
+import { tmpdir } from 'node:os';
+import { startServer, type RunningServer } from '../../ipc/server.js';
+import { RoomClient } from '../../ipc/client.js';
+import { readRegistry, joinParticipant } from '../registry/registry.js';
+import { RoomService } from './service.js';
+import type { DeliveryAdapter, SubmitResult } from '../../contracts/adapter.js';
+import type { Caller, ClientKind, Method, NativeEvidence, Params, RequestFrame, Result, RoomEvent } from '../../contracts/ipc.js';
+
+const IDS = { a: '00000000-0000-4000-8000-00000000000a', b: '00000000-0000-4000-8000-00000000000b', c: '00000000-0000-4000-8000-00000000000c' };
+type Name = keyof typeof IDS;
+const human = { kind: 'human' as const };
+const native = (name: Name): NativeEvidence => ({ harness: 'codex', sessionId: IDS[name], source: 'codex-env' });
+const agent = (name: Name): Caller => ({ kind: 'agent', native: native(name), declaredName: null });
+const ACCEPTED: SubmitResult = { status: 'submitted', evidence: { kind: 'codex-queue', nativeId: 'n' } };
+
+/** What each session received: the message text, without the header and the footer. */
+class Harness implements DeliveryAdapter {
+  readonly harness = 'codex' as const;
+  readonly maxEnvelopeChars = 24_000;
+  readonly received: Record<string, string[]> = {};
+  readonly offline = new Set<string>();
+  submitting: (sessionId: string) => Promise<SubmitResult> = async () => ACCEPTED;
+  async probe(target: { sessionId: string }) {
+    return { liveness: this.offline.has(target.sessionId) ? 'offline' as const : 'online' as const, activity: 'idle' as const };
+  }
+  async submit(request: { target: { sessionId: string }; envelope: string }) {
+    (this.received[request.target.sessionId] ??= []).push(request.envelope.split('\n').slice(1).join('\n').split('\n--\n')[0]!);
+    return this.submitting(request.target.sessionId);
+  }
+  farewells(name: Name) { return (this.received[IDS[name]] ?? []).filter((text) => /has ended this room session/.test(text)); }
+}
+
+/** What has to close before a scratch room's folder can go: hooks run in the order they were added. */
+const closers = new WeakMap<TestContext, (() => Promise<unknown>)[]>();
+async function scratch(t: TestContext): Promise<string> {
+  const root = await mkdtemp(path.join(tmpdir(), 'room-end-'));
+  closers.set(t, []);
+  t.after(async () => {
+    for (const close of closers.get(t)!) await close().catch(() => {});
+    await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
+  });
+  for (const name of ['a', 'b'] as const) await joinParticipant(root, name, { harness: 'codex', session_id: IDS[name] });
+  return root;
+}
+function env(t: TestContext, values: Record<string, string>): void {
+  for (const [key, value] of Object.entries(values)) {
+    const before = process.env[key];
+    process.env[key] = value;
+    t.after(() => { if (before === undefined) delete process.env[key]; else process.env[key] = before; });
+  }
+}
+/** The service without its connection, as a crash would leave it: `crash()` closes the ledger and finishes nothing. */
+async function service(t: TestContext, root: string, harness: Harness) {
+  const room = new RoomService(root, [harness], { sendHoldMs: 0 });
+  let closed = false;
+  const close = async () => { if (!closed) { closed = true; await room.close(); } };
+  closers.get(t)!.push(close);
+  const events: RoomEvent[] = [];
+  room.onEvent((e) => events.push(e));
+  const finished = new Promise<void>((resolve) => room.onEnded(resolve));
+  await room.start();
+  const call = <M extends Method>(method: M, params: Params<M>, client: ClientKind = 'cli') =>
+    room.handle({ v: 1, type: 'request', id: 't', method, params } as RequestFrame, client) as Promise<Result<M>>;
+  return { room, call, events, finished, crash: close, end: () => call('end_room', { caller: human, session: room.ledger.latestSession().id }) };
+}
+/** Everything that was ever said, whichever session it belongs to. */
+function stored(root: string): { messages: string[]; deliveries: number } {
+  const db = new DatabaseSync(path.join(root, '.roundtable', 'room.db'), { readOnly: true });
+  try {
+    return {
+      messages: (db.prepare("SELECT json_extract(payload,'$.body') AS body FROM messages ORDER BY seq").all() as { body: string }[]).map((r) => r.body),
+      deliveries: (db.prepare('SELECT COUNT(*) AS n FROM deliveries').get() as { n: number }).n,
+    };
+  } finally { db.close(); }
+}
+
+test('ending a room removes everyone, cancels what was not delivered, says goodbye once, and keeps every message', async (t) => {
+  const root = await scratch(t);
+  const harness = new Harness();
+  const f = await service(t, root, harness);
+  await f.call('settings_update', { caller: human, patch: { deliveryHoldMs: 1234 } });
+  await f.call('send', { caller: human, to: ['a'], body: 'delivered' });
+  await f.room.dispatcher.idle();
+  await f.call('pause', { caller: human });
+  await f.room.dispatcher.idle();
+  await f.call('send', { caller: human, to: ['a', 'b'], body: 'held by the pause' });
+
+  const outcome = await f.end();
+  assert.deepEqual(outcome.removed, ['a', 'b']);
+  assert.equal(outcome.cancelled, 2);
+  assert.deepEqual(outcome.farewells, [{ name: 'a', state: 'submitted' }, { name: 'b', state: 'submitted' }]);
+  assert.equal(outcome.session.endedBy, 'human');
+  for (const name of ['a', 'b'] as const) {
+    assert.equal(harness.farewells(name).length, 1);
+    assert.match(harness.farewells(name)[0]!, /^Kevin has ended this room session and closed the room\..*Continue working in your own harness until you are asked to join again/);
+    assert.ok(!harness.received[IDS[name]]!.includes('held by the pause'));
+  }
+  assert.deepEqual(Object.keys(await readRegistry(root)), []);
+  const tables = new DatabaseSync(f.room.ledger.file, { readOnly: true });
+  const count = (table: string) => (tables.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
+  assert.deepEqual(['participants', 'participant_aliases', 'kick_proposals', 'human_kick_intents', 'crossing_records', 'crossing_display', 'usage_cursors'].map(count), [0, 0, 0, 0, 0, 0, 0]);
+  const causes = tables.prepare("SELECT json_extract(payload,'$.withdrawalCause') AS cause FROM deliveries WHERE state='withdrawn'").all() as { cause: string }[];
+  assert.deepEqual(causes.map((r) => r.cause), ['session_end', 'session_end']);
+  tables.close();
+
+  const who = await f.call('who', {});
+  assert.deepEqual([who.participants, who.room], [[], { paused: false, pausedAt: null, stopRequestId: null }]);
+  assert.equal(who.session!.endedAt, outcome.session.endedAt);
+  assert.equal((await f.call('settings_get', {})).effective.deliveryHoldMs, 1234);
+  const kept = stored(root);
+  assert.deepEqual([kept.messages.length, kept.messages[0], kept.messages[2], kept.deliveries], [4, 'delivered', 'held by the pause', 7]);
+  assert.deepEqual(f.events.flatMap((e) => (e.type === 'participant.removed' ? [e.name] : e.type === 'session.ended' ? [e.session.id] : [])), ['a', 'b', outcome.session.id]);
+  assert.deepEqual(await f.end(), outcome, 'repeated: the first outcome');
+  assert.equal(harness.farewells('a').length, 1);
+});
+
+test('only the human ends or reopens a room, and only the session they were shown', async (t) => {
+  const f = await service(t, await scratch(t), new Harness());
+  const session = f.room.ledger.latestSession().id;
+  for (const [caller, client] of [[agent('a'), 'cli'], [agent('a'), 'mcp'], [human, 'mcp']] as const) {
+    await assert.rejects(f.call('end_room', { caller, session } as never, client), { code: 'identity_mismatch' });
+    await assert.rejects(f.call('reopen_room', { caller } as never, client), { code: 'identity_mismatch' });
+  }
+  await assert.rejects(f.call('end_room', { caller: human, session: 'ps-other' }), { code: 'invalid_state' });
+  assert.deepEqual(Object.keys((await readRegistry(f.room.root))), ['a', 'b']);
+  assert.deepEqual(await f.call('reopen_room', { caller: human }), { session: f.room.ledger.latestSession(), opened: false });
+});
+
+test('a closed room refuses what needs an open one, and says who closed it and when', async (t) => {
+  const root = await scratch(t);
+  const harness = new Harness();
+  const first = await service(t, root, harness);
+  await first.end();
+  await first.crash();
+  const f = await service(t, root, harness);
+  const refused: [Method, unknown][] = [
+    ['send', { caller: human, to: ['a'], body: 'x' }], ['guarded_send', { caller: agent('a'), to: ['b'], body: 'x' }], ['join', { name: 'a', native: native('a') }],
+    ['rename', { caller: human, oldName: 'a', newName: 'z' }], ['kick', { caller: human, name: 'a', reason: 'x' }], ['inbox', { caller: agent('a') }],
+    ['withdraw', { caller: human, messageId: 'm' }], ['retry', { caller: human, messageId: 'm', recipient: 'a' }], ['pause', { caller: human }], ['resume', { caller: human }],
+  ];
+  for (const [method, params] of refused) {
+    await assert.rejects(f.call(method, params as never), (error: Error & { code: string; hint: string }) => {
+      assert.equal(error.code, 'room_closed', method);
+      assert.match(error.message, /^Kevin closed this room on \d{4}-\d\d-\d\d \d\d:\d\d\./);
+      assert.match(error.hint, /only the human can reopen/);
+      return true;
+    });
+  }
+  assert.deepEqual(await f.call('compaction_report', { native: { ...native('a'), source: 'codex-hook' }, phase: 'start' }), { recorded: false });
+  assert.deepEqual((await f.call('read', {})).items, []);
+  assert.deepEqual(Object.keys(await readRegistry(root)), []);
+});
+
+test('reopening starts empty: a removed agent joins again, nothing old is delivered, and an old snapshot is refused', async (t) => {
+  const root = await scratch(t);
+  const harness = new Harness();
+  const first = await service(t, root, harness);
+  const { snapshot } = await first.call('inbox', { caller: agent('a') });
+  harness.offline.add(IDS.b);
+  await first.call('send', { caller: human, to: ['b'], body: 'never delivered' });
+  const ended = (await first.end()).session.id;
+  await first.crash();
+  // As if somebody had put the file back.
+  await joinParticipant(root, 'b', { harness: 'codex', session_id: IDS.b });
+  harness.offline.clear();
+
+  const f = await service(t, root, harness);
+  const { session, opened } = await f.call('reopen_room', { caller: human });
+  assert.deepEqual([session.seq, session.endedAt, opened], [2, null, true]);
+  assert.deepEqual((await f.call('who', {})).participants, []);
+  for (const name of ['a', 'b'] as const) assert.equal((await f.call('join', { name, native: native(name) })).created, true);
+  const stale = await f.call('guarded_send', { caller: agent('a'), to: ['b'], body: 'hello again', snapshot });
+  assert.equal(stale.status === 'not_sent' && stale.reason, 'snapshot_invalid');
+  const fresh = (await f.call('inbox', { caller: agent('a') })).snapshot;
+  assert.equal((await f.call('guarded_send', { caller: agent('a'), to: ['b'], body: 'hello again', snapshot: fresh })).status, 'sent');
+  await f.room.dispatcher.idle();
+  assert.deepEqual(harness.received[IDS.b], ['hello again']);
+  await assert.rejects(f.call('end_room', { caller: human, session: ended }), { code: 'invalid_state' });
+});
+
+test('the farewell waits for neither a pause nor a compaction nor a delivery hold, and an offline agent does not delay the end', async (t) => {
+  env(t, { ROUNDTABLE_END_FAREWELL_MS: '20000' });
+  const harness = new Harness();
+  const f = await service(t, await scratch(t), harness);
+  await f.call('compaction_report', { native: { ...native('a'), source: 'codex-hook' }, phase: 'start' });
+  await f.call('send', { caller: human, to: ['a'], body: 'waits for the compaction' });
+  await f.call('pause', { caller: human });
+  harness.offline.add(IDS.b);
+  const started = Date.now();
+  const outcome = await f.end();
+  assert.ok(Date.now() - started < 5_000);
+  assert.deepEqual(outcome.farewells, [{ name: 'a', state: 'submitted' }, { name: 'b', state: 'withdrawn' }]);
+  assert.ok(!harness.received[IDS.a]!.includes('waits for the compaction'));
+  assert.ok(!f.events.some((e) => e.type === 'message.created' && /finished compacting/.test(e.message.body)));
+});
+
+test('a delivery that is under way keeps its observed result, and nothing new starts after the time limit', async (t) => {
+  env(t, { ROUNDTABLE_END_FAREWELL_MS: '50' });
+  const harness = new Harness();
+  const pending: ((r: SubmitResult) => void)[] = [];
+  harness.submitting = () => new Promise((resolve) => { pending.push(resolve); });
+  const f = await service(t, await scratch(t), harness);
+  const { message } = await f.call('send', { caller: human, to: ['a'], body: 'under way' });
+  while (!harness.received[IDS.a]) await new Promise((r) => setTimeout(r, 5));
+  const ending = f.end();
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(pending.length, 2, "the message to a, and b's farewell");
+  for (const settle of pending) settle({ status: 'uncertain', error: { code: 'internal', message: 'no receipt' } });
+  const outcome = await ending;
+  const db = new DatabaseSync(f.room.ledger.file, { readOnly: true });
+  const row = db.prepare('SELECT state FROM deliveries WHERE message_id=?').get(message.id) as { state: string };
+  db.close();
+  assert.equal(row.state, 'uncertain');
+  assert.deepEqual(outcome.farewells, [{ name: 'a', state: 'withdrawn' }, { name: 'b', state: 'uncertain' }]);
+  assert.equal(harness.farewells('a').length, 0);
+});
+
+const FAULTS: Record<string, (room: RoomService) => void> = {
+  'after the decision was saved': (room) => { room.dispatcher.start = () => { throw new Error('fault'); }; },
+  'after the farewell': (room) => { const stop = room.dispatcher.stop.bind(room.dispatcher); room.dispatcher.stop = async () => { room.dispatcher.stop = stop; await stop(); throw new Error('fault'); }; },
+  'after the registry was cleared': (room) => { room.participants = async () => { throw new Error('fault'); }; },
+  'in the last transaction': (room) => { room.ledger.setRoomState = () => { throw new Error('fault'); }; },
+};
+for (const [where, fault] of Object.entries(FAULTS)) {
+  test(`a crash ${where}: the next start finishes the end once, with no second farewell`, async (t) => {
+    const root = await scratch(t);
+    const harness = new Harness();
+    const first = await service(t, root, harness);
+    const session = first.room.ledger.latestSession().id;
+    fault(first.room);
+    await assert.rejects(first.end(), { code: 'service_unavailable' });
+    await assert.rejects(first.call('send', { caller: human, to: ['a'], body: 'too late' }), /is closing this room|closed/);
+    await first.crash().catch(() => {});
+
+    const f = await service(t, root, harness);
+    await f.finished;
+    assert.ok(f.room.hasEnded && f.room.roomClosed);
+    assert.deepEqual(Object.keys(await readRegistry(root)), []);
+    assert.deepEqual([harness.farewells('a').length, harness.farewells('b').length], [1, 1]);
+    const outcome = await f.call('end_room', { caller: human, session });
+    assert.deepEqual([outcome.session.id, outcome.removed], [session, ['a', 'b']]);
+    assert.deepEqual(outcome.farewells.map((x) => x.state), ['submitted', 'submitted']);
+    assert.equal(f.events.filter((e) => e.type === 'session.ended').length, 1);
+  });
+}
+
+test('an end that fails is finished by the same service, and the room accepts nothing meanwhile', async (t) => {
+  env(t, { ROUNDTABLE_PARTICIPANT_REFRESH_MS: '50' });
+  const error = t.mock.method(console, 'error', () => {});
+  const f = await service(t, await scratch(t), new Harness());
+  const participants = f.room.participants.bind(f.room);
+  let failures = 2;
+  f.room.participants = async () => { if (failures-- > 0) throw new Error('file is locked'); return participants(); };
+  await assert.rejects(f.end(), { code: 'service_unavailable' });
+  await assert.rejects(f.call('join', { name: 'c', native: native('c') }), { code: 'room_closed', message: /Kevin is closing this room/ });
+  await assert.rejects(f.call('reopen_room', { caller: human }), { code: 'room_closed' });
+  await f.finished;
+  assert.ok(f.room.roomClosed);
+  assert.equal(error.mock.callCount(), 1);
+});
+
+test('the service stops after an end even if the client that asked has gone', async (t) => {
+  const root = await scratch(t);
+  let stopped!: () => void;
+  const gone = new Promise<void>((resolve) => { stopped = resolve; });
+  const harness = new Harness();
+  const server = await startServer(root, { adapters: [harness], onClosed: () => stopped() });
+  closers.get(t)!.push(() => server.close());
+  const client = await RoomClient.connect(root, { client: 'cli', autoStart: false });
+  const { session } = await client.request('who', {});
+  const asked = client.request('end_room', { caller: human, session: session!.id }).catch(() => null);
+  while (!harness.farewells('a').length) await new Promise((r) => setTimeout(r, 5));
+  client.close();
+  await Promise.all([asked, gone]);
+  assert.deepEqual(Object.keys(await readRegistry(root)), []);
+});
+
+test('over the connection: the service stops after an end; the next one serves lookups, stops when nobody is connected, and can reopen', async (t) => {
+  env(t, { ROUNDTABLE_CLOSED_ROOM_IDLE_MS: '300' });
+  const root = await scratch(t);
+  const harness = new Harness();
+  const open: RunningServer[] = [];
+  closers.get(t)!.push(() => Promise.all(open.map((s) => s.close())));
+  const serve = async () => {
+    let stopped!: () => void;
+    const gone = new Promise<void>((resolve) => { stopped = resolve; });
+    const server = await startServer(root, { adapters: [harness], onClosed: () => stopped() });
+    open.push(server);
+    return { server, gone };
+  };
+  const connect = () => RoomClient.connect(root, { client: 'tui', autoStart: false });
+
+  const one = await serve();
+  const tui = await connect();
+  const events: RoomEvent[] = [];
+  tui.onEvent((e) => events.push(e));
+  await tui.request('subscribe', {});
+  const { session } = await tui.request('who', {});
+  const outcome = await tui.request('end_room', { caller: human, session: session!.id });
+  await one.gone;
+  assert.deepEqual(events.slice(-2).map((e) => e.type), ['session.ended', 'service.stopping']);
+
+  const two = await serve();
+  const looking = await connect();
+  await new Promise((r) => setTimeout(r, 600)); // longer than the idle limit, but somebody is connected
+  assert.deepEqual(await looking.request('end_room', { caller: human, session: session!.id }), outcome, 'the first outcome, from a new service');
+  looking.close();
+  await two.gone;
+
+  const three = await serve();
+  const back = await connect();
+  assert.equal((await back.request('reopen_room', { caller: human })).opened, true);
+  await back.request('join', { name: 'c', native: native('c') });
+  back.close();
+  await new Promise((r) => setTimeout(r, 600));
+  const again = await connect();
+  assert.deepEqual((await again.request('who', {})).participants.map((p) => p.name), ['c'], 'an open room keeps its service');
+  await again.request('send', { caller: human, to: ['c'], body: 'welcome' });
+  await three.server.service.dispatcher.idle();
+  again.close();
+  assert.match(await readFile(path.join(root, 'session.toml'), 'utf8'), /\[participants\.c\]/);
+});

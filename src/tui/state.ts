@@ -79,6 +79,9 @@ function applyEvent(view: RoomView, event: RoomEvent): RoomView {
       return { ...view, participants: view.participants.filter((p) => p.name !== event.name) };
     case 'room.updated':
       return { ...view, room: event.room };
+    case 'session.ended':
+    case 'session.opened':
+      return view; // 011.03 shows them
     case 'service.stopping':
       return { ...view, notice: `Room service stopping: ${event.reason}` };
     case 'activity.appended':

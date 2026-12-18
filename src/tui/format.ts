@@ -72,6 +72,7 @@ export interface DeliveryMark {
 export function deliveryMark(d: Pick<Delivery, 'state' | 'held' | 'waiting'> & Partial<Pick<Delivery, 'withdrawalCause'>>): DeliveryMark {
   // M8: a delivery cancelled by a kick is a tombstone like a withdrawal, but says why (invariant 3).
   if (d.state === 'withdrawn' && d.withdrawalCause === 'kick') return { glyph: '⊘', color: 'gray', label: 'kicked' };
+  if (d.state === 'withdrawn' && d.withdrawalCause === 'session_end') return { glyph: '⊘', color: 'gray', label: 'room closed' };
   if (d.state === 'queued' && d.held) return { glyph: '⏸', color: 'yellow', label: 'held' };
   if (d.state === 'queued' && d.waiting === 'offline') return { glyph: '⋯', color: 'yellow', label: 'offline' };
   if (d.state === 'queued' && d.waiting === 'compacting') return { glyph: '⋯', color: 'yellow', label: 'compacting' };
