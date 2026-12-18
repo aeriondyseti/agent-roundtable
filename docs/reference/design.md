@@ -167,17 +167,25 @@ Tests assert bars through the monochrome rendering, plus rendered colour and mon
 
 With `ROUNDTABLE_TUI_MOUSE` on, the terminal reports presses, drags, releases and the wheel to the TUI, which then does
 the highlighting itself, because the terminal's own selection takes the TUI's wraps and the side panel with the text.
+Kevin chose this on 2026-12-18 over Windows Terminal's `copyOnSelect` setting, knowing that the terminal's own selection
+then needs Shift+drag in the TUI.
 
 - Reports arrive among the typed keys. `mouse.ts` takes them out, and `useKeys` is the only place keys are read, so no
-  key handler sees one.
+  key handler sees one. The exception is a report cut right after its first byte in a terminal without the Kitty keyboard
+  protocol: that byte is the Esc key's, and acts as it.
 - A selection is a range over the line model, not over the screen (`selection.ts`). Each row cut from a message knows
   where its characters are in the message (`Segment.source`), so a copy is the message's own text: no wraps, gutters or
   collapsed spaces. Control characters copy as the visible symbols they are drawn as.
-- While the button is down the view stays where it is, so a new message moves nothing under the mouse.
+- While the button is down the view stays where it is, so a new message moves nothing under the mouse. A
+  wheel step ends the drag, so a release that got lost can't hold the view.
+- An overlay hands over the rows it has on screen (`overlay.ts`), and the same selection draws and copies them. During a
+  drag it is drawn as it was pressed, and the status line says that the view is held. Every line must be drawn as
+  exactly one row, or the rows under it aren't where the mouse is.
 - The copy goes to the terminal as an OSC 52 sequence, with no system command as a fallback, so it is never written
   twice. A terminal doesn't confirm the write, so the status line says "sent".
 - The frame is as tall as the window, so window cells are frame cells and the alternate screen isn't needed.
-- The TUI turns mouse reports off on every way out. Any terminal mode it turns on needs the same.
+- The TUI turns mouse reports off on every way out, with raw mode on, because the Windows system console host drops the
+  sequence otherwise. Any terminal mode it turns on needs the same.
 
 ## What is built
 

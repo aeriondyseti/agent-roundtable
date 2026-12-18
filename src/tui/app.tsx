@@ -37,10 +37,11 @@ import {
   type Draft,
   type History,
 } from './composer.js';
-import { DELIVERY_LEGEND, colorFor, cols, compactionLabel, conversationRows, deliveryMark, fitLine, lineText, participantsSummary, relativeTime, sanitize, usageLabel, type Line } from './format.js';
+import { DELIVERY_LEGEND, colorFor, cols, compactionLabel, conversationRows, deliveryMark, fitLine, lineText, participantsSummary, relativeTime, sanitize, usageLabel, wrapLines, type Line } from './format.js';
 import { detailLines } from './detail.js';
 import { ActivityPane } from './activity.js';
 import { SettingsPane } from './settings.js';
+import { pageOf, rowsOf, type DrawOverlay, type Rows } from './overlay.js';
 import { compactingText } from '../presentation/compacting.js';
 import { kickText, renameNoop, renameText } from '../presentation/lifecycle.js';
 import { accountLines, activityLabel, livenessDot, participantLines, workspaceDetail } from './topbar.js';
@@ -155,6 +156,13 @@ function Room({
   const [tabCycle, setTabCycle] = useState<{ base: Draft; n: number } | null>(null);
   const [feedback, setFeedback] = useState<Feedback>(null);
   const [overlay, setOverlay] = useState<Overlay>(null);
+  /** How far the pager overlays (/help, /who, /detail) are scrolled, in lines from the top. */
+  const [pagerOffset, setPagerOffset] = useState(0);
+  const showOverlay = (next: Overlay) => {
+    selection.clear();
+    setPagerOffset(0);
+    setOverlay(next);
+  };
   const [busy, setBusy] = useState(false);
   const pendingConfirm = useRef<string | null>(null);
   // A send that failed ambiguously keeps its client_message_id, so resending the same text can't duplicate (inv. 2).
@@ -287,8 +295,7 @@ function Room({
   );
   const scroll = useScroll(lines.length, view.items.length, viewportHeight);
 
-  // Delivery detail overlay: its own line model and scroll offset (lines from the top).
-  const [detailOffset, setDetailOffset] = useState(0);
+  // The pager overlays, as rows.
   const detailItem = overlay !== null && typeof overlay === 'object' && 'detail' in overlay ? view.items.find((i) => i.message.seq === overlay.detail) ?? null : null;
   const detailAll = useMemo(
     () =>
@@ -297,23 +304,21 @@ function Room({
         : null,
     [detailItem, convWidth, humanName, seqById, view.connection.state],
   );
-  const detail = useMemo(() => {
-    if (!detailAll) return null;
-    const room = Math.max(1, viewportHeight - 1); // keep a row for the "more" marker
-    const max = Math.max(0, detailAll.length - room);
-    const off = Math.min(detailOffset, max);
-    return { visible: detailAll.slice(off, off + room), below: Math.max(0, detailAll.length - off - room), max };
-  }, [detailAll, detailOffset, viewportHeight]);
-  // Help pages like /detail (same offset state; both reset when the overlay closes).
-  const help = useMemo(() => {
-    if (overlay !== 'help') return null;
-    const all = helpLines(shiftEnter, copyText !== undefined);
-    const room = Math.max(1, viewportHeight - 1);
-    const max = Math.max(0, all.length - room);
-    const off = Math.min(detailOffset, max);
-    return { visible: all.slice(off, off + room), below: Math.max(0, all.length - off - room), max };
-  }, [overlay, detailOffset, viewportHeight, shiftEnter, copyText]);
-  const pager = detail ?? help;
+  const helpAll = useMemo(() => rowsOf(helpLines(shiftEnter, copyText !== undefined)), [shiftEnter, copyText]);
+  /** A pager overlay's id and all its rows; null without one (the activity and settings panes have their own). */
+  const pagerRows = (): [id: string, rows: Rows] | null => {
+    if (overlay === null || overlay === 'settings') return null;
+    if (overlay === 'help') return ['help', helpAll];
+    if (overlay === 'who') return ['who', whoRows(view.participants, convWidth - 1)];
+    if ('activity' in overlay) return null;
+    const rows = rowsOf(detailAll ?? wrapLines(`Message #${overlay.detail} is no longer loaded. Esc to close.`, { width: convWidth - 1, indent: '', style: { dim: true } }));
+    return [`detail/${overlay.detail}`, rows];
+  };
+  const paged = pagerRows();
+  const pager = paged && pageOf(paged[1], pagerOffset, viewportHeight);
+  const scrollPager = (by: number) => {
+    if (pager) setPagerOffset((at) => Math.min(pager.max, Math.max(0, Math.min(pager.max, at) + by)));
+  };
   // The mouse (012.01): a drag over the conversation highlights its text, and letting go copies it.
   const selection = useSelection(copyText ?? (() => {}));
   const paneId = `conversation/${convWidth}`;
@@ -325,7 +330,20 @@ function Room({
   const convLeft = showLeft ? panelWidth : 0;
   // Only what is drawn can be selected: messages can be here already while the pane says loading, or that it failed.
   const conversationShown = !overlay && view.loaded && view.items.length > 0;
-  const visible = selection.draw(
+  const viewport = { top: viewportTop, left: convLeft, width: convWidth, height: viewportHeight };
+  // An overlay is selected from as it is drawn: what a copy takes is what is on screen. While the button is down it is
+  // drawn as it was pressed, so a list that changes (/who, /activity) moves nothing under the mouse.
+  const drawOverlay: DrawOverlay = (name, rows, below) => {
+    const id = `${name}/${convWidth}`;
+    // Every line must be one row as drawn, or the rows under it aren't where the mouse is: cut to the width, never empty.
+    const drawn = (line: Line): Line => (lineText(line) === '' ? [...line, { text: ' ' }] : line.some((s) => s.source) ? line : fitLine(line, convWidth - 1));
+    const { keys, lines, foot } = selection.held(id) ?? { keys: rows.keys, lines: rows.lines.map(drawn), foot: below };
+    const end = Math.min(lines.length, Math.max(1, viewportHeight - foot.length));
+    return selection.draw({ id, lines, keys, first: 0, end, top: viewportTop, left: convLeft + 1, foot, area: viewport });
+  };
+  const pagerLines = pager && drawOverlay(paged[0], pager.rows, pager.foot);
+  // The activity and settings panes call drawOverlay themselves, when they render.
+  const visible = overlay ? [] : selection.draw(
     !conversationShown
       ? null
       : {
@@ -336,7 +354,8 @@ function Room({
           end: endLine,
           top: viewportTop + viewportHeight - (endLine - firstLine), // short conversations sit at the bottom
           left: convLeft + 1,
-          area: { top: viewportTop, left: convLeft, width: convWidth, height: viewportHeight },
+          foot: [],
+          area: viewport,
         },
   );
   // Messages that arrived below a view held by a drag. Scrolled up, `scroll` counts them.
@@ -345,9 +364,9 @@ function Room({
     copyText
       ? (event) => {
           if (event.kind !== 'wheel') return selection.mouse(event);
-          if (overlay) return;
           selection.clear(); // a drag too, so one whose release got lost can't hold the view
-          scroll.line(event.direction * wheelRows);
+          if (pager) scrollPager(-event.direction * wheelRows);
+          else if (!overlay) scroll.line(event.direction * wheelRows); // the other overlays read the wheel themselves
         }
       : null,
   );
@@ -418,15 +437,15 @@ function Room({
     switch (command) {
       case 'help':
         finish(null);
-        setOverlay('help');
+        showOverlay('help');
         return;
       case 'who':
         finish(null);
-        setOverlay('who');
+        showOverlay('who');
         return;
       case 'settings':
         finish(null);
-        setOverlay('settings');
+        showOverlay('settings');
         return;
       case 'rename': {
         const names = args.split(/\s+/).map((n) => n.replace(/^@/, '').toLowerCase()).filter(Boolean);
@@ -463,7 +482,7 @@ function Room({
           return;
         }
         finish(null);
-        setOverlay({ activity: name });
+        showOverlay({ activity: name });
         return;
       }
       case 'detail': {
@@ -477,7 +496,7 @@ function Room({
           return;
         }
         finish(null);
-        setOverlay({ detail: seq });
+        showOverlay({ detail: seq });
         return;
       }
       case 'quit':
@@ -566,18 +585,14 @@ function Room({
     if (overlay === 'settings') return; // so does the settings pane
     if (overlay) {
       if (key.escape || key.return || input === 'q' || input === '?') {
-        setOverlay(null);
-        setDetailOffset(0);
+        showOverlay(null);
         return;
       }
-      if (pager) {
-        const page = Math.max(1, viewportHeight - 2);
-        const clamp = (n: number) => Math.min(pager.max, Math.max(0, n));
-        if (key.pageDown) setDetailOffset((o) => clamp(o + page));
-        else if (key.pageUp) setDetailOffset((o) => clamp(o - page));
-        else if (key.downArrow) setDetailOffset((o) => clamp(o + 1));
-        else if (key.upArrow) setDetailOffset((o) => clamp(o - 1));
-      }
+      const page = Math.max(1, viewportHeight - 2);
+      if (key.pageDown) scrollPager(page);
+      else if (key.pageUp) scrollPager(-page);
+      else if (key.downArrow) scrollPager(1);
+      else if (key.upArrow) scrollPager(-1);
       return;
     }
     if (loadFailed && input === 'r' && draft.text === '') {
@@ -675,7 +690,7 @@ function Room({
     if (key.end) return edit(end(draft));
     if (key.backspace) return edit(backspace(draft));
     if (key.delete) return edit(del(draft));
-    if (input === '?' && draft.text === '') return setOverlay('help');
+    if (input === '?' && draft.text === '') return showOverlay('help');
     if (key.ctrl && input === 'b') return setFeedback(switchLayout(layout === 'top' ? 'left' : 'top'));
     if (key.ctrl && input === 't') return setFeedback(switchTopBar(topBar === 'full' ? 'compact' : 'full'));
     if (key.ctrl || key.meta || input === '') return;
@@ -695,40 +710,26 @@ function Room({
       <Box flexDirection="row" height={viewportHeight}>
         {showLeft && <SidePanel view={view} width={panelWidth} height={viewportHeight} stale={stale} now={clock} humanName={humanName} />}
         <Box flexDirection="column" width={convWidth} paddingLeft={1} justifyContent={overlay ? 'flex-start' : 'flex-end'} overflow="hidden">
-          {overlay === 'help' ? (
+          {pagerLines ? (
             <Box flexDirection="column" flexShrink={0}>
-              {help?.visible.map((line, i) => (
+              {pagerLines.map((line, i) => (
                 <LineView key={i} line={line} />
               ))}
-              {help && help.below > 0 && <Text color={t.color('cyan')}>↓ {help.below} more line{help.below === 1 ? '' : 's'} · PgDn</Text>}
             </Box>
-          ) : overlay === 'who' ? (
-            <WhoOverlay participants={view.participants} />
           ) : overlay === 'settings' ? (
             <SettingsPane
               source={source}
               width={convWidth - 1}
               height={viewportHeight}
+              wheelRows={wheelRows}
+              draw={drawOverlay}
               onClose={(result) => {
-                setOverlay(null);
+                showOverlay(null);
                 if (result) setFeedback(result);
               }}
             />
-          ) : overlay !== null && 'activity' in overlay ? (
-            <ActivityPane source={source} participant={overlay.activity} width={convWidth - 1} height={viewportHeight} onClose={() => setOverlay(null)} />
-          ) : overlay !== null ? (
-            detail === null ? (
-              <Text dimColor>Message #{overlay.detail} is no longer loaded. Esc to close.</Text>
-            ) : (
-              <Box flexDirection="column" flexShrink={0}>
-                {detail.visible.map((line, i) => (
-                  <LineView key={i} line={line} />
-                ))}
-                {detail.below > 0 && (
-                  <Text color={t.color('cyan')}>↓ {detail.below} more line{detail.below === 1 ? '' : 's'} · PgDn</Text>
-                )}
-              </Box>
-            )
+          ) : overlay !== null && typeof overlay === 'object' && 'activity' in overlay ? (
+            <ActivityPane source={source} participant={overlay.activity} width={convWidth - 1} height={viewportHeight} wheelRows={wheelRows} draw={drawOverlay} onClose={() => showOverlay(null)} />
           ) : loadFailed ? (
             <Box flexDirection="column">
               <Text color={t.color('red')} bold>Couldn't load the room.</Text>
@@ -760,7 +761,7 @@ function Room({
         suggestionLimit={suggestionLimit}
         suggestionFolded={suggestionRows === 1 && suggestions.length > 1}
       />
-      <StatusBar offset={lines.length - endLine} unseen={belowHeld} copied={selection.copied} width={colsTotal} />
+      <StatusBar offset={lines.length - endLine} unseen={belowHeld} copied={selection.copied} overlay={overlay === null ? null : selection.holding ? 'held' : 'open'} width={colsTotal} />
     </Box>
   );
 }
@@ -1138,9 +1139,9 @@ export function helpLines(shiftEnter: boolean, mouse: boolean): Line[] {
     ['End (empty draft), Ctrl+End', 'back to live'],
     ...(mouse
       ? ([
-          ['Drag with the mouse', 'highlight text in the conversation; letting go copies it'],
+          ['Drag with the mouse', 'highlight text in the conversation or an open overlay; letting go copies it'],
           ['Shift+drag', "the terminal's own selection, anywhere on the screen"],
-          ['Mouse wheel', 'scroll the conversation'],
+          ['Mouse wheel', 'scroll the conversation or the open overlay'],
         ] as Array<[string, string]>)
       : []),
     ['Ctrl+B', 'layout: top bar ⇄ left panel'],
@@ -1167,57 +1168,51 @@ export function helpLines(shiftEnter: boolean, mouse: boolean): Line[] {
     [{ text: 'Monochrome: set NO_COLOR=1 or run `roundtable tui --no-color`. Esc to close.', dim: true }],
   ];
 }
-function WhoOverlay({ participants }: { participants: ParticipantState[] }) {
-  const t = useTheme();
-  return (
-    <Box flexDirection="column" flexShrink={0}>
-      <Text bold>Participants ({participants.length})</Text>
-      {participants.length === 0 && <Text dimColor>No agents have joined yet. Agents join with `roundtable join --as &lt;name&gt;`.</Text>}
-      {participants.map((p) => {
-        const dot = livenessDot(p.liveness);
-        const status = activityLabel(p);
-        const label = usageLabel(p.usage);
-        const usage =
-          label.text === 'usage n/a'
-            ? `usage n/a${p.usage?.reason ? ` (${p.usage.reason})` : ''}`
-            : `${label.text.replace(/\?$/, '')} · ${p.usage?.status === 'stale' ? 'stale, ' : ''}updated ${relativeTime(p.usage?.observedAt ?? null)}`;
-        // On the second line, which has room for the start time in the narrowest pane. An unknown state alone isn't worth a row.
-        const compacting = compactingText(p);
-        const secondLine = p.workspace !== undefined || (p.compacting !== undefined && compacting !== null);
-        const details = [usage, compactionLabel(p.usage), secondLine ? null : compacting].filter((d) => d !== null).join(' · ');
-        return (
-          <Box key={p.name} flexDirection="column" flexShrink={0}>
-            <Text wrap="truncate">
-              <Text color={t.color(dot.color)}>{dot.glyph} </Text>
-              <Text color={t.color(colorFor(p.name))} bold>{sanitize(p.name).padEnd(18)}</Text>
-              <Text dimColor>{p.harness.padEnd(8)}</Text>
-              <Text color={t.color(status.color)} dimColor={status.color === undefined}>{status.text.padEnd(26)}</Text>
-              <Text dimColor>{details}</Text>
-            </Text>
-            {secondLine && (
-              <Text dimColor wrap="truncate">
-                {'    '}
-                {compacting}
-                {compacting !== null && p.workspace !== undefined ? ' · ' : ''}
-                {p.workspace?.model ? `${sanitize(p.workspace.model)} · ` : ''}
-                {p.workspace === undefined ? '' : workspaceDetail(p.workspace)}
-              </Text>
-            )}
-          </Box>
-        );
-      })}
-      <Text> </Text>
-      <Text dimColor>Esc to close</Text>
-    </Box>
-  );
+/** `/who`: a row or two per agent. The keys name the agent, because the ages in its rows change all the time. */
+function whoRows(participants: readonly ParticipantState[], width: number): Rows {
+  const rows: Rows = { lines: [], keys: [] };
+  const add = (of: string, ...lines: Line[]) => {
+    lines.forEach((line, n) => rows.keys.push(`${of}/${n}`));
+    rows.lines.push(...lines);
+  };
+  add('title', [{ text: `Participants (${participants.length})`, bold: true }]);
+  if (participants.length === 0) add('none', ...wrapLines('No agents have joined yet. Agents join with `roundtable join --as <name>`.', { width, indent: '', style: { dim: true } }));
+  for (const p of participants) {
+    const dot = livenessDot(p.liveness);
+    const status = activityLabel(p);
+    const label = usageLabel(p.usage);
+    const usage =
+      label.text === 'usage n/a'
+        ? `usage n/a${p.usage?.reason ? ` (${p.usage.reason})` : ''}`
+        : `${label.text.replace(/\?$/, '')} · ${p.usage?.status === 'stale' ? 'stale, ' : ''}updated ${relativeTime(p.usage?.observedAt ?? null)}`;
+    // On the second line, which has room for the start time in the narrowest pane. An unknown state alone isn't worth a row.
+    const compacting = compactingText(p);
+    const secondLine = p.workspace !== undefined || (p.compacting !== undefined && compacting !== null);
+    const details = [usage, compactionLabel(p.usage), secondLine ? null : compacting].filter((d) => d !== null).join(' · ');
+    add(`agent/${p.name}`, [
+      { text: `${dot.glyph} `, color: dot.color },
+      { text: sanitize(p.name).padEnd(18), color: colorFor(p.name), bold: true },
+      { text: p.harness.padEnd(8), dim: true },
+      { text: status.text.padEnd(26), color: status.color, dim: status.color === undefined },
+      { text: sanitize(details), dim: true },
+    ]);
+    if (secondLine) {
+      const workspace = p.workspace === undefined ? null : `${p.workspace?.model ? `${sanitize(p.workspace.model)} · ` : ''}${workspaceDetail(p.workspace)}`;
+      add(`second/${p.name}`, [{ text: `    ${[compacting, workspace].filter((d) => d !== null).join(' · ')}`, dim: true }]);
+    }
+  }
+  add('close', [{ text: ' ' }], [{ text: 'Esc to close', dim: true }]);
+  return rows;
 }
 
-function StatusBar({ offset, unseen, copied, width }: { offset: number; unseen: number; copied: number | null; width: number }) {
+function StatusBar({ offset, unseen, copied, overlay, width }: { offset: number; unseen: number; copied: number | null; overlay: 'open' | 'held' | null; width: number }) {
   const t = useTheme();
+  // What the overlay shows may be out of date by now, so nothing here says "live" (invariant 3).
+  if (overlay === 'held') return <Text color={t.color('cyan')} wrap="truncate">view held until you let go of the mouse</Text>;
   // Only that it was sent: the terminal doesn't say whether the text reached the clipboard (invariant 3).
   const note = copied === null ? '' : `Sent ${copied} character${copied === 1 ? '' : 's'} to the clipboard`;
   // While scrolled, the scroll state owns the line (it must never be clipped); hints only when there's room.
-  if (offset > 0) {
+  if (offset > 0 && overlay === null) {
     const scrolled = `↑ scrolled${unseen > 0 ? ` · ${unseen} new below` : ''} · End to follow live`;
     const both = width >= cols(scrolled) + cols(note) + 2; // else the note has the line until the highlight goes
     return (
@@ -1230,7 +1225,8 @@ function StatusBar({ offset, unseen, copied, width }: { offset: number; unseen: 
   const hints = 'PgUp/PgDn scroll · /help · Ctrl+C quit';
   return (
     <Box width={width} justifyContent="space-between">
-      <Text dimColor>● live</Text>
+      {/* About the conversation, which an overlay hides: the overlay may itself be scrolled away from what is newest. */}
+      <Text dimColor>{overlay === null ? '● live' : ' '}</Text>
       {note !== '' ? (
         <Text color={t.color('green')} wrap="truncate">{note}</Text>
       ) : (

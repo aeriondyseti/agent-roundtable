@@ -2,7 +2,7 @@
 // target session, reply link, and every attempt with its evidence or error. Built as wrapped lines (never cut;
 // invariant 9) so the App can scroll it like the conversation. Only renders fields the service reported.
 import type { Delivery, DeliveryAttempt, MessageWithDeliveries, SubmitEvidence } from '../contracts/domain.js';
-import { colorFor, deliveryMark, displayName, formatTime, sanitize, wrapText, type Line } from './format.js';
+import { colorFor, deliveryMark, displayName, formatTime, sanitize, wrapLines, type Line } from './format.js';
 
 export interface DetailContext {
   width: number;
@@ -19,7 +19,7 @@ export function detailLines(item: MessageWithDeliveries, ctx: DetailContext): Li
   const out: Line[] = [];
   const w = Math.max(20, ctx.width);
   const wrapped = (text: string, indent: string, style: Omit<Line[number], 'text'> = {}): Line[] =>
-    wrapText(text, w - indent.length).map((t) => [{ text: indent }, { ...style, text: t }]);
+    wrapLines(text, { width: w, indent, style });
 
   out.push([
     { text: `Message #${message.seq}`, bold: true },
@@ -39,8 +39,8 @@ export function detailLines(item: MessageWithDeliveries, ctx: DetailContext): Li
   out.push([{ text: 'PgUp/PgDn or ↑/↓ scroll · Esc to close', dim: true }]);
   out.push([{ text: ' ' }]);
 
-  const body = wrapText(message.body, w - 2);
-  body.slice(0, 3).forEach((t, i) => out.push([{ text: '  ' }, { text: t + (i === 2 && body.length > 3 ? ' …' : ''), dim: true }]));
+  const body = wrapped(message.body, '  ', { dim: true });
+  body.slice(0, 3).forEach((line, i) => out.push(i === 2 && body.length > 3 ? [...line, { text: ' …', dim: true }] : line));
   out.push([{ text: ' ' }]);
 
   const away = message.crossing?.compacting;

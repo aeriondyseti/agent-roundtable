@@ -30,10 +30,12 @@ scheme is semver; versions follow semver from the next release.
 - Shift+Enter adds a line to the message in the TUI, in a terminal that has the Kitty keyboard protocol (Windows
   Terminal 1.25 does); the hint line says so there. In other terminals it still sends; Ctrl+Enter, Alt+Enter and a
   trailing backslash work as before. New tunable: `ROUNDTABLE_TUI_KEYBOARD_QUERY_MS` (010.01).
-- Drag with the mouse in the TUI's conversation to highlight text; letting go copies it to the clipboard. A wrapped
-  message copies as one line and the left panel is never part of it. The wheel scrolls the conversation. The
+- Drag with the mouse in the TUI's conversation or an overlay to highlight text; letting go copies it to the
+  clipboard. A wrapped message copies as one line and the left panel is never part of it. The wheel scrolls both. The
   terminal's own selection now needs Shift+drag; `ROUNDTABLE_TUI_MOUSE=off` gives the mouse back to the terminal. New
-  tunable: `ROUNDTABLE_TUI_WHEEL_ROWS` (012.01).
+  tunable: `ROUNDTABLE_TUI_WHEEL_ROWS` (012.01, 012.02).
+- `/who` and `/settings` scroll when they don't fit the window, with PgUp and PgDn or the wheel, and say how many lines
+  are below (012.02).
 - When a Claude Code or Codex agent nears the size at which it compacts its context, every other participant gets one
   notice that its replies may be slow and to wait for it to catch up. The room learns the size from compactions in the
   agents' transcripts, and `/who` shows it. Set the threshold in `/settings` (90% by default, 0 is off). New tunables:
