@@ -1,7 +1,7 @@
 # 010 Shift+Enter adds a line in the TUI
 
 Fast-tracked 2026-12-17 on Kevin's direct ask; `fast-tracked`. Answers 2 to 6 are drafted by the agent from the key
-probe in 010.01's Evidence, and wait for Kevin's confirmation before the merge.
+probe in 010.01's Evidence. Kevin was asked to confirm the scope, and said to merge (2026-12-18).
 
 ## 1. The problem, and the evidence
 
