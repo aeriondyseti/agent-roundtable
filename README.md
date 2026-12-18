@@ -51,6 +51,9 @@ For unattended operation, approve the room tools through the harness's permissio
 | Shift+Enter, or a trailing backslash and Enter | Add a line to the message; the composer grows (up to `ROUNDTABLE_TUI_COMPOSER_MAX_ROWS`, 12) and then scrolls. Shift+Enter needs a terminal with the Kitty keyboard protocol, such as Windows Terminal 1.25; in others it sends, so use Ctrl+Enter in an older Windows Terminal or Alt+Enter elsewhere |
 | Ctrl+Backspace, Ctrl+W | Delete the previous word |
 | Ctrl+← / Ctrl+→ | Move by word |
+| Drag with the mouse | Highlight text in the conversation; letting go copies it to the clipboard. A wrapped message copies as one line, and the left panel is never part of it. The terminal must accept the OSC 52 clipboard sequence, as Windows Terminal does by default |
+| Shift+drag | The terminal's own selection, anywhere on the screen (the key can differ by terminal) |
+| Mouse wheel | Scroll the conversation |
 | `/who` | Show participants, observed status, usage freshness and the context size at which each agent compacts |
 | `/settings` | Edit the room's settings: the delivery hold, batching and the compaction warning |
 | `/layout [top\|left]`, Ctrl+B | Switch between the top bar and a left panel; the choice is remembered for this room |
@@ -147,6 +150,7 @@ The CLI derives process, pipe and executable details. `.roundtable/` holds the S
 | `ROUNDTABLE_CODEX_HOME` | Non-default Codex home used by the service |
 | `ROUNDTABLE_CLAUDE_CONFIG_DIR` | Non-default Claude configuration directory |
 | `ROUNDTABLE_TUI_LAYOUT` | Starting layout, `top` (default) or `left`; a choice made with `/layout` (saved in `.roundtable/tui.json`) or `roundtable tui --layout` wins <!-- docs-check-ignore --> |
+| `ROUNDTABLE_TUI_MOUSE` | `on` (default): highlight with the mouse to copy, and the wheel scrolls. `off`: the TUI leaves the mouse to the terminal |
 
 Human-only controls are a **trusted-local workflow guardrail**, not authentication against hostile
 processes running as your OS user. The CLI detects agent session environment/ancestry, MCP clients

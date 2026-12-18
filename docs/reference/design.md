@@ -159,6 +159,22 @@ The bar:
 Tests assert bars through the monochrome rendering, plus rendered colour and mono frames: `src/tui/topbar.test.ts`,
 `src/tui/topgrid.test.tsx`, `src/tui/layout.test.tsx`.
 
+## The TUI's mouse
+
+With `ROUNDTABLE_TUI_MOUSE` on, the terminal reports presses, drags, releases and the wheel to the TUI, which then does
+the highlighting itself, because the terminal's own selection takes the TUI's wraps and the side panel with the text.
+
+- Reports arrive among the typed keys. `mouse.ts` takes them out, and `useKeys` is the only place keys are read, so no
+  key handler sees one.
+- A selection is a range over the line model, not over the screen (`selection.ts`). Each row cut from a message knows
+  where its characters are in the message (`Segment.source`), so a copy is the message's own text: no wraps, gutters or
+  collapsed spaces. Control characters copy as the visible symbols they are drawn as.
+- While the button is down the view stays where it is, so a new message moves nothing under the mouse.
+- The copy goes to the terminal as an OSC 52 sequence, with no system command as a fallback, so it is never written
+  twice. A terminal doesn't confirm the write, so the status line says "sent".
+- The frame is as tall as the window, so window cells are frame cells and the alternate screen isn't needed.
+- The TUI turns mouse reports off on every way out. Any terminal mode it turns on needs the same.
+
 ## What is built
 
 As of v0.9.0 (details per release in `CHANGELOG.md`):
