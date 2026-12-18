@@ -9,6 +9,7 @@ import type { NativeEvidence, RoomEvent } from '../../contracts/ipc.js';
 import { RoomClient } from '../../ipc/client.js';
 import { startServer } from '../../ipc/server.js';
 import { roomGitEnvironment } from '../registry/root.js';
+import { compactingText } from '../../presentation/compacting.js';
 import { CompactionStates, type CompactingByScope } from './compaction-state.js';
 
 const at = (s: number) => new Date(Date.parse('2026-12-18T10:00:00Z') + s * 1000).toISOString();
@@ -27,15 +28,15 @@ test('a compaction ends by its report, by its transcript record or by the limit,
   assert.deepEqual(c.get('claude:a'), { since: at(0) });
   store.now = 30;
   c.ended('claude:a');
-  assert.deepEqual(c.get('claude:a'), { since: null, ended: { at: at(30), by: 'report' } });
+  assert.deepEqual(c.get('claude:a'), { since: null, ended: { startedAt: at(0), at: at(30), by: 'report' } });
 
   store.now = 100;
   c.started('claude:a');
-  assert.deepEqual(c.get('claude:a'), { since: at(100), ended: { at: at(30), by: 'report' } });
+  assert.deepEqual(c.get('claude:a'), { since: at(100), ended: { startedAt: at(0), at: at(30), by: 'report' } });
   c.recorded('claude:a', at(29));
   assert.equal(c.get('claude:a')!.since, at(100), 'the record of an earlier compaction');
   c.recorded('claude:a', at(140));
-  assert.deepEqual(c.get('claude:a'), { since: null, ended: { at: at(140), by: 'transcript' } });
+  assert.deepEqual(c.get('claude:a'), { since: null, ended: { startedAt: at(100), at: at(140), by: 'transcript' } });
   store.now = 141;
   c.ended('claude:a');
   assert.equal(c.get('claude:a')!.ended!.by, 'transcript', 'the late report ends nothing twice');
@@ -53,9 +54,19 @@ test('a compaction ends by its report, by its transcript record or by the limit,
   assert.deepEqual(c.expire(), []);
   store.now = 380;
   assert.deepEqual(c.expire(), ['claude:a']);
-  assert.deepEqual(c.get('claude:a'), { since: null, ended: { at: at(380), by: 'time_limit' } });
+  assert.deepEqual(c.get('claude:a'), { ended: { startedAt: at(200), at: at(380), by: 'time_limit' } }, 'whether it still compacts is not known');
   assert.deepEqual(create().get('claude:b'), { since: at(300) }, 'kept across a restart');
   assert.equal(create().nextLimit()!.toISOString(), at(480));
+
+  // Past the limit, a real end still counts, whichever way it is seen; an earlier compaction's record doesn't.
+  for (const [by, see] of [['report', (s: CompactionStates) => { store.now = 400; s.ended('claude:a'); }], ['transcript', (s: CompactionStates) => s.recorded('claude:a', at(400))]] as const) {
+    const late = create();
+    late.recorded('claude:a', at(199));
+    assert.equal(late.get('claude:a')!.ended!.by, 'time_limit');
+    see(late);
+    assert.deepEqual(late.get('claude:a'), { since: null, ended: { startedAt: at(200), at: at(400), by } });
+    store.states = { ...store.states, 'claude:a': { ended: { startedAt: at(200), at: at(380), by: 'time_limit' } } };
+  }
 });
 
 const A = '01a0e605-bbbb-7000-8000-000000000001', B = '01a0e605-bbbb-7000-8000-000000000002', C = '01a0e605-bbbb-7000-8000-000000000003';
@@ -116,7 +127,25 @@ test('integration: reports change only what the room shows, survive a restart, a
     room = await start(200);
     await room.client.request('compaction_report', { native: hook(B), phase: 'start' });
     await until('b', (by) => by === 'time_limit');
-    assert.equal((await who('b')).compacting!.since, null);
+    assert.equal('since' in (await who('b')).compacting!, false, 'not known, which is not the same as not compacting');
+    assert.equal(compactingText(await who('b')), 'compaction end not seen');
+    await room.client.request('compaction_report', { native: hook(B), phase: 'end' });
+    assert.deepEqual([(await who('b')).compacting!.since, (await who('b')).compacting!.ended!.by], [null, 'report'], 'a late report still counts');
+
+    // A failed save doesn't switch the limit off, and after a restart another agent's report doesn't bring it forward.
+    const service = room.running.service as unknown as { ledger: { putCursor(name: string, value: unknown): void }; compactionLimitFrom: number };
+    const save = service.ledger.putCursor.bind(service.ledger);
+    let failures = 0;
+    await room.client.request('compaction_report', { native: hook(B), phase: 'start' });
+    service.ledger.putCursor = (name, value) => { if (name === 'compacting' && failures++ === 0) throw new Error('database is locked'); save(name, value); };
+    await until('b', (by) => by === 'time_limit');
+    assert.ok(failures >= 2, 'it tried again');
+    await room.client.request('compaction_report', { native: hook(B), phase: 'start' });
+    service.compactionLimitFrom = Date.now() + 1_500;
+    await room.client.request('compaction_report', { native: hook(A), phase: 'start' });
+    await new Promise((r) => setTimeout(r, 600));
+    assert.ok((await who('b')).compacting!.since, 'past the limit, but the first observations come first');
+    await until('b', (by) => by === 'time_limit');
   } finally {
     for (const [k, v] of [['ROUNDTABLE_COMPACTION_LIMIT_MS', before.limit], ['ROUNDTABLE_PARTICIPANT_REFRESH_MS', before.refresh]] as const) if (v === undefined) delete process.env[k]; else process.env[k] = v;
     room.client.close();

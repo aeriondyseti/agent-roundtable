@@ -50,6 +50,26 @@ test('six participants: the top bar shows what fits and points to /who for the r
   for (const n of names) assert.match(who, new RegExp(n));
 });
 
+test('/who says who is compacting and since when, also in an 80-column terminal', async () => {
+  const at = new Date(2026, 11, 18, 10, 5).toISOString();
+  const full = usage({ context: { usedTokens: 100_000, limitTokens: 200_000, percent: 50, compactsAt: 368_000 } });
+  const src = new FakeRoomSource({ participants: [
+    agent('astra', { usage: full, compacting: { since: at } }), agent('claude', { usage: full, compacting: { since: null } }),
+    agent('nova', { usage: full, compacting: { ended: { startedAt: at, at, by: 'time_limit' } } }), agent('orion', { usage: full }),
+  ] });
+  const ui = render(<App source={src} humanName="Kevin" width={80} height={24} />);
+  await waitFor(() => plain(ui.lastFrame()), /4 agents/);
+  ui.stdin.write('/who');
+  await new Promise((r) => setTimeout(r, 30));
+  ui.stdin.write('\r');
+  const who = (await waitFor(() => plain(ui.lastFrame()), /Participants \(4\)/)).split('\n');
+  const row = (name: string) => who.filter((l) => l.includes(` ${name} `) && l.includes('codex')).join('\n');
+  assert.match(row('astra'), /compacting since 10:05/);
+  assert.doesNotMatch(row('claude'), /compacting|compaction/);
+  assert.match(row('nova'), /compaction end not seen/);
+  assert.match(row('orion'), /compacting unknown/);
+});
+
 test('narrow terminals keep the participant summary in the header', async () => {
   const src = new FakeRoomSource({ participants: [agent('astra'), agent('claude', { liveness: 'offline' })] });
   const ui = render(<App source={src} humanName="Kevin" width={70} height={16} />);

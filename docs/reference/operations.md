@@ -75,7 +75,7 @@ never stalls.
 
 With these hooks, the room knows when an agent is compacting its context, and `/who` and `roundtable who` show it.
 Without them, the state is unknown. Nothing in the room installs them: they change your harness configuration, so you add
-them yourself. They take effect in sessions that start afterwards.
+them yourself. Claude Code normally picks them up in running sessions too. Codex runs them after you trust them.
 
 The command always exits with 0, prints nothing, gives up after five seconds (`ROUNDTABLE_COMPACTION_HOOK_TIMEOUT_MS`) and
 does nothing for a session that isn't in a running room. You can therefore install it for all repositories. Use forward slashes
@@ -114,6 +114,9 @@ timeout = 10
 ```
 
 **agy:** it has no compaction hook, so its state is always unknown.
+
+If the room sees no end within three minutes (`ROUNDTABLE_COMPACTION_LIMIT_MS`), for example because the compaction was
+cancelled, then it stops waiting and shows `compaction end not seen`.
 
 ## 4. Check it
 

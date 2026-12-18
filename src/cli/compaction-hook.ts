@@ -38,9 +38,9 @@ export async function reportCompaction(deps: CompactionHookDeps): Promise<boolea
   // A subagent compacts its own context, and its hooks carry the parent's session id.
   if (input['agent_id'] !== undefined && input['agent_id'] !== null) return false;
   const sessionId = session.toLowerCase();
-  const root = await deps.roomRoot(typeof input['cwd'] === 'string' ? input['cwd'] : deps.cwd);
   // Cheap checks first: the identity check reads the process table, and most sessions aren't in a room.
-  if (!Object.values(await deps.registry(root)).some((b) => b.session_id.toLowerCase() === sessionId)) return false;
+  const root = await joinedRoom(sessionId, [deps.identity.env['CLAUDE_PROJECT_DIR'], input['cwd'], deps.cwd], deps);
+  if (root === null) return false;
   const native = await hookSession(sessionId, deps.identity);
   if (!native) return false;
   const link = await deps.connect(root);
@@ -49,6 +49,23 @@ export async function reportCompaction(deps: CompactionHookDeps): Promise<boolea
   } finally {
     link.close();
   }
+}
+
+/**
+ * The first of these folders' rooms that the session has joined. The input's folder follows the agent's `cd`, perhaps into
+ * another repository, while its room is the one of the folder it started in.
+ */
+async function joinedRoom(sessionId: string, folders: readonly unknown[], deps: CompactionHookDeps): Promise<string | null> {
+  for (const folder of new Set(folders)) {
+    if (typeof folder !== 'string' || !folder) continue;
+    try {
+      const root = await deps.roomRoot(folder);
+      if (Object.values(await deps.registry(root)).some((b) => b.session_id.toLowerCase() === sessionId)) return root;
+    } catch {
+      // Not a repository, or a registry that can't be read: the next folder may still be the one.
+    }
+  }
+  return null;
 }
 
 /**

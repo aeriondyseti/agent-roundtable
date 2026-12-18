@@ -49,6 +49,8 @@ export class RoomService {
   private contextWarnings: ContextWarnings|null=null;
   private readonly compactions: CompactionStates;
   private compactionTimer:NodeJS.Timeout|null=null;
+  /** The time limit settles nothing before this moment (epoch ms). */
+  private compactionLimitFrom=0;
   private activity: ActivityService|null=null;
   private accounts: AccountMonitor|null=null;
   constructor(readonly root: string, private readonly adapters:DeliveryAdapter[] = [],private readonly options:{sendHoldMs?:number}={}) { this.settings=new RoomSettings(root);this.ledger = new Ledger(root);this.inbox=new InboxStore(this.ledger);this.dispatcher=new Dispatcher(root,this.ledger,adapters,event=>this.publish(event),(scope,messageId)=>this.inbox.envelopeToken(scope,messageId));
@@ -113,7 +115,7 @@ export class RoomService {
     await this.recoverKickProposals();this.serviceStarted=true;
     this.dispatcher.start();this.monitor?.start();this.activity?.start();this.accounts?.start();
     // After a restart, the first observations may still find a compaction's end in the transcript: let them go first.
-    this.scheduleCompactionLimit(loadConfig().participantRefreshMs);
+    this.compactionLimitFrom=Date.now()+loadConfig().participantRefreshMs;this.scheduleCompactionLimit();
   }
   async close():Promise<void>{this.closed=true;this.serviceStarted=false;if(this.kickTimer)clearTimeout(this.kickTimer);if(this.compactionTimer)clearTimeout(this.compactionTimer);await Promise.all([this.accounts?.stop(),this.activity?.stop(),this.monitor?.stop()]);await this.dispatcher.stop();this.ledger.close();}
   onEvent(listener: (event:RoomEvent)=>void): ()=>void { this.listeners.add(listener);return ()=>this.listeners.delete(listener); }
@@ -277,7 +279,7 @@ export class RoomService {
         if(!Object.values(registry).some(b=>b.harness===native.harness&&b.session_id===native.sessionId))return{recorded:false};
         const scope=`${native.harness}:${native.sessionId}`;
         if(phase==='start')this.compactions.started(scope);else this.compactions.ended(scope);
-        this.scheduleCompactionLimit(0);await this.publishCompacting([scope]);return{recorded:true};
+        this.scheduleCompactionLimit();await this.publishCompacting([scope]);return{recorded:true};
       }
       case 'rename': {
         const registry=await readRegistry(this.root);
@@ -449,15 +451,19 @@ export class RoomService {
       }
     }catch(error){console.error(`roundtable: participant display refresh skipped after a compaction report: ${error instanceof Error?error.message:String(error)}`);}
   }
-  private scheduleCompactionLimit(minDelayMs:number):void {
+  private scheduleCompactionLimit():void {
     if(this.compactionTimer)clearTimeout(this.compactionTimer);
     this.compactionTimer=null;const next=this.closed?null:this.compactions.nextLimit();if(!next)return;
     this.compactionTimer=setTimeout(()=>{
       void this.serialized(async()=>{
         if(this.closed)return;
-        const over=this.compactions.expire();this.scheduleCompactionLimit(0);await this.publishCompacting(over);
-      }).catch(error=>console.error(`roundtable: compaction time limit check failed: ${error instanceof Error?error.message:String(error)}`));
-    },Math.max(minDelayMs,next.getTime()-Date.now()));
+        const over=this.compactions.expire();this.scheduleCompactionLimit();await this.publishCompacting(over);
+      }).catch(error=>{
+        console.error(`roundtable: compaction time limit check failed; trying again: ${error instanceof Error?error.message:String(error)}`);
+        // A failed save must not leave an agent compacting for good. The delay keeps a lasting failure from spinning.
+        this.compactionLimitFrom=Date.now()+loadConfig().participantRefreshMs;this.scheduleCompactionLimit();
+      });
+    },Math.max(this.compactionLimitFrom,next.getTime())-Date.now());
     this.compactionTimer.unref();
   }
   private scheduleKickExpiry():void {

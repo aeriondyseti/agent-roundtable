@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { IdentityDeps, ProcessInfo } from '../mcp/identity.js';
 import { hookSession, reportCompaction, type CompactionHookDeps } from './compaction-hook.js';
+import type { Registry } from '../core/registry/registry.js';
 import { roomGitEnvironment } from '../core/registry/root.js';
 
 const ID = '00000000-0000-4000-8000-000000000001', OTHER = '00000000-0000-4000-8000-000000000002';
@@ -55,11 +56,19 @@ test('only a main session in the room reports, and the rest costs no identity ch
   ] as const) assert.equal(await run(input), false, why);
   assert.deepEqual([identified, connected], [0, 0]);
   await assert.rejects(run('not json'));
-  await assert.rejects(run(pre, { roomRoot: async () => { throw new Error('not a repository'); } }));
+  assert.equal(await run(pre, { roomRoot: async () => { throw new Error('not a repository'); } }), false);
 
   assert.equal(await run(pre), true);
   assert.equal(await run({ ...pre, hook_event_name: 'PostCompact' }), true);
   const native = { harness: 'claude', sessionId: ID, source: 'claude-hook' };
+  // The agent has moved into another repository: its room is still that of the folder it started in.
+  const rooms: string[] = [];
+  const joinedIn = (room: string) => async (root: string): Promise<Registry> => (root === room ? { fable: { harness: 'claude', session_id: ID } } : {});
+  const moved = { identity: { ...ids, env: { CLAUDE_PROJECT_DIR: 'X:/started' } }, roomRoot: async (cwd: string) => { if (cwd === 'X:/repo') throw new Error('not a repository'); return cwd; },
+    registry: joinedIn('X:/elsewhere'), connect: async (root: string) => { rooms.push(root); return { request: async () => ({ recorded: true }), close: () => {} } as never; } };
+  assert.equal(await run(pre, moved), true);
+  assert.equal(await run(pre, { ...moved, registry: joinedIn('X:/started') }), true);
+  assert.deepEqual(rooms, ['X:/elsewhere', 'X:/started']);
   assert.deepEqual(requests, [['compaction_report', { native, phase: 'start' }], ['compaction_report', { native, phase: 'end' }]]);
 });
 

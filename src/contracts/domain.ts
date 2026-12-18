@@ -211,14 +211,17 @@ export interface UsageSnapshot {
 
 /** How a compaction ended: the harness's report, the record in its transcript, or the room's time limit (no end seen). */
 export interface CompactionEnd {
+  /** When that compaction was reported; absent when its start was missed. */
+  startedAt?: string;
   at: string;
   by: 'report' | 'transcript' | 'time_limit';
 }
 
 /** Whether an agent is compacting its context, from its harness's own hooks (013.01). */
 export interface CompactingState {
-  /** When the compaction in progress was reported; null when there is none. */
-  since: string | null;
+  /** When the compaction in progress was reported; null when there is none; absent when it isn't known, because the
+   * latest one reached the time limit and no end has been seen since. */
+  since?: string | null;
   /** How the latest one ended; absent when the room hasn't seen one end. */
   ended?: CompactionEnd;
 }

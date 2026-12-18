@@ -1125,7 +1125,7 @@ function WhoOverlay({ participants }: { participants: ParticipantState[] }) {
           label.text === 'usage n/a'
             ? `usage n/a${p.usage?.reason ? ` (${p.usage.reason})` : ''}`
             : `${label.text.replace(/\?$/, '')} · ${p.usage?.status === 'stale' ? 'stale, ' : ''}updated ${relativeTime(p.usage?.observedAt ?? null)}`;
-        const details = [usage, compactionLabel(p.usage), compactingText(p)].filter((d) => d !== null).join(' · ');
+        const details = [compactingText(p), usage, compactionLabel(p.usage)].filter((d) => d !== null).join(' · ');
         return (
           <Box key={p.name} flexDirection="column" flexShrink={0}>
             <Text wrap="truncate">
