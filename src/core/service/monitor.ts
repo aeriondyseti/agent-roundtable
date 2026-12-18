@@ -19,6 +19,10 @@ export interface MonitorDeps {
     exportCursors(): ObserverCursor[];
     restoreCursors(cursors: readonly ObserverCursor[]): void;
   };
+  /** Add what the service knows to a fresh observation, before it is saved and published (013.03). */
+  annotate?(state: ParticipantState): ParticipantState;
+  /** Called with each saved observation (013.03); a failure is kept in `lastError` and never stops the pass. */
+  observed?(state: ParticipantState): Promise<void>;
   save(state: ParticipantState): void;
   publish(state: ParticipantState): void;
   /** Persist/restore observer cursors so a service restart doesn't re-read whole transcripts. */
@@ -123,7 +127,7 @@ export class ParticipantMonitor {
       const current = (await this.deps.participants()).find((c) => c.name === p.name);
       if (this.abandoned) return;
       if (!current || current.harness !== p.harness || current.sessionId !== p.sessionId) continue;
-      const next: ParticipantState = {
+      const fresh: ParticipantState = {
         ...current,
         liveness: observed.liveness,
         activity: observed.activity,
@@ -131,10 +135,17 @@ export class ParticipantMonitor {
         livenessCheckedAt: observed.livenessCheckedAt,
         ...(this.deps.workspace ? { workspace: observed.workspace ?? null } : {}),
       };
+      const next = this.deps.annotate?.(fresh) ?? fresh;
       // Persist every check (so `who` shows a fresh livenessCheckedAt); publish only meaningful changes.
       const isNews = changed(current, next);
       if (isNews || next.livenessCheckedAt !== current.livenessCheckedAt) this.deps.save(next);
       if (isNews) this.deps.publish(next);
+      try {
+        await this.deps.observed?.(next);
+      } catch (err) {
+        this.lastError = err instanceof Error ? err : new Error(String(err));
+      }
+      if (this.abandoned) return;
     }
     if (this.abandoned) return;
     try {

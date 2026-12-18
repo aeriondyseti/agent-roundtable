@@ -198,3 +198,54 @@ test('agy usage is reported as unavailable from its own source, never read as an
   assert.equal(s.source, 'agy-transcript');
   assert.equal(s.cumulative, null);
 });
+
+// ---- compactions (013.03). Shapes captured from Claude Code and Codex 0.179.0 transcripts, 2026-12-18. ----------------
+const claudeCompact = (at: string, trigger: 'auto' | 'manual', extra: object = {}) =>
+  JSON.stringify({ type: 'system', subtype: 'compact_boundary', timestamp: at, isSidechain: false, compactMetadata: { trigger, preTokens: 999_999, durationMs: 29_000 }, ...extra }) + '\n';
+const codexTurn = (at: string) => JSON.stringify({ timestamp: at, type: 'event_msg', payload: { type: 'task_started' } }) + '\n' + JSON.stringify({ timestamp: at, type: 'turn_context', payload: { model: 'gpt-6.3-astra' } }) + '\n';
+const codexCompact = (at: string) => JSON.stringify({ timestamp: at, type: 'compacted', payload: { message: '', replacement_history: [] } }) + '\n';
+
+test('Claude compactions: the size is the last reading before an automatic one; manual and subagent ones are not sizes', async () => {
+  const d = dirs();
+  const p = join(d.claudeProjectsDir, 'X--repo');
+  mkdirSync(p);
+  const file = join(p, 'c.jsonl');
+  writeFileSync(file, claudeLine('m1', T(9), { in: 0, out: 1, cw: 0, cr: 366_000 }) + claudeCompact(T(8), 'auto') + claudeLine('m2', T(7), { in: 0, out: 1, cw: 0, cr: 50_000 }));
+  const first = await d.observer.snapshot({ harness: 'claude', sessionId: 'c' });
+  const sample = { at: T(8), tokens: 366_000, model: 'claude-opus-5-5' };
+  assert.deepEqual(first.compaction, { model: 'claude-opus-5-5', lastAt: T(8), recentAutomatic: [sample] });
+  appendFileSync(file, claudeCompact(T(6), 'auto', { isSidechain: true }) + claudeCompact(T(5), 'manual') + claudeLine('m3', T(4), { in: 0, out: 1, cw: 0, cr: 20_000 }));
+  const second = await d.observer.snapshot({ harness: 'claude', sessionId: 'c' });
+  assert.deepEqual(second.compaction, { model: 'claude-opus-5-5', lastAt: T(5), recentAutomatic: [sample] }, 'a manual one still ends the fill-up');
+});
+
+test('Codex compactions: one in the middle of a turn is automatic; one that opens a turn may be manual, so it gives no size', async () => {
+  const d = dirs();
+  const day = join(d.codexSessionsDir, '2026', '12', '18');
+  mkdirSync(day, { recursive: true });
+  const file = join(day, 'rollout-2026-12-18T00-00-00-thread-c.jsonl');
+  writeFileSync(file, codexTurn(T(9)) + codexLine(T(8), { in: 1, cached: 0, out: 1 }, 324_000) + codexCompact(T(7)));
+  const sample = { at: T(7), tokens: 324_000, model: 'gpt-6.3-astra' };
+  assert.deepEqual((await d.observer.snapshot({ harness: 'codex', sessionId: 'thread-c' })).compaction, { model: 'gpt-6.3-astra', lastAt: T(7), recentAutomatic: [sample] });
+  appendFileSync(file, codexLine(T(6), { in: 2, cached: 0, out: 1 }, 40_000) + codexTurn(T(5)) + codexCompact(T(4)));
+  assert.deepEqual((await d.observer.snapshot({ harness: 'codex', sessionId: 'thread-c' })).compaction, { model: 'gpt-6.3-astra', lastAt: T(4), recentAutomatic: [sample] });
+});
+
+test('compaction state survives a restart, mid-turn included, and a cursor from an older service still restores', async () => {
+  const d = dirs();
+  const day = join(d.codexSessionsDir, '2026', '12', '18');
+  mkdirSync(day, { recursive: true });
+  const file = join(day, 'rollout-2026-12-18T00-00-00-thread-r.jsonl');
+  writeFileSync(file, codexTurn(T(9)) + codexLine(T(8), { in: 1, cached: 0, out: 1 }, 324_000));
+  await d.observer.snapshot({ harness: 'codex', sessionId: 'thread-r' });
+  const cursors = JSON.parse(JSON.stringify(d.observer.exportCursors()));
+  appendFileSync(file, codexCompact(T(7)));
+  const restored = () => new UsageObserver({ claudeProjectsDir: d.claudeProjectsDir, codexSessionsDir: d.codexSessionsDir, staleMs: 15 * 60_000, now: () => NOW });
+  const again = restored();
+  again.restoreCursors(cursors);
+  assert.equal((await again.snapshot({ harness: 'codex', sessionId: 'thread-r' })).compaction?.recentAutomatic[0]?.tokens, 324_000);
+  const old = restored();
+  delete cursors[0].compaction;
+  old.restoreCursors(cursors);
+  assert.deepEqual((await old.snapshot({ harness: 'codex', sessionId: 'thread-r' })).compaction, { model: null, lastAt: T(7), recentAutomatic: [] }, 'unknown stays unknown');
+});

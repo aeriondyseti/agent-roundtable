@@ -96,6 +96,32 @@ export function parseCodexRecord(value: unknown): UsageSample | null {
   };
 }
 
+// ---- compactions (013.03): both harnesses record one only once it has finished ----------------------------------
+
+/** Claude Code's `compact_boundary` record. `automatic` is false for `/compact`. A subagent's compaction isn't this session's. */
+export function parseClaudeCompaction(value: unknown): { at: string; automatic: boolean } | null {
+  if (!isRecord(value) || value['type'] !== 'system' || value['subtype'] !== 'compact_boundary') return null;
+  if (value['isSidechain'] === true || typeof value['timestamp'] !== 'string') return null;
+  const meta = value['compactMetadata'];
+  return { at: value['timestamp'], automatic: isRecord(meta) && meta['trigger'] === 'auto' };
+}
+
+/**
+ * The Codex records around a compaction. The `compacted` record doesn't say whether it was automatic. `/compact` runs
+ * as a turn of its own, so the observer counts the readings since `turn_started`: a compaction after one is automatic,
+ * and one that opens a turn could be either.
+ */
+export type CodexMark = { kind: 'turn_started' } | { kind: 'model'; model: string } | { kind: 'compacted'; at: string };
+export function parseCodexMark(value: unknown): CodexMark | null {
+  if (!isRecord(value)) return null;
+  const payload = value['payload'];
+  if (value['type'] === 'compacted') return typeof value['timestamp'] === 'string' ? { kind: 'compacted', at: value['timestamp'] } : null;
+  if (!isRecord(payload)) return null;
+  if (value['type'] === 'event_msg' && payload['type'] === 'task_started') return { kind: 'turn_started' };
+  if (value['type'] === 'turn_context' && typeof payload['model'] === 'string') return { kind: 'model', model: payload['model'] };
+  return null;
+}
+
 function num(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
 }

@@ -88,3 +88,16 @@ test('concurrent patches merge and invalid policies never replace the saved file
   assert.equal((await a.get()).configured.batchMaxHoldMs,2000);
   assert.throws(()=>new RoomSettings(root,{ROUNDTABLE_DELIVERY_HOLD_MS:'2500'}));
 });
+
+test('the compaction warning threshold: 90 by default, 0 to 100, from an older file or the environment',async t=>{
+ const root=await mkdtemp(path.join(os.tmpdir(),'room-settings-'));
+ t.after(()=>rm(root,{recursive:true,force:true,maxRetries:5}));
+ const dir=path.join(root,'.roundtable');await mkdir(dir);
+ await writeFile(path.join(dir,'settings.json'),JSON.stringify({version:1,deliveryHoldMs:700}));
+ const settings=new RoomSettings(root,{});
+ assert.equal((await settings.get()).effective.compactionWarningPercent,90);
+ assert.equal((await settings.update({compactionWarningPercent:0})).effective.compactionWarningPercent,0);
+ for(const bad of [-1,101,1.5,'90'])await assert.rejects(settings.update({compactionWarningPercent:bad}),/0 to 100/);
+ assert.equal((await new RoomSettings(root,{ROUNDTABLE_COMPACTION_WARNING_PERCENT:'75'}).get()).effective.compactionWarningPercent,75);
+ assert.throws(()=>new RoomSettings(root,{ROUNDTABLE_COMPACTION_WARNING_PERCENT:'x'}),/percentage/);
+});

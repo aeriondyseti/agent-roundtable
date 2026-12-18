@@ -51,7 +51,8 @@ For unattended operation, approve the room tools through the harness's permissio
 | Shift+Enter, or a trailing backslash and Enter | Add a line to the message; the composer grows (up to `ROUNDTABLE_TUI_COMPOSER_MAX_ROWS`, 12) and then scrolls. Shift+Enter needs a terminal with the Kitty keyboard protocol, such as Windows Terminal 1.25; in others it sends, so use Ctrl+Enter in an older Windows Terminal or Alt+Enter elsewhere |
 | Ctrl+Backspace, Ctrl+W | Delete the previous word |
 | Ctrl+← / Ctrl+→ | Move by word |
-| `/who` | Show participants, observed status and usage freshness |
+| `/who` | Show participants, observed status, usage freshness and the context size at which each agent compacts |
+| `/settings` | Edit the room's settings: the delivery hold, batching and the compaction warning |
 | `/layout [top\|left]`, Ctrl+B | Switch between the top bar and a left panel; the choice is remembered for this room |
 | `/compact [on\|off]`, Ctrl+T | Top bar: compact lines instead of the full AGENTS / BUDGETS grid; remembered |
 | `/detail #12` | Inspect delivery attempts and errors |
@@ -65,6 +66,17 @@ For unattended operation, approve the room tools through the harness's permissio
 MVP displays room messages, delivery states and usage when available. Full harness output and tool streams are later work. Unknown or unavailable observations are labelled rather than presented as zero or offline.
 
 Pause is **a delivery hold plus a stop request**, not a forced interrupt. A busy Codex session sees that request after its current turn. Leaving the TUI does not stop the agents or erase the room.
+
+## Compaction warning
+
+When an agent gets close to compacting its context, the room sends one notice to every other participant: its replies
+may be slow, and they should wait for it to catch up. The room sends it once each time the agent's context fills up.
+
+The threshold is 90% of the size at which that agent compacts, not of its model's limit. The room learns the size from
+the compactions recorded in Claude Code and Codex transcripts: the agent's own first, then those of other agents with the
+same harness and model. Until it has seen one, it sends no warning and `/who` says "compaction size unknown". To set a
+size yourself, start the service with `ROUNDTABLE_COMPACTION_SIZES="model=tokens"`. To change the threshold or turn the
+warning off (0), use `/settings`. agy agents get no warning, because the room can't read their context use.
 
 ## Plan usage
 

@@ -37,7 +37,7 @@ import {
   type Draft,
   type History,
 } from './composer.js';
-import { DELIVERY_LEGEND, colorFor, cols, conversationLines, deliveryMark, fitLine, lineText, participantsSummary, relativeTime, sanitize, usageLabel, type Line } from './format.js';
+import { DELIVERY_LEGEND, colorFor, cols, conversationLines, compactionLabel, deliveryMark, fitLine, lineText, participantsSummary, relativeTime, sanitize, usageLabel, type Line } from './format.js';
 import { detailLines } from './detail.js';
 import { ActivityPane } from './activity.js';
 import { SettingsPane } from './settings.js';
@@ -1124,6 +1124,7 @@ function WhoOverlay({ participants }: { participants: ParticipantState[] }) {
           label.text === 'usage n/a'
             ? `usage n/a${p.usage?.reason ? ` (${p.usage.reason})` : ''}`
             : `${label.text.replace(/\?$/, '')} · ${p.usage?.status === 'stale' ? 'stale, ' : ''}updated ${relativeTime(p.usage?.observedAt ?? null)}`;
+        const compaction = compactionLabel(p.usage);
         return (
           <Box key={p.name} flexDirection="column" flexShrink={0}>
             <Text wrap="truncate">
@@ -1131,7 +1132,7 @@ function WhoOverlay({ participants }: { participants: ParticipantState[] }) {
               <Text color={t.color(colorFor(p.name))} bold>{sanitize(p.name).padEnd(18)}</Text>
               <Text dimColor>{p.harness.padEnd(8)}</Text>
               <Text color={t.color(status.color)} dimColor={status.color === undefined}>{status.text.padEnd(26)}</Text>
-              <Text dimColor>{usage}</Text>
+              <Text dimColor>{compaction ? `${usage} · ${compaction}` : usage}</Text>
             </Text>
             {p.workspace !== undefined && (
               <Text dimColor wrap="truncate">

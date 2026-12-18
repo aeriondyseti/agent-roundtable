@@ -13,6 +13,7 @@ import { RoomError } from '../../contracts/errors.js';
 import { loadConfig } from '../config.js';
 import { integer, nativeEvidence, optionalText, record, requireHuman, resolveCaller, text } from './validation.js';
 import { ParticipantMonitor, type MonitorDeps } from './monitor.js';
+import { ContextWarnings, type LearnedSizes, type WarnedFills } from './context-warning.js';
 import { ActivityService } from './activity.js';
 import { AccountMonitor } from './accounts.js';
 import type { AccountUsageProvider } from '../../contracts/account.js';
@@ -23,6 +24,8 @@ import { openKickProposal, voteKickProposal } from './kick-vote.js';
 
 const OBSERVER_CURSORS='usage-observer';
 const ACTIVITY_CURSORS='activity-reader';
+const COMPACTION_SIZES='compaction-sizes';
+const CONTEXT_WARNED='context-warned';
 
 /** A stream's harness, as sent; an unknown value is refused, never coerced to another harness. */
 function streamHarness(value: unknown): Harness {
@@ -41,6 +44,7 @@ export class RoomService {
   private serviceStarted=false;
   private closed=false;
   private monitor: ParticipantMonitor|null=null;
+  private contextWarnings: ContextWarnings|null=null;
   private activity: ActivityService|null=null;
   private accounts: AccountMonitor|null=null;
   constructor(readonly root: string, private readonly adapters:DeliveryAdapter[] = [],private readonly options:{sendHoldMs?:number}={}) { this.settings=new RoomSettings(root);this.ledger = new Ledger(root);this.inbox=new InboxStore(this.ledger);this.dispatcher=new Dispatcher(root,this.ledger,adapters,event=>this.publish(event),(scope,messageId)=>this.inbox.envelopeToken(scope,messageId)); }
@@ -49,7 +53,13 @@ export class RoomService {
   private workspaceEnabled=false;
   enableMonitor(observer:MonitorDeps['observer'],intervalMs:number,workspace?:MonitorDeps['workspace'],stopGraceMs?:number):void{
     this.workspaceEnabled=!!workspace;
+    const warnings=this.contextWarnings=new ContextWarnings({
+      loadSizes:()=>this.ledger.cursor<LearnedSizes>(COMPACTION_SIZES),saveSizes:sizes=>this.ledger.putCursor(COMPACTION_SIZES,sizes),
+      loadWarned:()=>this.ledger.cursor<WarnedFills>(CONTEXT_WARNED),configuredSizes:loadConfig().compactionSizes,
+      percent:async()=>(await this.settings.get()).effective.compactionWarningPercent,
+      notify:(p,body,warned)=>this.postContextWarning(p,body,warned)});
     this.monitor=new ParticipantMonitor({participants:()=>this.participants(),adapters:this.adapters,observer,...(workspace?{workspace}:{}),
+      annotate:state=>warnings.annotate(state),observed:state=>warnings.observed(state),
       save:state=>this.ledger.putParticipant(state),publish:participant=>this.publish({type:'participant.updated',participant}),
       loadCursors:()=>this.ledger.cursor<ObserverCursor[]>(OBSERVER_CURSORS)??[],saveCursors:cursors=>this.ledger.putCursor(OBSERVER_CURSORS,cursors),intervalMs,...(stopGraceMs!==undefined?{stopGraceMs}:{})});
   }
@@ -236,6 +246,7 @@ export class RoomService {
         }
         const registry=await joinParticipant(this.root,name,{harness:native.harness,session_id:native.sessionId},expected?{expectedPrevious:{harness:expected.harness as TargetSnapshot['harness'],session_id:expected.sessionId as string}}:{});
         const binding=registry[name]!;const registration={name,harness:binding.harness,sessionId:binding.session_id};
+        this.contextWarnings?.joined(binding.harness,binding.session_id);
         if(commitHandoff){
           commitHandoff();
           // The same session joined again with a fresh handoff: release what waited for it. Only deliveries already
@@ -390,6 +401,19 @@ export class RoomService {
   private postSystemNotice(body:string,registry:Registry,exclude:string|null=null):string|null {
     try{const result=this.enqueueSystemNotice(body,registry,exclude);this.publishSystemNotice(result);return result.message.id;}
     catch{return null;}
+  }
+  /** 013.03: one notice to everyone but the agent it is about. Serialized with requests, so the registry can't change meanwhile. */
+  private postContextWarning(participant:ParticipantState,body:(name:string)=>string,warned:WarnedFills):Promise<boolean> {
+    return this.serialized(async()=>{
+      const registry=await readRegistry(this.root);if(this.closed)return false;
+      const bound=new Map<string,string>(Object.entries(registry).map(([name,b])=>[`${b.harness}:${b.session_id}`,name] as const));
+      const name=bound.get(`${participant.harness}:${participant.sessionId}`);if(!name)return false;
+      const notice=this.ledger.transaction(()=>{
+        this.ledger.putCursor(CONTEXT_WARNED,Object.fromEntries(Object.entries(warned).filter(([scope])=>bound.has(scope))));
+        return this.enqueueSystemNotice(body(name),registry,name);
+      });
+      this.publishSystemNotice(notice);return true;
+    });
   }
   private scheduleKickExpiry():void {
     if(this.closed)return;

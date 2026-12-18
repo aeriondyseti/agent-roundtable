@@ -30,7 +30,9 @@ In:
 - **Ink TUI in its own pane:** room messages, broadcast by default and `@name` to target; participant state, usage
   and workspace; per-recipient delivery detail; `/pause` and `/resume`; the activity view of each agent's tool calls.
 - **Read-only observers:** Claude JSONL `usage` and Codex `token_count`, subscription usage per account, workspace
-  (model, cwd, git), transcripts for the activity view.
+  (model, cwd, git), transcripts for the activity view, and the compactions that both transcripts record.
+- **Compaction warning:** one notice to the others when an agent nears the context size at which it compacts; the size
+  is learned from recorded compactions, never from the model's limit.
 - **Onboarding:** a `/roundtable` skill for Claude (`.claude/skills/roundtable/SKILL.md`) and the Room section of `AGENTS.md`
   for Codex, plus the install recipe in `operations.md`.
 

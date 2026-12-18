@@ -173,6 +173,13 @@ export interface Delivery {
 export type Liveness = 'online' | 'offline' | 'rebind_needed' | 'unknown';
 export type Activity = 'idle' | 'busy' | 'waiting_permission' | 'unknown';
 
+/** One automatic compaction, as a transcript recorded it: the context size just before it, and the model in use. */
+export interface CompactionSample {
+  at: string;
+  tokens: number;
+  model: string;
+}
+
 export interface UsageSnapshot {
   source: 'claude-transcript' | 'codex-token-count' | 'agy-transcript';
   status: 'ok' | 'stale' | 'unavailable';
@@ -181,7 +188,22 @@ export interface UsageSnapshot {
   /** Cumulative token counters, when the source reports them. Never inferred. */
   cumulative: { input: number; output: number; cacheRead: number; cacheWrite: number } | null;
   /** Current context occupancy, only when the source supports it; percent only with a known limit. */
-  context: { usedTokens: number; limitTokens: number | null; percent: number | null } | null;
+  context: {
+    usedTokens: number;
+    limitTokens: number | null;
+    percent: number | null;
+    /** The size at which this agent compacts, learned or configured (013.03). null: not known; absent: an older service. */
+    compactsAt?: number | null;
+  } | null;
+  /** Compactions recorded in the transcript (013.03); absent when the source isn't read for them. */
+  compaction?: {
+    /** The model of the latest reading; null when the transcript doesn't name it. */
+    model: string | null;
+    /** When the latest compaction of any kind finished; null when none is recorded. */
+    lastAt: string | null;
+    /** The latest automatic ones, oldest first. Manual ones are left out: they can happen at any size. */
+    recentAutomatic: CompactionSample[];
+  };
   reason?: string;
 }
 

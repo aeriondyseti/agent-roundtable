@@ -1,9 +1,9 @@
 // Read-only usage observer (task 2.5). Never writes harness files (invariant 8); never reports usage it
 // didn't observe (invariant 3): missing sources are `unavailable`, old readings are `stale`.
 import { claudeTranscriptPaths, codexRolloutPath } from './locate.js';
-import { unhandledHarness, type Harness, type TargetSnapshot, type UsageSnapshot } from '../contracts/domain.js';
+import { unhandledHarness, type CompactionSample, type Harness, type TargetSnapshot, type UsageSnapshot } from '../contracts/domain.js';
 import { readNew, type TailCursor } from './jsonl-tail.js';
-import { parseClaudeRecord, parseCodexRecord, type TokenCounters } from './parsers.js';
+import { parseClaudeCompaction, parseClaudeRecord, parseCodexMark, parseCodexRecord, type TokenCounters } from './parsers.js';
 
 export interface UsageObserverOptions {
   /** `<claudeConfigDir>/projects` — one sub-directory per working directory, holding `<sessionId>.jsonl`. */
@@ -27,7 +27,20 @@ export interface UsageCursor {
   lastAt: string | null;
   /** Claude: last message id counted (streamed records repeat it on consecutive lines). */
   lastMessageId: string | null;
+  /** 013.03; absent in a cursor saved by an older service. */
+  compaction?: CompactionState;
 }
+
+interface CompactionState {
+  model: string | null;
+  lastAt: string | null;
+  recentAutomatic: CompactionSample[];
+  /** Codex: context readings since the current turn started. */
+  turnReadings: number;
+}
+
+/** Automatic compactions kept per transcript. */
+const RECENT_COMPACTIONS = 3;
 
 interface ContextReading {
   tokens: number;
@@ -42,6 +55,7 @@ interface FileState {
   lastAt: string | null;
   lastMessageId: string | null;
   seenIds: Set<string>;
+  compaction: CompactionState;
   sawUsage: boolean;
 }
 
@@ -107,6 +121,7 @@ export class UsageObserver {
             percent: latest.context.limit ? Math.round((latest.context.tokens / latest.context.limit) * 1000) / 10 : null,
           }
         : null,
+      compaction: { model: latest.compaction.model, lastAt: latest.compaction.lastAt, recentAutomatic: latest.compaction.recentAutomatic.map((c) => ({ ...c })) },
       ...(stale ? { reason: lastAt === null ? 'reading has no timestamp' : 'no new usage recently' } : {}),
     };
   }
@@ -123,6 +138,7 @@ export class UsageObserver {
         context: s.context ? { ...s.context } : null,
         lastAt: s.lastAt,
         lastMessageId: s.lastMessageId,
+        compaction: { ...s.compaction, recentAutomatic: s.compaction.recentAutomatic.map((c) => ({ ...c })) },
       };
     });
   }
@@ -136,6 +152,7 @@ export class UsageObserver {
         lastAt: c.lastAt,
         lastMessageId: c.lastMessageId,
         seenIds: new Set(c.lastMessageId ? [c.lastMessageId] : []),
+        compaction: c.compaction ? { ...c.compaction, recentAutomatic: c.compaction.recentAutomatic.map((s) => ({ ...s })) } : noCompaction(),
         sawUsage: c.lastAt !== null || c.context !== null || c.counters.output > 0 || c.counters.input > 0,
       });
     }
@@ -188,6 +205,8 @@ export class UsageObserver {
 }
 
 function applyClaude(state: FileState, record: unknown, limits: Readonly<Record<string, number>>): void {
+  const compacted = parseClaudeCompaction(record);
+  if (compacted) return noteCompaction(state, compacted.at, compacted.automatic);
   const parsed = parseClaudeRecord(record);
   if (!parsed) return;
   state.sawUsage = true;
@@ -196,6 +215,7 @@ function applyClaude(state: FileState, record: unknown, limits: Readonly<Record<
     state.seenIds.add(parsed.messageId);
   }
   state.lastMessageId = parsed.messageId;
+  state.compaction.model = parsed.model;
   if (parsed.sample.contextTokens !== null) {
     const known = parsed.model !== null && Object.hasOwn(limits, parsed.model) ? limits[parsed.model]! : null;
     state.context = { tokens: parsed.sample.contextTokens, limit: parsed.sample.contextLimit ?? known, at: parsed.sample.at };
@@ -204,16 +224,43 @@ function applyClaude(state: FileState, record: unknown, limits: Readonly<Record<
 }
 
 function applyCodex(state: FileState, record: unknown): void {
+  const mark = parseCodexMark(record);
+  if (mark) {
+    switch (mark.kind) {
+      case 'turn_started':
+        state.compaction.turnReadings = 0;
+        return;
+      case 'model':
+        state.compaction.model = mark.model;
+        return;
+      case 'compacted':
+        return noteCompaction(state, mark.at, state.compaction.turnReadings > 0);
+    }
+  }
   const sample = parseCodexRecord(record);
   if (!sample) return;
   state.sawUsage = true;
+  state.compaction.turnReadings += 1;
   state.counters = { ...sample.counters }; // cumulative total: latest wins
   if (sample.contextTokens !== null) state.context = { tokens: sample.contextTokens, limit: sample.contextLimit, at: sample.at };
   if (sample.at) state.lastAt = sample.at;
 }
 
+/** The size of an automatic compaction is the last context reading before it, so it compares with later readings. */
+function noteCompaction(state: FileState, at: string, automatic: boolean): void {
+  const c = state.compaction;
+  c.lastAt = at;
+  const tokens = state.context?.tokens ?? 0;
+  if (!automatic || tokens === 0 || c.model === null) return;
+  c.recentAutomatic = [...c.recentAutomatic, { at, tokens, model: c.model }].slice(-RECENT_COMPACTIONS);
+}
+
+function noCompaction(): CompactionState {
+  return { model: null, lastAt: null, recentAutomatic: [], turnReadings: 0 };
+}
+
 function freshState(path: string): FileState {
-  return { cursor: { path, offset: 0 }, counters: { ...ZERO }, context: null, lastAt: null, lastMessageId: null, seenIds: new Set(), sawUsage: false };
+  return { cursor: { path, offset: 0 }, counters: { ...ZERO }, context: null, lastAt: null, lastMessageId: null, seenIds: new Set(), compaction: noCompaction(), sawUsage: false };
 }
 
 function unavailable(source: UsageSnapshot['source'], reason: string): UsageSnapshot {
