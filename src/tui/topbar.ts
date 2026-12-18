@@ -27,7 +27,7 @@ export function livenessDot(l: ParticipantState['liveness']): { glyph: string; c
 export function stateDot(p: ParticipantState): { glyph: string; color: string } {
   const live = livenessDot(p.liveness);
   if (p.liveness !== 'online') return live;
-  if (p.activity === 'busy' || p.activity === 'waiting_permission') return { glyph: live.glyph, color: STATE_COLOR.warn };
+  if (p.compacting?.since || p.activity === 'busy' || p.activity === 'waiting_permission') return { glyph: live.glyph, color: STATE_COLOR.warn };
   if (p.activity === 'idle') return { glyph: live.glyph, color: STATE_COLOR.ok };
   return { glyph: live.glyph, color: 'gray' };
 }
@@ -38,6 +38,7 @@ export function activityLabel(p: ParticipantState): { text: string; color?: stri
   // An offline agent with queued deliveries needs attention (M8): those messages wait until it returns or is removed.
   if (p.liveness === 'offline') return p.pending > 0 ? { text: `offline${pending}`, color: 'yellow' } : { text: `offline${pending}` };
   if (p.liveness === 'rebind_needed') return { text: `rebind needed${pending}`, color: 'yellow' };
+  if (p.compacting?.since) return { text: `compacting${pending}`, color: 'yellow' };
   if (p.activity === 'waiting_permission') return { text: `needs approval${pending}`, color: 'yellow' };
   if (p.activity === 'unknown') return { text: `status unknown${pending}` };
   return { text: `${p.activity}${pending}` };

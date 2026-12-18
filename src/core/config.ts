@@ -93,6 +93,10 @@ export interface RoomConfig {
    * sat idle (Claude Code does after about 54 minutes), below its usual size, so the room doesn't learn from it.
    */
   compactionIdleMs: number;
+  /** 013.01: a reported compaction whose end nobody observes is settled after this long (the longest measured took 161 s). */
+  compactionLimitMs: number;
+  /** 013.01: `roundtable compaction-hook` gives up after this long, because the harness waits for it. */
+  compactionHookTimeoutMs: number;
   /** TUI: default layout, 'top' (top bar) or 'left' (side panel); a choice saved with /layout wins over it. */
   tuiLayout: string;
   /** TUI: left panel width in columns. */
@@ -189,6 +193,8 @@ export const DEFAULT_CONFIG: Readonly<RoomConfig> = Object.freeze({
   contextLimits: Object.freeze({ 'claude-opus-5-5': 1_000_000 }),
   compactionSizes: Object.freeze({}),
   compactionIdleMs: 30 * 60_000,
+  compactionLimitMs: 3 * 60_000,
+  compactionHookTimeoutMs: 5_000,
   tuiLayout: 'top',
   tuiPanelWidth: 34,
   tuiPanelBreakpoint: 90,
@@ -259,6 +265,8 @@ const ENV_KEYS: Record<keyof RoomConfig, string> = {
   contextLimits: 'ROUNDTABLE_CONTEXT_LIMITS',
   compactionSizes: 'ROUNDTABLE_COMPACTION_SIZES',
   compactionIdleMs: 'ROUNDTABLE_COMPACTION_IDLE_MS',
+  compactionLimitMs: 'ROUNDTABLE_COMPACTION_LIMIT_MS',
+  compactionHookTimeoutMs: 'ROUNDTABLE_COMPACTION_HOOK_TIMEOUT_MS',
   tuiLayout: 'ROUNDTABLE_TUI_LAYOUT',
   tuiPanelWidth: 'ROUNDTABLE_TUI_PANEL_WIDTH',
   tuiPanelBreakpoint: 'ROUNDTABLE_TUI_PANEL_BREAKPOINT',

@@ -40,6 +40,10 @@ scheme is semver; versions follow semver from the next release.
   notice that its replies may be slow and to wait for it to catch up. The room learns the size from compactions in the
   agents' transcripts, and `/who` shows it. Set the threshold in `/settings` (90% by default, 0 is off). New tunables:
   `ROUNDTABLE_COMPACTION_SIZES`, `ROUNDTABLE_COMPACTION_IDLE_MS` and `ROUNDTABLE_COMPACTION_WARNING_PERCENT` (013.03).
+- `/who`, `roundtable who` and `roundtable_who` show an agent that is compacting its context, and since when. This needs two hooks in
+  your Claude Code or Codex configuration, which run the new `roundtable compaction-hook` command; the entries are in
+  `docs/reference/operations.md`. Without them, the state is shown as unknown. New tunables:
+  `ROUNDTABLE_COMPACTION_LIMIT_MS` and `ROUNDTABLE_COMPACTION_HOOK_TIMEOUT_MS` (013.01).
 
 ### Changed
 

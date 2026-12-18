@@ -50,6 +50,30 @@ test('six participants: the top bar shows what fits and points to /who for the r
   for (const n of names) assert.match(who, new RegExp(n));
 });
 
+test('/who says who is compacting and since when, in the narrowest pane of either layout', async () => {
+  const at = new Date(2026, 11, 18, 10, 5).toISOString();
+  const workspace = { model: 'a-model-with-a-long-name', cwd: 'X:/some/long/folder/name', git: null, observedAt: at } as unknown as NonNullable<ParticipantState['workspace']>;
+  for (const [layout, width] of [['top', 60], ['left', 90]] as const) {
+    const src = new FakeRoomSource({ participants: [
+      agent('astra', { workspace, compacting: { since: at } }), agent('claude', { workspace, compacting: { since: null } }),
+      agent('nova', { compacting: { ended: { startedAt: at, at, by: 'time_limit' } } }), agent('orion', { workspace }),
+    ] });
+    const ui = render(<App source={src} humanName="Kevin" layout={layout} width={width} height={30} />);
+    await waitFor(() => plain(ui.lastFrame()), /orion/);
+    ui.stdin.write('/who');
+    await new Promise((r) => setTimeout(r, 30));
+    ui.stdin.write('\r');
+    const who = (await waitFor(() => plain(ui.lastFrame()), /Participants \(4\)/)).split('\n');
+    const top = who.findIndex((l) => l.includes('Participants (4)'));
+    const below = (name: string) => who[who.findIndex((l, i) => i > top && l.includes(` ${name} `) && l.includes('codex')) + 1]!;
+    assert.match(below('astra'), /    compacting since 10:05 · a-model/, `${layout} ${width}`);
+    assert.doesNotMatch(below('claude'), /compact/);
+    assert.match(below('nova'), /    compaction end not seen/);
+    assert.match(below('orion'), /    compacting unknown/);
+    cleanup();
+  }
+});
+
 test('narrow terminals keep the participant summary in the header', async () => {
   const src = new FakeRoomSource({ participants: [agent('astra'), agent('claude', { liveness: 'offline' })] });
   const ui = render(<App source={src} humanName="Kevin" width={70} height={16} />);

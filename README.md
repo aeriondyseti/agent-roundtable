@@ -82,6 +82,9 @@ has been idle for about an hour, because those happen at any size. Until it has 
 size yourself, start the service with `ROUNDTABLE_COMPACTION_SIZES="model=tokens"`. To change the threshold or turn the
 warning off (0), use `/settings`. agy agents get no warning, because the room can't read their context use.
 
+With two hooks that you add to Claude Code and Codex, the room also shows when an agent is compacting, and since when. See
+"Compaction hooks" in `docs/reference/operations.md`.
+
 ## Plan usage
 
 The top bar (or the left panel: `/layout`) shows each agent as a chip (status, context usage, model and branch), and below that the subscription usage for each account, shown once per account and never summed across agents: the **5h** and **weekly** windows with reset times, plus any model-specific weekly limit Claude reports (e.g. **Fable weekly**). A value the provider doesn't report shows as `—`, never `0`; an old or failed reading is marked `(stale)`; a missing source says why.

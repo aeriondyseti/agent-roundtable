@@ -11,8 +11,9 @@ import { HUMAN, SYSTEM, isHarness, isValidParticipantName, type Delivery, type H
 import { MAX_FRAME_BYTES, type ClientKind, type RequestFrame, type RoomEvent } from '../../contracts/ipc.js';
 import { RoomError } from '../../contracts/errors.js';
 import { loadConfig } from '../config.js';
-import { integer, nativeEvidence, optionalText, record, requireHuman, resolveCaller, text } from './validation.js';
+import { hookEvidence, integer, nativeEvidence, optionalText, record, requireHuman, resolveCaller, text } from './validation.js';
 import { ParticipantMonitor, type MonitorDeps } from './monitor.js';
+import { CompactionStates, type CompactingByScope } from './compaction-state.js';
 import { ContextWarnings, type LearnedSizes, type WarnedFills } from './context-warning.js';
 import { ActivityService } from './activity.js';
 import { AccountMonitor } from './accounts.js';
@@ -26,6 +27,7 @@ const OBSERVER_CURSORS='usage-observer';
 const ACTIVITY_CURSORS='activity-reader';
 const COMPACTION_SIZES='compaction-sizes';
 const CONTEXT_WARNED='context-warned';
+const COMPACTING='compacting';
 
 /** A stream's harness, as sent; an unknown value is refused, never coerced to another harness. */
 function streamHarness(value: unknown): Harness {
@@ -45,9 +47,14 @@ export class RoomService {
   private closed=false;
   private monitor: ParticipantMonitor|null=null;
   private contextWarnings: ContextWarnings|null=null;
+  private readonly compactions: CompactionStates;
+  private compactionTimer:NodeJS.Timeout|null=null;
+  /** The time limit settles nothing before this moment (epoch ms). */
+  private compactionLimitFrom=0;
   private activity: ActivityService|null=null;
   private accounts: AccountMonitor|null=null;
-  constructor(readonly root: string, private readonly adapters:DeliveryAdapter[] = [],private readonly options:{sendHoldMs?:number}={}) { this.settings=new RoomSettings(root);this.ledger = new Ledger(root);this.inbox=new InboxStore(this.ledger);this.dispatcher=new Dispatcher(root,this.ledger,adapters,event=>this.publish(event),(scope,messageId)=>this.inbox.envelopeToken(scope,messageId)); }
+  constructor(readonly root: string, private readonly adapters:DeliveryAdapter[] = [],private readonly options:{sendHoldMs?:number}={}) { this.settings=new RoomSettings(root);this.ledger = new Ledger(root);this.inbox=new InboxStore(this.ledger);this.dispatcher=new Dispatcher(root,this.ledger,adapters,event=>this.publish(event),(scope,messageId)=>this.inbox.envelopeToken(scope,messageId));
+    this.compactions=new CompactionStates({load:()=>this.ledger.cursor<CompactingByScope>(COMPACTING),save:states=>this.ledger.putCursor(COMPACTING,states),limitMs:loadConfig().compactionLimitMs,now:()=>new Date()}); }
   /** Keep participant liveness/activity/usage current (opt-in: production enables it; tests stay hermetic). */
   /** With a workspace provider, every participant reports workspace (null = not observed yet), so /who can say so. */
   private workspaceEnabled=false;
@@ -59,7 +66,7 @@ export class RoomService {
       percent:async()=>(await this.settings.get()).effective.compactionWarningPercent,
       notify:(p,body,warned)=>this.postContextWarning(p,body,warned)});
     this.monitor=new ParticipantMonitor({participants:()=>this.participants(),adapters:this.adapters,observer,...(workspace?{workspace}:{}),
-      annotate:state=>warnings.annotate(state),observed:state=>warnings.observed(state),
+      annotate:state=>this.withCompacting(warnings.annotate(state)),observed:state=>warnings.observed(state),
       save:state=>this.ledger.putParticipant(state),publish:participant=>this.publish({type:'participant.updated',participant}),
       loadCursors:()=>this.ledger.cursor<ObserverCursor[]>(OBSERVER_CURSORS)??[],saveCursors:cursors=>this.ledger.putCursor(OBSERVER_CURSORS,cursors),intervalMs,...(stopGraceMs!==undefined?{stopGraceMs}:{})});
   }
@@ -107,8 +114,10 @@ export class RoomService {
     try{await this.reconcile();}catch(error){console.error(`roundtable: startup delivery repair skipped: ${error instanceof Error?error.message:String(error)}`);}
     await this.recoverKickProposals();this.serviceStarted=true;
     this.dispatcher.start();this.monitor?.start();this.activity?.start();this.accounts?.start();
+    // After a restart, the first observations may still find a compaction's end in the transcript: let them go first.
+    this.compactionLimitFrom=Date.now()+loadConfig().participantRefreshMs;this.scheduleCompactionLimit();
   }
-  async close():Promise<void>{this.closed=true;this.serviceStarted=false;if(this.kickTimer)clearTimeout(this.kickTimer);await Promise.all([this.accounts?.stop(),this.activity?.stop(),this.monitor?.stop()]);await this.dispatcher.stop();this.ledger.close();}
+  async close():Promise<void>{this.closed=true;this.serviceStarted=false;if(this.kickTimer)clearTimeout(this.kickTimer);if(this.compactionTimer)clearTimeout(this.compactionTimer);await Promise.all([this.accounts?.stop(),this.activity?.stop(),this.monitor?.stop()]);await this.dispatcher.stop();this.ledger.close();}
   onEvent(listener: (event:RoomEvent)=>void): ()=>void { this.listeners.add(listener);return ()=>this.listeners.delete(listener); }
   publish(event:RoomEvent): void { for(const listener of this.listeners)listener(event); }
   /** Rename spans a registry write and a ledger relabel. Serialize room requests
@@ -116,7 +125,7 @@ export class RoomService {
    * recipient after the final relabel pass.
    */
   async handle(request:RequestFrame, client:ClientKind): Promise<unknown> {
-    if(!['send','guarded_send','rename','kick','join','retry','pause','resume','withdraw','inbox','who'].includes(request.method))return this.handleOne(request,client);
+    if(!['send','guarded_send','rename','kick','join','retry','pause','resume','withdraw','inbox','who','compaction_report'].includes(request.method))return this.handleOne(request,client);
     return this.serialized(()=>this.handleOne(request,client));
   }
   private async serialized<T>(work:()=>Promise<T>):Promise<T> {
@@ -261,6 +270,16 @@ export class RoomService {
         const state=(await this.participants()).find(participant=>participant.name===name)!;
         this.ledger.putParticipant(state);this.publish({type:'participant.updated',participant:state});void this.dispatcher.kick();void this.monitor?.refresh(name);
         return {registration,created:!prior[name],rebound:!!prior[name]&&(prior[name].harness!==binding.harness||prior[name].session_id!==binding.session_id)};
+      }
+      case 'compaction_report': {
+        if(client!=='cli')throw new RoomError('bad_request','Compaction reports come from the compaction-hook command.');
+        const native=hookEvidence(p.native);const phase=p.phase;
+        if(phase!=='start'&&phase!=='end')throw new RoomError('bad_request','phase must be start or end.');
+        const registry=await readRegistry(this.root);
+        if(!Object.values(registry).some(b=>b.harness===native.harness&&b.session_id===native.sessionId))return{recorded:false};
+        const scope=`${native.harness}:${native.sessionId}`;
+        if(phase==='start')this.compactions.started(scope);else this.compactions.ended(scope);
+        this.scheduleCompactionLimit();await this.publishCompacting([scope]);return{recorded:true};
       }
       case 'rename': {
         const registry=await readRegistry(this.root);
@@ -415,6 +434,40 @@ export class RoomService {
       this.publishSystemNotice(notice);return true;
     });
   }
+  /** 013.01: what the hooks reported, with an end that the transcript recorded and no hook did. */
+  private withCompacting(state:ParticipantState):ParticipantState {
+    const scope=`${state.harness}:${state.sessionId}`;const lastAt=state.usage?.compaction?.lastAt;
+    if(lastAt)this.compactions.recorded(scope,lastAt);
+    const compacting=this.compactions.get(scope);
+    // In place: the monitor compares states as text, and a moved key would be news on every pass.
+    if(compacting)return{...state,compacting};
+    const {compacting:_,...rest}=state;return rest;
+  }
+  /** The change is saved already: showing it is best effort and never becomes the hook's error. */
+  private async publishCompacting(scopes:readonly string[]):Promise<void> {
+    try{
+      for(const participant of await this.participants()){
+        if(this.closed)return;
+        if(!scopes.includes(`${participant.harness}:${participant.sessionId}`))continue;
+        this.ledger.putParticipant(participant);this.publish({type:'participant.updated',participant});
+      }
+    }catch(error){console.error(`roundtable: participant display refresh skipped after a compaction report: ${error instanceof Error?error.message:String(error)}`);}
+  }
+  private scheduleCompactionLimit():void {
+    if(this.compactionTimer)clearTimeout(this.compactionTimer);
+    this.compactionTimer=null;const next=this.closed?null:this.compactions.nextLimit();if(!next)return;
+    this.compactionTimer=setTimeout(()=>{
+      void this.serialized(async()=>{
+        if(this.closed)return;
+        const over=this.compactions.expire();this.scheduleCompactionLimit();await this.publishCompacting(over);
+      }).catch(error=>{
+        console.error(`roundtable: compaction time limit check failed; trying again: ${error instanceof Error?error.message:String(error)}`);
+        // A failed save must not leave an agent compacting for good. The delay keeps a lasting failure from spinning.
+        this.compactionLimitFrom=Date.now()+loadConfig().participantRefreshMs;this.scheduleCompactionLimit();
+      });
+    },Math.max(this.compactionLimitFrom,next.getTime())-Date.now());
+    this.compactionTimer.unref();
+  }
   private scheduleKickExpiry():void {
     if(this.closed)return;
     if(this.kickTimer)clearTimeout(this.kickTimer);
@@ -536,9 +589,10 @@ export class RoomService {
       this.ledger.removeParticipant(stale.name);this.publish({type:'participant.removed',name:stale.name});
     }
     return Object.entries(registry).map(([name,binding])=>{
+      const compacting=this.compactions.get(`${binding.harness}:${binding.session_id}`);
       const saved=previous.find(p=>p.name===name&&p.harness===binding.harness&&p.sessionId===binding.session_id);
       return {name,harness:binding.harness,sessionId:binding.session_id,inbox:this.inboxDisplay(`${binding.harness}:${binding.session_id}`),liveness:saved?.liveness??'unknown',livenessCheckedAt:saved?.livenessCheckedAt??null,
-        activity:saved?.activity??'unknown',pending:queued.filter(d=>d.recipient===name).length,usage:saved?.usage??null,...(this.workspaceEnabled?{workspace:saved?.workspace??null}:saved?.workspace!==undefined?{workspace:saved.workspace}:{})};
+        activity:saved?.activity??'unknown',...(compacting?{compacting}:{}),pending:queued.filter(d=>d.recipient===name).length,usage:saved?.usage??null,...(this.workspaceEnabled?{workspace:saved?.workspace??null}:saved?.workspace!==undefined?{workspace:saved.workspace}:{})};
     });
   }
 }

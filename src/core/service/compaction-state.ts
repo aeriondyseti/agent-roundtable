@@ -1,0 +1,81 @@
+// 013.01: who is compacting now. The room learns it only from the harness's own hooks (`roundtable compaction-hook`):
+// a session that has never reported is unknown, never "not compacting" (invariant 3). A compaction always ends: by the
+// harness's report, by the record in its transcript, or by the time limit, and the state keeps which. The limit only
+// means that the room stopped waiting: whether the agent still compacts is then unknown, and a later end replaces it.
+import type { CompactingState, CompactionEnd } from '../../contracts/domain.js';
+
+/** The state of each native binding that has reported, the latest report last. */
+export type CompactingByScope = Record<string, CompactingState>;
+
+/** Bindings kept. Those of agents that left count too: the same session can join again. */
+const KEEP = 100;
+
+export interface CompactionStatesDeps {
+  load(): CompactingByScope | null;
+  save(states: CompactingByScope): void;
+  /** A compaction with no end in sight is settled this long after it started. */
+  limitMs: number;
+  now(): Date;
+}
+
+export class CompactionStates {
+  private states: CompactingByScope;
+
+  constructor(private readonly deps: CompactionStatesDeps) {
+    this.states = deps.load() ?? {};
+  }
+
+  /** undefined: not known, because this session has never reported. */
+  get(scope: string): CompactingState | undefined {
+    return this.states[scope];
+  }
+
+  started(scope: string): void {
+    this.put(scope, { ...this.states[scope], since: this.deps.now().toISOString() });
+  }
+
+  ended(scope: string): void {
+    // The transcript's record got there first: it ended once.
+    if (this.states[scope]?.since === null) return;
+    this.settle(scope, this.deps.now().toISOString(), 'report');
+  }
+
+  /** The transcript records a compaction when it finishes: one recorded after this one started is its end. */
+  recorded(scope: string, at: string): void {
+    const start = this.openStart(scope);
+    if (start && Date.parse(at) >= Date.parse(start)) this.settle(scope, at, 'transcript');
+  }
+
+  /** Stop waiting for what has passed the time limit. Returns the bindings concerned. */
+  expire(): string[] {
+    const now = this.deps.now();
+    const over = Object.entries(this.states).flatMap(([scope, s]) => (s.since && Date.parse(s.since) + this.deps.limitMs <= now.getTime() ? [scope] : []));
+    for (const scope of over) this.settle(scope, now.toISOString(), 'time_limit');
+    return over;
+  }
+
+  /** When the next compaction in progress reaches the time limit; null when none is in progress. */
+  nextLimit(): Date | null {
+    const starts = Object.values(this.states).flatMap((s) => (s.since ? [Date.parse(s.since)] : []));
+    return starts.length ? new Date(Math.min(...starts) + this.deps.limitMs) : null;
+  }
+
+  /** The start of a compaction whose end hasn't been seen, in progress or past the limit. */
+  private openStart(scope: string): string | null {
+    const state = this.states[scope];
+    return (state?.since === undefined ? state?.ended?.startedAt : state.since) ?? null;
+  }
+
+  private settle(scope: string, at: string, by: CompactionEnd['by']): void {
+    const startedAt = this.openStart(scope);
+    const ended: CompactionEnd = { ...(startedAt ? { startedAt } : {}), at, by };
+    this.put(scope, by === 'time_limit' ? { ended } : { since: null, ended });
+  }
+
+  private put(scope: string, state: CompactingState): void {
+    const others = Object.entries(this.states).filter(([s]) => s !== scope);
+    const next = Object.fromEntries([...others, [scope, state]].slice(-KEEP));
+    this.deps.save(next);
+    this.states = next;
+  }
+}

@@ -42,6 +42,7 @@ import { detailLines } from './detail.js';
 import { ActivityPane } from './activity.js';
 import { SettingsPane } from './settings.js';
 import { pageOf, rowsOf, type DrawOverlay, type Rows } from './overlay.js';
+import { compactingText } from '../presentation/compacting.js';
 import { kickText, renameNoop, renameText } from '../presentation/lifecycle.js';
 import { accountLines, activityLabel, livenessDot, participantLines, workspaceDetail } from './topbar.js';
 import { leftPanelFits, leftPanelMinCols, sidePanelLines, type TuiLayout } from './sidepanel.js';
@@ -1184,15 +1185,21 @@ function whoRows(participants: readonly ParticipantState[], width: number): Rows
       label.text === 'usage n/a'
         ? `usage n/a${p.usage?.reason ? ` (${p.usage.reason})` : ''}`
         : `${label.text.replace(/\?$/, '')} · ${p.usage?.status === 'stale' ? 'stale, ' : ''}updated ${relativeTime(p.usage?.observedAt ?? null)}`;
-    const compaction = compactionLabel(p.usage);
+    // On the second line, which has room for the start time in the narrowest pane. An unknown state alone isn't worth a row.
+    const compacting = compactingText(p);
+    const secondLine = p.workspace !== undefined || (p.compacting !== undefined && compacting !== null);
+    const details = [usage, compactionLabel(p.usage), secondLine ? null : compacting].filter((d) => d !== null).join(' · ');
     add(`agent/${p.name}`, [
       { text: `${dot.glyph} `, color: dot.color },
       { text: sanitize(p.name).padEnd(18), color: colorFor(p.name), bold: true },
       { text: p.harness.padEnd(8), dim: true },
       { text: status.text.padEnd(26), color: status.color, dim: status.color === undefined },
-      { text: sanitize(compaction ? `${usage} · ${compaction}` : usage), dim: true },
+      { text: sanitize(details), dim: true },
     ]);
-    if (p.workspace !== undefined) add(`workspace/${p.name}`, [{ text: `    ${p.workspace?.model ? `${sanitize(p.workspace.model)} · ` : ''}${workspaceDetail(p.workspace)}`, dim: true }]);
+    if (secondLine) {
+      const workspace = p.workspace === undefined ? null : `${p.workspace?.model ? `${sanitize(p.workspace.model)} · ` : ''}${workspaceDetail(p.workspace)}`;
+      add(`second/${p.name}`, [{ text: `    ${[compacting, workspace].filter((d) => d !== null).join(' · ')}`, dim: true }]);
+    }
   }
   add('close', [{ text: ' ' }], [{ text: 'Esc to close', dim: true }]);
   return rows;

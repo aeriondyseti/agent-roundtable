@@ -8,6 +8,7 @@ import type { Harness, MessageWithDeliveries, ParticipantState } from '../contra
 import { RoomError, toErrorInfo } from '../contracts/errors.js';
 import type { Caller, Method, Params, Result } from '../contracts/ipc.js';
 import { formatMessages, guardedSendText, inboxPageText, withdrawText } from '../presentation/crossing.js';
+import { compactingText } from '../presentation/compacting.js';
 import { kickText, renameText } from '../presentation/lifecycle.js';
 import {deliveryDetail} from '../presentation/delivery.js';
 import { loadConfig } from '../core/config.js';
@@ -424,7 +425,8 @@ function sendSummary(result: MessageWithDeliveries & { deduplicated: boolean }, 
 function formatWho(participants: ParticipantState[], paused: boolean): string {
   const lines = participants.map((p) => {
     const status = p.liveness === 'online' ? p.activity : p.liveness.replace('_', ' ');
-    return `- ${p.name} (${p.harness}): ${status}${p.pending ? `, ${p.pending} queued` : ''}`;
+    const compacting = compactingText(p);
+    return `- ${p.name} (${p.harness}): ${status}${compacting ? `, ${compacting}` : ''}${p.pending ? `, ${p.pending} queued` : ''}`;
   });
   return [`Participants (${participants.length})${paused ? ' — the room is PAUSED; deliveries are held' : ''}:`, ...lines, '- human: Kevin (address as "human")'].join('\n');
 }
