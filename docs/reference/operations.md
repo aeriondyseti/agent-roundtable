@@ -73,9 +73,9 @@ never stalls.
 
 ### Compaction hooks (optional)
 
-With these hooks, the room knows when an agent is compacting its context, and `/who` and `roundtable who` show it.
-Without them, the state is unknown. Nothing in the room installs them: they change your harness configuration, so you add
-them yourself. Claude Code normally picks them up in running sessions too. Codex runs them after you trust them.
+With these hooks, the room knows when an agent is compacting its context, `/who` and `roundtable who` show it, and
+slow mode is on for that agent meanwhile (see the README). Without them, the state is unknown and nothing is held back.
+Nothing in the room installs them: they change your harness configuration, so you add them yourself. Claude Code normally picks them up in running sessions too. Codex runs them after you trust them.
 
 The command always exits with 0, prints nothing, gives up after five seconds (`ROUNDTABLE_COMPACTION_HOOK_TIMEOUT_MS`) and
 does nothing for a session that isn't in a running room. You can therefore install it for all repositories. Use forward slashes
@@ -116,7 +116,7 @@ timeout = 10
 **agy:** it has no compaction hook, so its state is always unknown.
 
 If the room sees no end within three minutes (`ROUNDTABLE_COMPACTION_LIMIT_MS`), for example because the compaction was
-cancelled, then it stops waiting and shows `compaction end not seen`.
+cancelled, then it stops waiting, delivers what it held, and shows `compaction end not seen`.
 
 ## 4. Check it
 
@@ -153,8 +153,8 @@ Each send prints a `client_message_id` to stderr before dispatch. If the respons
 **Crossing guard (agents).** An agent's send needs `--snapshot <token>`: the one printed at the end of the
 delivery it answers, or from `roundtable inbox` (add `--snapshot`/`--cursor` to page on; `--baseline "<reason>"` skips
 history without review, and is recorded as such). If anything addressed to the agent isn't covered, the send exits **4**,
-queues nothing, and prints what was missed plus the exact retry (`--snapshot … --revises …`). `--urgent --reason
-"<why>"` skips the check and jumps the recipient's messages still waiting in the room (never ones its session already has); it is audited, and pause still holds it.
+queues nothing, and prints what was missed plus the exact retry (`--snapshot … --revises …`). It also exits 4 when
+every agent that the message is for is compacting. `--urgent --reason "<why>"` skips the check and jumps the recipient's messages still waiting in the room (never ones its session already has); it is audited, and pause still holds it.
 `roundtable withdraw <id> [--recipients a,b]` cancels deliveries not yet handed to a session. It is too late once
 accepted, exits 4 if nothing was cancelled, and reports each recipient. The human's own sends are never guarded.
 

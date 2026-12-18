@@ -33,8 +33,8 @@ const logOf = (name) => join(root, `${name}.log`).replaceAll('\\', '/');
 const witnessed = (name) => (existsSync(logOf(name)) ? readFileSync(logOf(name), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
 const commands = (name) => [command, `node ${witness} ${logOf(name)}`];
 
-const READ = 'Read the files f0.txt, f1.txt, f2.txt and f3.txt in the current folder completely, one per step. Then say DONE.';
-const DELEGATE = `Start one subagent with this task: '${READ}' Read nothing yourself. Wait for it, then say DONE.`;
+const READ = 'Read the files f0.txt, f1.txt, f2.txt and f3.txt in the current folder completely, one per step, and show the whole text (if your tool takes max_output_tokens, set it to 20000). Then say DONE.'; // a cut-off read never fills the context
+const DELEGATE = `Start one subagent with this task, word for word: '${READ}' Read nothing yourself. Wait for it, then say DONE.`;
 const client = await RoomClient.connect(root, { client: 'tui' });
 const seen = new Map(); // name -> the compacting states the room published, in order
 client.onEvent((e) => {
@@ -45,6 +45,7 @@ client.onEvent((e) => {
   seen.set(e.participant.name, states);
 });
 await client.request('subscribe', {});
+await client.request('pause', { caller: { kind: 'human' } }); // the notices of slow mode must not reach the other runs
 const SOURCE = { claude: 'claude-ancestry', codex: 'codex-env' };
 function join2(name, harness, sessionId) {
   if (!SOURCE[harness]) throw new Error(`no identity source for ${harness}`);
@@ -134,6 +135,7 @@ async function codexManual(name) {
 }
 
 let failed = false;
+const reported = new Set(); // harnesses with an end that came from the hook: the transcript may show a single one first
 try {
   console.log('room', root);
   const runs = { 'claude-main': claude('claude-main', READ), 'claude-sub': claude('claude-sub', DELEGATE), 'codex-main': codex('codex-main', READ), 'codex-sub': codex('codex-sub', DELEGATE), 'codex-manual': codexManual('codex-manual') };
@@ -141,9 +143,15 @@ try {
     const { code, tail } = await running;
     const states = (seen.get(name) ?? []).map((s) => JSON.parse(s));
     const seenByHooks = witnessed(name);
-    const ok = name.endsWith('-sub') ? states.length === 0 && seenByHooks.some((w) => w.subagent && w.event === 'PostCompact') && seenByHooks.every((w) => w.subagent) : states.length >= 2 && states.every((s, i) => (i % 2 === 0 ? s.since !== null : s.since === null && s.ended.by !== 'time_limit')) && states.some((s) => s.ended?.by === 'report');
+    const ok = name.endsWith('-sub') ? states.length === 0 && seenByHooks.some((w) => w.subagent && w.event === 'PostCompact') && seenByHooks.every((w) => w.subagent) : states.length >= 2 && states.every((s, i) => (i % 2 === 0 ? s.since !== null : s.since === null && s.ended.by !== 'time_limit'));
+    for (const s of states) if (s.ended?.by === 'report') reported.add(name.split('-')[0]);
     failed ||= !ok;
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${states.length} state changes, hooks ran for ${seenByHooks.filter((w) => w.subagent).length} subagent and ${seenByHooks.filter((w) => !w.subagent).length} main events (${[...new Set(seenByHooks.map((w) => w.trigger))]})${ok ? '' : `\n${tail}`}`);
+  }
+  for (const harness of ['claude', 'codex']) {
+    const ok = reported.has(harness);
+    failed ||= !ok;
+    console.log(`${ok ? 'ok  ' : 'FAIL'} ${harness}: at least one end came from its hook`);
   }
 } finally {
   await client.request('shutdown', { caller: { kind: 'human' } }).catch((e) => console.error('scratch room shutdown failed:', e.message));

@@ -51,9 +51,11 @@ test('a compaction ends by its report, by its transcript record or by the limit,
   c.started('claude:b');
   assert.equal(c.nextLimit()!.toISOString(), at(380));
   store.now = 379;
-  assert.deepEqual(c.expire(), []);
+  c.expire();
+  assert.deepEqual(c.inProgress(), ['claude:a', 'claude:b']);
   store.now = 380;
-  assert.deepEqual(c.expire(), ['claude:a']);
+  c.expire();
+  assert.deepEqual(c.inProgress(), ['claude:b']);
   assert.deepEqual(c.get('claude:a'), { ended: { startedAt: at(200), at: at(380), by: 'time_limit' } }, 'whether it still compacts is not known');
   assert.deepEqual(create().get('claude:b'), { since: at(300) }, 'kept across a restart');
   assert.equal(create().nextLimit()!.toISOString(), at(480));
@@ -117,6 +119,10 @@ test('integration: reports change only what the room shows, survive a restart, a
     assert.deepEqual((await who('a')).compacting, started, 'a restart keeps it');
     ends.set(A, new Date(Date.now() + 1000).toISOString());
     await until('a', (by) => by === 'transcript');
+    const notices = (await room.client.request('read', {})).items.filter((i) => i.message.kind === 'system');
+    assert.equal(notices.length, 1, 'the others are told, once (013.02)');
+    assert.match(notices[0]!.message.body, /^a has finished compacting/);
+    assert.deepEqual(notices[0]!.deliveries.map((d) => d.recipient), ['b']);
 
     await room.client.request('compaction_report', { native: hook(B), phase: 'start' });
     await room.client.request('compaction_report', { native: hook(B), phase: 'end' });

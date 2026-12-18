@@ -1,4 +1,4 @@
-import type { Delivery, Harness, RoomMessage, UnavailableReason } from '../../contracts/domain.js';
+import type { Delivery, Harness, RoomMessage, TargetSnapshot, WaitingReason } from '../../contracts/domain.js';
 import { isSubmitResult, type DeliveryAdapter, type SubmitResult } from '../../contracts/adapter.js';
 import type { RoomEvent } from '../../contracts/ipc.js';
 import { RoomError } from '../../contracts/errors.js';
@@ -12,7 +12,7 @@ export class Dispatcher {
  private adapters=new Map<Harness,DeliveryAdapter>();private workers=new Map<string,Promise<void>>();
  private timer:NodeJS.Timeout|null=null;private stopped=false;private scheduling=false;private started=false;
  private holdTimer:NodeJS.Timeout|null=null;private holdWakeAt=0;
- constructor(private root:string,private ledger:Ledger,adapters:DeliveryAdapter[],private emit:(event:RoomEvent)=>void,private snapshotFor?:(scope:string,messageId:string|string[])=>string){for(const adapter of adapters)this.adapters.set(adapter.harness,adapter);}
+ constructor(private root:string,private ledger:Ledger,adapters:DeliveryAdapter[],private emit:(event:RoomEvent)=>void,private snapshotFor?:(scope:string,messageId:string|string[])=>string,private compacting?:(target:TargetSnapshot)=>boolean){for(const adapter of adapters)this.adapters.set(adapter.harness,adapter);}
  start():void {
   if(this.started)return;this.started=true;this.recover();this.timer=setInterval(()=>{void this.kick();},loadConfig().dispatchPollMs);this.timer.unref();void this.kick();
  }
@@ -77,7 +77,8 @@ export class Dispatcher {
  }
  private async run(name:string,selected:(d:Delivery[])=>void):Promise<void>{
   while(!this.stopped){
-   const next=this.ledger.queued(name).find(d=>!d.held);if(!next)return;selected([next]);
+   for(const d of this.ledger.queued(name))if(!d.held&&this.waitsForCompaction(d))this.wait(d,'compacting');
+   const next=this.head(name);if(!next)return;selected([next]);
    const eligibleAt=next.notBefore?Date.parse(next.notBefore):0;
    if(eligibleAt>Date.now()){this.wakeAt(eligibleAt);return;}
    const registry=await readRegistry(this.root);const binding=registry[name];
@@ -99,7 +100,8 @@ export class Dispatcher {
    const current=this.ledger.findDelivery(next.messageId,name);if(!current||current.state!=='queued'||current.held)continue;
    // Urgent work may have arrived during the asynchronous native probe. Claim
    // the current lane head, not the stale selection from before that await.
-   if(this.ledger.queued(name).find(d=>!d.held)?.messageId!==current.messageId)continue;
+   // A compaction may have begun too: then this delivery isn't the head any more.
+   if(this.head(name)?.messageId!==current.messageId)continue;
    const refreshedDeadline=Date.parse(current.notBefore??'');
    if(refreshedDeadline>Date.now()){this.wakeAt(refreshedDeadline);return;}
    if(probe.liveness==='offline'||probe.liveness==='rebind_needed'){
@@ -110,7 +112,7 @@ export class Dispatcher {
    if(current.burst&&!current.attempts.length){
     const pending=this.ledger.queued(name);const start=pending.findIndex(d=>d.messageId===current.messageId);
     for(const candidate of pending.slice(start+1)){
-     if(candidate.held||candidate.burst?.id!==current.burst.id||candidate.attempts.length||candidate.target.harness!==current.target.harness||candidate.target.sessionId!==current.target.sessionId)break;
+     if(candidate.held||this.waitsForCompaction(candidate)||candidate.burst?.id!==current.burst.id||candidate.attempts.length||candidate.target.harness!==current.target.harness||candidate.target.sessionId!==current.target.sessionId)break;
      batch.push(candidate);
     }
    }
@@ -152,7 +154,12 @@ export class Dispatcher {
    if(result.status==='unavailable')return;
   }
  }
- private wait(delivery:Delivery,reason:UnavailableReason):void {
+ /** What this recipient may get next. While it compacts, that is only a stop request (013.02). */
+ private head(name:string):Delivery|undefined {return this.ledger.queued(name).find(d=>!d.held&&!this.waitsForCompaction(d));}
+ private waitsForCompaction(delivery:Delivery):boolean {
+  return !!this.compacting?.(delivery.target)&&this.ledger.read(delivery.messageId).message.kind!=='stop_request';
+ }
+ private wait(delivery:Delivery,reason:WaitingReason):void {
   if(delivery.waiting===reason)return;
   this.change(delivery,d=>{d.waiting=reason;if(reason==='rebind_needed')d.held=true;});
  }

@@ -74,6 +74,7 @@ export function deliveryMark(d: Pick<Delivery, 'state' | 'held' | 'waiting'> & P
   if (d.state === 'withdrawn' && d.withdrawalCause === 'kick') return { glyph: '⊘', color: 'gray', label: 'kicked' };
   if (d.state === 'queued' && d.held) return { glyph: '⏸', color: 'yellow', label: 'held' };
   if (d.state === 'queued' && d.waiting === 'offline') return { glyph: '⋯', color: 'yellow', label: 'offline' };
+  if (d.state === 'queued' && d.waiting === 'compacting') return { glyph: '⋯', color: 'yellow', label: 'compacting' };
   if (d.state === 'queued' && d.waiting === 'rebind_needed') return { glyph: '⚠', color: 'yellow', label: 'rebind needed' };
   switch (d.state) {
     case 'withdrawn':

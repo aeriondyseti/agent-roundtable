@@ -36,6 +36,13 @@ In:
 - **Compacting state:** `roundtable compaction-hook`, run by the harness's own `PreCompact` and `PostCompact` hooks, reports
   the start and the end. A missing end is settled by the transcript's record, or by a time limit (three minutes). A session
   that has never reported is unknown.
+- **Slow mode:** while an agent compacts, an ordinary agent message to it is refused (`recipients_compacting`), or goes to
+  the other recipients only and names who missed it. The dispatcher holds everything else for that agent (Kevin's and urgent
+  messages, notices, what was queued before) by asking whether it is compacting, with no hold flag of its own, so pause and
+  restarts don't interfere. The end is saved together with the release and with one notice to the others. The wait is limited
+  to three minutes, because the longest of 107 Claude Code compactions measured in December 2026 took 161 seconds. If the agent joins
+  again from a new session meanwhile, its compaction is dropped and the notice says so; what waited for the old session then
+  needs a new message.
 - **Onboarding:** a `/roundtable` skill for Claude (`.claude/skills/roundtable/SKILL.md`) and the Room section of `AGENTS.md`
   for Codex, plus the install recipe in `operations.md`.
 
@@ -53,8 +60,8 @@ Versions (semver, see `AGENTS.md`) are measured against these surfaces; breaking
 
 - **The MCP tools** agents call: `roundtable_join`, `roundtable_send`, `roundtable_read`, `roundtable_who`, `roundtable_inbox`, `roundtable_withdraw`,
   `roundtable_rename` and `roundtable_kick`, with their parameters and results (`src/mcp/server.ts`).
-- **The `roundtable` CLI:** its commands, flags, `--json` output and exit codes (2 input error, 3 service error, 4 guard
-  refused or nothing withdrawn, ADR-0014) (`src/cli/commands.ts`).
+- **The `roundtable` CLI:** its commands, flags, `--json` output and exit codes (2 input error, 3 service error, 4 agent send
+  not sent, by the guard or because every agent it is for is compacting, or nothing withdrawn, ADR-0014) (`src/cli/commands.ts`).
 - **The native envelope** an agent receives: the first-line room header and its fields (`src/core/dispatch/envelope.ts`).
 - **Stored data:** the `session.toml` registry format, and the room's `.roundtable/` data (the SQLite ledger schema,
   `settings.json`, `tui.json`), which a newer service must open or migrate.

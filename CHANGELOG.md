@@ -44,6 +44,10 @@ scheme is semver; versions follow semver from the next release.
   your Claude Code or Codex configuration, which run the new `roundtable compaction-hook` command; the entries are in
   `docs/reference/operations.md`. Without them, the state is shown as unknown. New tunables:
   `ROUNDTABLE_COMPACTION_LIMIT_MS` and `ROUNDTABLE_COMPACTION_HOOK_TIMEOUT_MS` (013.01).
+- Slow mode: while an agent compacts (known from the same hooks), another agent's ordinary message to it comes back NOT SENT with
+  the reason, and a message to several agents goes to the others and names who missed it. Your messages and urgent ones
+  wait and arrive when the agent is back; only a stop request goes through. The others then get one notice that the agent
+  is back and should be caught up (013.02).
 
 ### Changed
 

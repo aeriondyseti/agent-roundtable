@@ -29,6 +29,14 @@ const COMPACTION_SIZES='compaction-sizes';
 const CONTEXT_WARNED='context-warned';
 const COMPACTING='compacting';
 
+/** 013.02: what the others are told when an agent can be reached again, whether or not its compaction was seen to finish. */
+function returnText(name:string,how:'finished'|'unseen'|'moved'):string {
+  if(how==='moved')return `${name} is back in a new session, after its earlier one began to compact its context. Messages that waited for the earlier session aren't passed on. Catch ${name} up in one message on anything it needs.`;
+  const back=how==='unseen'?`The room hasn't seen ${name} finish compacting its context, and it has stopped waiting: messages go to ${name} again, but its replies may still be slow.`
+    :`${name} has finished compacting its context and is back.`;
+  return `${back} It works from a summary of its earlier context. If you posted something while it was away, or it needs a detail from before, catch it up in one message.`;
+}
+
 /** A stream's harness, as sent; an unknown value is refused, never coerced to another harness. */
 function streamHarness(value: unknown): Harness {
   if (!isHarness(value)) throw new RoomError('bad_request', 'stream.harness must be a known harness.');
@@ -53,7 +61,7 @@ export class RoomService {
   private compactionLimitFrom=0;
   private activity: ActivityService|null=null;
   private accounts: AccountMonitor|null=null;
-  constructor(readonly root: string, private readonly adapters:DeliveryAdapter[] = [],private readonly options:{sendHoldMs?:number}={}) { this.settings=new RoomSettings(root);this.ledger = new Ledger(root);this.inbox=new InboxStore(this.ledger);this.dispatcher=new Dispatcher(root,this.ledger,adapters,event=>this.publish(event),(scope,messageId)=>this.inbox.envelopeToken(scope,messageId));
+  constructor(readonly root: string, private readonly adapters:DeliveryAdapter[] = [],private readonly options:{sendHoldMs?:number}={}) { this.settings=new RoomSettings(root);this.ledger = new Ledger(root);this.inbox=new InboxStore(this.ledger);this.dispatcher=new Dispatcher(root,this.ledger,adapters,event=>this.publish(event),(scope,messageId)=>this.inbox.envelopeToken(scope,messageId),target=>this.isCompacting(target));
     this.compactions=new CompactionStates({load:()=>this.ledger.cursor<CompactingByScope>(COMPACTING),save:states=>this.ledger.putCursor(COMPACTING,states),limitMs:loadConfig().compactionLimitMs,now:()=>new Date()}); }
   /** Keep participant liveness/activity/usage current (opt-in: production enables it; tests stay hermetic). */
   /** With a workspace provider, every participant reports workspace (null = not observed yet), so /who can say so. */
@@ -199,6 +207,16 @@ export class RoomService {
           return {name,target:{harness:binding.harness,sessionId:binding.session_id}};
         });
         const saved=this.ledger.transaction(()=>{
+          // 013.02: an ordinary agent message never goes to an agent that is compacting. Kevin's and urgent ones wait for it.
+          const away=targets.filter(t=>t.target&&this.isCompacting(t.target));
+          const refused=guarded&&caller.sender.kind==='agent'&&!urgent?away:[];
+          if(refused.length===targets.length){
+            const reason='recipients_compacting';const covered=this.inbox.uncovered(caller.scope,snapshot)!==null;
+            const inbox=this.inbox.review(caller.scope,covered?{snapshot}:{});
+            const rejected:GuardedSendOutcome={status:'not_sent',reason,attemptId:crossing.attemptId,inbox,guidance:this.compactingGuidance(refused)};
+            this.ledger.putCrossing(crossing.attemptId,caller.scope,'blocked_send',{reason,at:new Date().toISOString(),revisesAttemptId,remaining:inbox.remaining});
+            return {result:null,replyDelivery:null,rejected};
+          }
           if(guarded&&caller.sender.kind==='agent'&&!urgent){
             const uncovered=this.inbox.uncovered(caller.scope,snapshot);
             if(uncovered!==0){
@@ -209,8 +227,8 @@ export class RoomService {
               return {result:null,replyDelivery:null,rejected};
             }
           }
-          const result=this.ledger.enqueue({sender:caller.sender,senderScope:caller.scope,crossing,body,requestedRecipients:broadcast?null:requested,
-            recipients:targets,addressing:broadcast?'broadcast':'direct',replyTo:optionalText(p.replyTo,'replyTo'),
+          const result=this.ledger.enqueue({sender:caller.sender,senderScope:caller.scope,crossing:{...crossing,compacting:refused.length?refused.map(t=>t.name):null},body,requestedRecipients:broadcast?null:requested,
+            recipients:targets.filter(t=>!refused.includes(t)).map(t=>away.includes(t)?{...t,waiting:'compacting' as const}:t),addressing:broadcast?'broadcast':'direct',replyTo:optionalText(p.replyTo,'replyTo'),
             clientMessageId:optionalText(p.clientMessageId,'clientMessageId'),holdMs:this.options.sendHoldMs??deliverySettings.deliveryHoldMs,batchHeld:deliverySettings.batchHeld,batchMaxHoldMs:Math.max(deliverySettings.batchMaxHoldMs,this.options.sendHoldMs??0),held:this.ledger.roomState().paused});
           let replyDelivery=null;
           if(!result.deduplicated&&result.message.replyTo&&caller.sender.kind==='agent'){
@@ -253,7 +271,22 @@ export class RoomService {
           if(!adapter?.acceptHandoff)throw new RoomError('bad_request',`A ${native.harness} join takes no delivery handoff.`);
           commitHandoff=await adapter.acceptHandoff({harness:native.harness,sessionId:native.sessionId},p.handoff);
         }
-        const registry=await joinParticipant(this.root,name,{harness:native.harness,session_id:native.sessionId},expected?{expectedPrevious:{harness:expected.harness as TargetSnapshot['harness'],session_id:expected.sessionId as string}}:{});
+        // 013.02: a name that leaves a compacting session. The room saves where it goes first: once the registry is written,
+        // the old session's end is never accepted, and the others were promised a notice.
+        const scope=`${native.harness}:${native.sessionId}`;const left=prior[name];const leftScope=left?`${left.harness}:${left.session_id}`:null;
+        const leaving=leftScope!==null&&leftScope!==scope&&this.compactions.inProgress().includes(leftScope)?leftScope:null;
+        // What an earlier join couldn't settle is settled now, while the registry still has the session that it moved to.
+        const known=new Set(Object.values(prior).map(b=>`${b.harness}:${b.session_id}`));
+        const unsettled=this.compactions.inProgress().filter(s=>!known.has(s)&&known.has(this.compactions.movedTo(s)??''));
+        if(unsettled.length)await this.settleCompactions(()=>{for(const s of unsettled)this.compactions.forget(s);},[]);
+        if(leaving)this.compactions.moving(leaving,scope);
+        let registry:Awaited<ReturnType<typeof joinParticipant>>;
+        try{registry=await joinParticipant(this.root,name,{harness:native.harness,session_id:native.sessionId},expected?{expectedPrevious:{harness:expected.harness as TargetSnapshot['harness'],session_id:expected.sessionId as string}}:{});}
+        catch(error){
+          // It can fail after the registry was written, so only a name that is still there hasn't moved.
+          if(leaving)try{const now=(await readRegistry(this.root))[name];if(now&&`${now.harness}:${now.session_id}`===leaving)this.compactions.moving(leaving,null);}catch{/* unknown: the time limit settles it */}
+          throw error;
+        }
         const binding=registry[name]!;const registration={name,harness:binding.harness,sessionId:binding.session_id};
         this.contextWarnings?.joined(binding.harness,binding.session_id);
         if(commitHandoff){
@@ -268,7 +301,14 @@ export class RoomService {
           for(const d of released)this.publish({type:'delivery.updated',delivery:d});
         }
         const state=(await this.participants()).find(participant=>participant.name===name)!;
-        this.ledger.putParticipant(state);this.publish({type:'participant.updated',participant:state});void this.dispatcher.kick();void this.monitor?.refresh(name);
+        this.ledger.putParticipant(state);this.publish({type:'participant.updated',participant:state});
+        // The join stands either way.
+        const registered=new Set(Object.values(registry).map(b=>`${b.harness}:${b.session_id}`));
+        const moved=this.compactions.inProgress().filter(s=>this.compactions.movedTo(s)===scope&&!registered.has(s));
+        if(moved.length)
+          try{await this.settleCompactions(()=>{for(const s of moved)this.compactions.forget(s);},[]);}
+          catch(error){console.error(`roundtable: ${name} joined, but its earlier compaction isn't settled until the time limit: ${error instanceof Error?error.message:String(error)}`);}
+        void this.dispatcher.kick();void this.monitor?.refresh(name);
         return {registration,created:!prior[name],rebound:!!prior[name]&&(prior[name].harness!==binding.harness||prior[name].session_id!==binding.session_id)};
       }
       case 'compaction_report': {
@@ -278,8 +318,9 @@ export class RoomService {
         const registry=await readRegistry(this.root);
         if(!Object.values(registry).some(b=>b.harness===native.harness&&b.session_id===native.sessionId))return{recorded:false};
         const scope=`${native.harness}:${native.sessionId}`;
-        if(phase==='start')this.compactions.started(scope);else this.compactions.ended(scope);
-        this.scheduleCompactionLimit();await this.publishCompacting([scope]);return{recorded:true};
+        if(phase==='end')await this.settleCompactions(()=>this.compactions.ended(scope),[scope]);
+        else{this.compactions.started(scope);await this.publishCompacting([scope]);}
+        this.scheduleCompactionLimit();return{recorded:true};
       }
       case 'rename': {
         const registry=await readRegistry(this.root);
@@ -437,11 +478,49 @@ export class RoomService {
   /** 013.01: what the hooks reported, with an end that the transcript recorded and no hook did. */
   private withCompacting(state:ParticipantState):ParticipantState {
     const scope=`${state.harness}:${state.sessionId}`;const lastAt=state.usage?.compaction?.lastAt;
-    if(lastAt)this.compactions.recorded(scope,lastAt);
+    if(lastAt&&this.compactions.isEnd(scope,lastAt))
+      void this.serialized(()=>this.settleCompactions(()=>this.compactions.recorded(scope,lastAt),[scope])).catch(error=>console.error(`roundtable: a compaction's end wasn't saved; trying again: ${error instanceof Error?error.message:String(error)}`));
     const compacting=this.compactions.get(scope);
     // In place: the monitor compares states as text, and a moved key would be news on every pass.
     if(compacting)return{...state,compacting};
     const {compacting:_,...rest}=state;return rest;
+  }
+  private isCompacting(target:TargetSnapshot):boolean {return !!this.compactions.get(`${target.harness}:${target.sessionId}`)?.since;}
+  private compactingGuidance(recipients:readonly {name:string;target:TargetSnapshot|null}[]):string {
+    const each=recipients.map(({name,target})=>{
+      const since=target&&this.compactions.get(`${target.harness}:${target.sessionId}`)?.since;
+      return `${name} has been compacting its context${since?` since ${new Date(since).toTimeString().slice(0,5)}`:''}.`;
+    });
+    // Whole in itself: MCP servers that started before 013.02 have no heading for this reason.
+    return `NOT SENT, and nothing was queued. ${each.join(' ')} The room sends you a notice when an agent is back: don't poll, and don't send this again before then.`;
+  }
+  /**
+   * 013.02: whatever ends a compaction, or the wait for its end, goes through here, serialized with requests. The new
+   * state, the release of what waited and the one notice to the others are saved together or not at all. A
+   * binding that the registry no longer has is told about under the name of the session it moved to, if it did.
+   */
+  private async settleCompactions(settle:()=>void,changed:readonly string[]):Promise<void> {
+    const registry=await readRegistry(this.root);if(this.closed)return;
+    const names=new Map<string,string>(Object.entries(registry).map(([name,b])=>[`${b.harness}:${b.session_id}`,name] as const));
+    let over:string[]=[],released:Delivery[]=[],notices:MessageWithDeliveries[]=[];
+    try{
+      this.ledger.transaction(()=>{
+        const before=this.compactions.inProgress();
+        const moved=new Map(before.flatMap(scope=>{const name=names.has(scope)?undefined:names.get(this.compactions.movedTo(scope)??'');return name===undefined?[]:[[scope,name] as const];}));
+        settle();
+        const still=new Set(this.compactions.inProgress());over=before.filter(scope=>!still.has(scope));
+        released=this.ledger.queued().filter(d=>d.waiting==='compacting'&&over.includes(`${d.target.harness}:${d.target.sessionId}`))
+          .map(d=>this.ledger.updateDelivery(d.messageId,d.recipient,value=>{value.waiting=null;}));
+        notices=over.flatMap(scope=>{
+          const name=names.get(scope)??moved.get(scope);
+          return name===undefined?[]:[this.enqueueSystemNotice(returnText(name,moved.has(scope)?'moved':this.compactions.get(scope)?.ended?.by==='time_limit'?'unseen':'finished'),registry,name)];
+        });
+      });
+    }catch(error){this.compactions.reload();throw error;}
+    for(const delivery of released)this.publish({type:'delivery.updated',delivery});
+    for(const notice of notices)this.publishSystemNotice(notice);
+    if(this.serviceStarted)void this.dispatcher.kick();
+    await this.publishCompacting([...new Set([...changed,...over])]);
   }
   /** The change is saved already: showing it is best effort and never becomes the hook's error. */
   private async publishCompacting(scopes:readonly string[]):Promise<void> {
@@ -459,7 +538,7 @@ export class RoomService {
     this.compactionTimer=setTimeout(()=>{
       void this.serialized(async()=>{
         if(this.closed)return;
-        const over=this.compactions.expire();this.scheduleCompactionLimit();await this.publishCompacting(over);
+        await this.settleCompactions(()=>this.compactions.expire(),[]);this.scheduleCompactionLimit();
       }).catch(error=>{
         console.error(`roundtable: compaction time limit check failed; trying again: ${error instanceof Error?error.message:String(error)}`);
         // A failed save must not leave an agent compacting for good. The delay keeps a lasting failure from spinning.

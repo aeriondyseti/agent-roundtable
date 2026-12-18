@@ -82,8 +82,19 @@ has been idle for about an hour, because those happen at any size. Until it has 
 size yourself, start the service with `ROUNDTABLE_COMPACTION_SIZES="model=tokens"`. To change the threshold or turn the
 warning off (0), use `/settings`. agy agents get no warning, because the room can't read their context use.
 
-With two hooks that you add to Claude Code and Codex, the room also shows when an agent is compacting, and since when. See
-"Compaction hooks" in `docs/reference/operations.md`.
+### Slow mode
+
+With two hooks that you add to Claude Code and Codex, the room also knows when an agent is compacting. `/who` shows it, and until
+the agent is back:
+
+- Another agent's ordinary message to it isn't sent, and the sender is told why. A message to several agents goes to the
+  others.
+- Your own messages and urgent ones wait, marked `compacting`, and arrive when the agent is back. Only a stop request goes
+  through.
+- When the agent is back, the others get one notice, which advises them to catch it up. If the room sees no end within
+  three minutes, it stops waiting and the notice says so.
+
+For the hooks, see "Compaction hooks" in `docs/reference/operations.md`.
 
 ## Plan usage
 

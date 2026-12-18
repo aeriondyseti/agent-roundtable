@@ -5,7 +5,10 @@
 import type { CompactingState, CompactionEnd } from '../../contracts/domain.js';
 
 /** The state of each native binding that has reported, the latest report last. */
-export type CompactingByScope = Record<string, CompactingState>;
+export type CompactingByScope = Record<string, SavedState>;
+
+/** `movedTo`: the binding that the name of this compacting one is moving to, or has moved to, in a join (013.02). */
+type SavedState = CompactingState & { movedTo?: string };
 
 /** Bindings kept. Those of agents that left count too: the same session can join again. */
 const KEEP = 100;
@@ -27,11 +30,13 @@ export class CompactionStates {
 
   /** undefined: not known, because this session has never reported. */
   get(scope: string): CompactingState | undefined {
-    return this.states[scope];
+    if (!this.states[scope]) return undefined;
+    const { movedTo: _, ...state } = this.states[scope];
+    return state;
   }
 
   started(scope: string): void {
-    this.put(scope, { ...this.states[scope], since: this.deps.now().toISOString() });
+    this.put(scope, { ...this.get(scope), since: this.deps.now().toISOString() });
   }
 
   ended(scope: string): void {
@@ -42,16 +47,48 @@ export class CompactionStates {
 
   /** The transcript records a compaction when it finishes: one recorded after this one started is its end. */
   recorded(scope: string, at: string): void {
-    const start = this.openStart(scope);
-    if (start && Date.parse(at) >= Date.parse(start)) this.settle(scope, at, 'transcript');
+    if (this.isEnd(scope, at)) this.settle(scope, at, 'transcript');
   }
 
-  /** Stop waiting for what has passed the time limit. Returns the bindings concerned. */
-  expire(): string[] {
+  /** Whether a compaction recorded at this time would end the one that the room knows of. */
+  isEnd(scope: string, at: string): boolean {
+    const start = this.openStart(scope);
+    return start !== null && Date.parse(at) >= Date.parse(start);
+  }
+
+  /** The bindings that are compacting now, by their harness's own report. */
+  inProgress(): string[] {
+    return Object.entries(this.states).flatMap(([scope, s]) => (s.since ? [scope] : []));
+  }
+
+  /** Saved before a join moves the name of a compacting binding, so that the others are told even if the rest fails. null: it didn't move. */
+  moving(scope: string, to: string | null): void {
+    const state = this.get(scope);
+    if (state) this.put(scope, to === null ? state : { ...state, movedTo: to });
+  }
+
+  movedTo(scope: string): string | undefined {
+    return this.states[scope]?.movedTo;
+  }
+
+  /** The room can't learn more about this binding: its name has moved to another session. */
+  forget(scope: string): void {
+    if (!this.states[scope]) return;
+    const { [scope]: _, ...rest } = this.states;
+    this.deps.save(rest);
+    this.states = rest;
+  }
+
+  /** Back to what is saved, after a transaction that included a change here was rolled back. */
+  reload(): void {
+    this.states = this.deps.load() ?? {};
+  }
+
+  /** Stop waiting for what has passed the time limit. */
+  expire(): void {
     const now = this.deps.now();
     const over = Object.entries(this.states).flatMap(([scope, s]) => (s.since && Date.parse(s.since) + this.deps.limitMs <= now.getTime() ? [scope] : []));
     for (const scope of over) this.settle(scope, now.toISOString(), 'time_limit');
-    return over;
   }
 
   /** When the next compaction in progress reaches the time limit; null when none is in progress. */
@@ -72,7 +109,7 @@ export class CompactionStates {
     this.put(scope, by === 'time_limit' ? { ended } : { since: null, ended });
   }
 
-  private put(scope: string, state: CompactingState): void {
+  private put(scope: string, state: SavedState): void {
     const others = Object.entries(this.states).filter(([s]) => s !== scope);
     const next = Object.fromEntries([...others, [scope, state]].slice(-KEEP));
     this.deps.save(next);

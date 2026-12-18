@@ -122,6 +122,9 @@ export type SubmitEvidence =
 /** Why a recipient could not be attempted right now; the delivery stays queued (not an attempt failure). */
 export type UnavailableReason = 'offline' | 'rebind_needed';
 
+/** Why a queued delivery waits for its recipient: an adapter can't reach it, or it is compacting its context (013.02). */
+export type WaitingReason = UnavailableReason | 'compacting';
+
 export interface ErrorInfo {
   code: string;
   message: string;
@@ -162,8 +165,8 @@ export interface Delivery {
   /** Room scheduling lane; absent on historical rows means normal. */
   priority?: 'normal' | 'urgent';
   held: boolean;
-  /** Set while the recipient is unreachable and the delivery waits (state stays `queued`). */
-  waiting: UnavailableReason | null;
+  /** Set while the delivery waits for its recipient (state stays `queued`). */
+  waiting: WaitingReason | null;
   /** When `replied`, the message that replied. */
   repliedBy: MessageId | null;
   /** Set when the room couldn't fit the full body in this harness's envelope and sent a reference. */

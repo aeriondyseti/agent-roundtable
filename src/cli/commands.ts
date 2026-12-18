@@ -43,11 +43,12 @@ roundtable retry ID|#N RECIPIENT [--confirm-uncertain]
 roundtable migrate
 
 All commands accept --json. Exit: 0 success, 2 input/identity error, 3 unavailable/uncertain service,
-4 agent send not sent by the crossing guard (nothing queued; the output shows what to read first),
-or a withdraw that cancelled nothing.
+4 agent send not sent (nothing queued): by the crossing guard, and the output shows what to read first, or because
+every agent it is for is compacting its context, and a room notice says when one is back; or a withdraw that
+cancelled nothing.
 Agent sends need --snapshot from roundtable inbox or the delivery being answered. --urgent (with --reason)
 skips that check and goes ahead of ordinary messages still waiting in the room (never ones a session already
-has); it is audited. The human is never guarded.
+has); it is audited, and it still waits for an agent that is compacting. The human is never guarded.
 withdraw cancels only deliveries not yet handed to a recipient's session; after that it is too late.
 Ordinary messages are held briefly first (0.5s by default, TUI /settings), and a quick run of messages from one
 sender to one recipient arrives as a single delivery.
@@ -170,7 +171,7 @@ export async function runCommand(command: string, argv: string[], deps: CommandD
       if(json)out(JSON.stringify(outcome));
       else if(outcome.status==='not_sent')out(sanitize(guardedSendText(outcome,'cli')));
       else{const extra=guardedSendText(outcome,'cli');out(formatResult('send',outcome.result)+(extra?'\n'+sanitize(extra):''));}
-      // 4: refused by the crossing guard with nothing queued, distinct from input (2) and service (3) errors.
+      // 4: not sent, with nothing queued (the crossing guard, or only compacting recipients), distinct from input (2) and service (3) errors.
       return outcome.status==='sent'?0:4;
     }
     if(command==='inbox'){
