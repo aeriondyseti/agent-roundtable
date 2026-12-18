@@ -12,7 +12,7 @@ export class Dispatcher {
  private adapters=new Map<Harness,DeliveryAdapter>();private workers=new Map<string,Promise<void>>();
  private timer:NodeJS.Timeout|null=null;private stopped=false;private scheduling=false;private started=false;
  private holdTimer:NodeJS.Timeout|null=null;private holdWakeAt=0;
- constructor(private root:string,private ledger:Ledger,adapters:DeliveryAdapter[],private emit:(event:RoomEvent)=>void,private snapshotFor?:(scope:string,messageId:string|string[])=>string,private compacting?:(target:TargetSnapshot)=>boolean,private ending?:(delivery:Delivery)=>boolean){for(const adapter of adapters)this.adapters.set(adapter.harness,adapter);}
+ constructor(private root:string,private ledger:Ledger,adapters:DeliveryAdapter[],private emit:(event:RoomEvent)=>void,private snapshotFor?:(scope:string,messageId:string|string[])=>string|null,private compacting?:(target:TargetSnapshot)=>boolean,private ending?:(delivery:Delivery)=>boolean){for(const adapter of adapters)this.adapters.set(adapter.harness,adapter);}
  start():void {
   if(this.started)return;this.recover();this.started=true; // in this order: a start that failed can be repeated, and nothing may be sent before it
   this.timer=setInterval(()=>{void this.kick();},loadConfig().dispatchPollMs);this.timer.unref();void this.kick();
@@ -129,12 +129,14 @@ export class Dispatcher {
    // Snapshot issuance is optional assistance. A storage/read failure must not be
    // misreported as message_too_large or stop an otherwise valid native delivery.
    if(!envelope.referenced&&this.snapshotFor){
-    const scope=`${current.target.harness}:${current.target.sessionId}`;let snapshot:string|undefined;
+    const scope=`${current.target.harness}:${current.target.sessionId}`;let snapshot:string|null=null;
     try{
      snapshot=this.snapshotFor(scope,batch.length===1?message.id:batch.map(d=>d.messageId));
-     const candidate=format(messages.slice(0,batch.length),{snapshot});
-     if(candidate.snapshot&&candidate.included===batch.length)envelope=candidate;
-     else this.ledger.discardCrossing(snapshot,scope,'snapshot');
+     if(snapshot!==null){
+      const candidate=format(messages.slice(0,batch.length),{snapshot});
+      if(candidate.snapshot&&candidate.included===batch.length)envelope=candidate;
+      else this.ledger.discardCrossing(snapshot,scope,'snapshot');
+     }
     }catch{
      if(snapshot)try{this.ledger.discardCrossing(snapshot,scope,'snapshot');}catch{/* Best effort cleanup; use the plain envelope. */}
     }
@@ -155,8 +157,9 @@ export class Dispatcher {
    if(result.status==='unavailable')return;
   }
  }
- /** What this recipient may get next. While it compacts, that is only a stop request (013.02); while the room ends, only the farewell (011.02). */
- private head(name:string):Delivery|undefined {return this.ledger.queued(name).find(d=>!d.held&&!this.waitsForCompaction(d)&&!this.ending?.(d));}
+ /** What this recipient may get next. While it compacts, that is only a stop request (013.02); while the room ends, only the farewell (011.02).
+  * Never one whose last attempt has no saved result: it may have arrived (invariant 2). */
+ private head(name:string):Delivery|undefined {return this.ledger.queued(name).find(d=>!d.held&&d.attempts.at(-1)?.outcome!=='in_flight'&&!this.waitsForCompaction(d)&&!this.ending?.(d));}
  private waitsForCompaction(delivery:Delivery):boolean {
   return !!this.compacting?.(delivery.target)&&this.ledger.read(delivery.messageId).message.kind!=='stop_request';
  }

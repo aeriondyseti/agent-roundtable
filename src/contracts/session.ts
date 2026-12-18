@@ -20,6 +20,11 @@ export interface EndRoomOutcome {
   removed: string[];
   /** Undelivered messages that were cancelled, counted per recipient, without the farewell notice. */
   cancelled: number;
-  /** What was seen of each agent's farewell notice. `withdrawn`: it wasn't sent, because the agent was offline or compacting. */
+  /** Messages that waited for another try after one with an unknown outcome: they may have arrived, so they count apart. */
+  uncertain: number;
+  /**
+   * What was seen of each agent's farewell notice. `withdrawn`: it wasn't sent, because the agent couldn't be
+   * reached in time, for example because it was offline, compacting or still busy with an earlier delivery.
+   */
   farewells: { name: string; state: DeliveryState }[];
 }

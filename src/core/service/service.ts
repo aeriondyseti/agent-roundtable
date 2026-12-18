@@ -67,7 +67,8 @@ export class RoomService {
   private compactionLimitFrom=0;
   private activity: ActivityService|null=null;
   private accounts: AccountMonitor|null=null;
-  constructor(readonly root: string, private readonly adapters:DeliveryAdapter[] = [],private readonly options:{sendHoldMs?:number}={}) { this.settings=new RoomSettings(root);this.ledger = new Ledger(root);this.inbox=new InboxStore(this.ledger);this.dispatcher=new Dispatcher(root,this.ledger,adapters,event=>this.publish(event),(scope,messageId)=>this.inbox.envelopeToken(scope,messageId),target=>this.isCompacting(target),
+  constructor(readonly root: string, private readonly adapters:DeliveryAdapter[] = [],private readonly options:{sendHoldMs?:number}={}) { this.settings=new RoomSettings(root);this.ledger = new Ledger(root);this.inbox=new InboxStore(this.ledger);this.dispatcher=new Dispatcher(root,this.ledger,adapters,event=>this.publish(event),(scope,messageId)=>this.closing?null:this.inbox.envelopeToken(scope,messageId), // a farewell asks for no later send
+      target=>this.isCompacting(target),
       delivery=>{const end=this.ledger.unfinishedEnd();return end!==null&&delivery.messageId!==end.farewellId;});
     this.compactions=new CompactionStates({load:()=>this.ledger.cursor<CompactingByScope>(COMPACTING),save:states=>this.ledger.putCursor(COMPACTING,states),limitMs:loadConfig().compactionLimitMs,now:()=>new Date()}); }
   /** Keep participant liveness/activity/usage current (opt-in: production enables it; tests stay hermetic). */
@@ -524,6 +525,7 @@ export class RoomService {
     this.dispatcher.start();void this.dispatcher.kick();
     await settleWithin(this.dispatcher.idle(),loadConfig().endFarewellMs);
     await this.dispatcher.stop(); // An attempt that is under way keeps its observed result.
+    this.dispatcher.recover(); // One whose result couldn't be saved has an unknown outcome.
     await Promise.all([this.accounts?.stop(),this.activity?.stop(),this.monitor?.stop()]);
     if(this.closed)throw new RoomError('service_unavailable','Room service is shutting down; the next start finishes the end.');
     await clearRegistry(this.root);

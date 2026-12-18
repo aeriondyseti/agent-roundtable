@@ -24,12 +24,14 @@ class Harness implements DeliveryAdapter {
   readonly harness = 'codex' as const;
   readonly maxEnvelopeChars = 24_000;
   readonly received: Record<string, string[]> = {};
+  readonly envelopes: string[] = [];
   readonly offline = new Set<string>();
   submitting: (sessionId: string) => Promise<SubmitResult> = async () => ACCEPTED;
   async probe(target: { sessionId: string }) {
     return { liveness: this.offline.has(target.sessionId) ? 'offline' as const : 'online' as const, activity: 'idle' as const };
   }
   async submit(request: { target: { sessionId: string }; envelope: string }) {
+    this.envelopes.push(request.envelope);
     (this.received[request.target.sessionId] ??= []).push(request.envelope.split('\n').slice(1).join('\n').split('\n--\n')[0]!);
     return this.submitting(request.target.sessionId);
   }
@@ -100,6 +102,10 @@ test('ending a room removes everyone, cancels what was not delivered, says goodb
     assert.equal(harness.farewells(name).length, 1);
     assert.match(harness.farewells(name)[0]!, /^Kevin has ended this room session and closed the room\..*Continue working in your own harness until you are asked to join again/);
     assert.ok(!harness.received[IDS[name]]!.includes('held by the pause'));
+  }
+  for (const envelope of harness.envelopes.filter((text) => /has ended this room session/.test(text))) {
+    assert.match(envelope, /No reply is needed/);
+    assert.doesNotMatch(envelope, /snapshot|token/i);
   }
   assert.deepEqual(Object.keys(await readRegistry(root)), []);
   const tables = new DatabaseSync(f.room.ledger.file, { readOnly: true });
@@ -250,9 +256,36 @@ test('a delivery that was queued again after an uncertain attempt ends as uncert
   harness.offline.add(IDS.a);
   await f.call('retry', { caller: human, messageId: message.id, recipient: 'a' });
   await f.room.dispatcher.idle();
-  assert.equal((await f.end()).cancelled, 0);
+  const outcome = await f.end();
+  assert.deepEqual([outcome.cancelled, outcome.uncertain], [0, 1]);
   const last = f.events.flatMap((e) => (e.type === 'delivery.updated' && e.delivery.messageId === message.id ? [e.delivery] : [])).at(-1)!;
   assert.deepEqual([last.state, last.held, last.waiting], ['uncertain', false, null]);
+});
+
+test('an attempt whose result could not be saved ends as uncertain, and the room still reopens', async (t) => {
+  const root = await scratch(t);
+  const harness = new Harness();
+  const first = await service(t, root, harness);
+  const update = first.room.ledger.updateDelivery.bind(first.room.ledger);
+  let full = false;
+  first.room.ledger.updateDelivery = (...args) => { if (full) throw new Error('disk full'); return update(...args); };
+  let accept!: (r: SubmitResult) => void;
+  harness.submitting = (id) => (id === IDS.a ? new Promise((resolve) => { accept = resolve; }) : Promise.resolve(ACCEPTED));
+  const stop = first.room.dispatcher.stop.bind(first.room.dispatcher);
+  first.room.dispatcher.stop = async () => { await stop(); full = false; };
+  await first.call('send', { caller: human, to: ['a'], body: 'accepted, but not saved' });
+  while (!harness.received[IDS.a]) await new Promise((r) => setTimeout(r, 5));
+  const ending = first.end();
+  await new Promise((r) => setTimeout(r, 200)); // b has its farewell, and the end waits for a
+  full = true;
+  accept(ACCEPTED);
+  const outcome = await ending;
+  assert.deepEqual([outcome.cancelled, outcome.farewells], [0, [{ name: 'a', state: 'withdrawn' }, { name: 'b', state: 'submitted' }]]);
+  assert.equal(harness.received[IDS.a]!.length, 1);
+  await first.crash();
+  harness.submitting = async () => ACCEPTED;
+  const f = await service(t, root, harness);
+  assert.equal((await f.call('reopen_room', { caller: human })).opened, true);
 });
 
 const FAULTS: Record<string, (room: RoomService) => void> = {

@@ -112,7 +112,8 @@ Key design choices:
    - An end (`end_room`) is saved as an intent first, so a crash or a failure partway is finished later by repeating its
      steps: send each agent one farewell, and nothing else, for at most `endFarewellMs`; wait for attempts under way;
      clear the registry; then, in one transaction, cancel what is left (`session_end`), clear the operational rows and
-     close the session. An agent that is offline or compacting gets no farewell, and the outcome says so. An end names the
+     close the session. What waited for another try after an uncertain one ends as `uncertain`: it may have arrived. An
+     agent that can't be reached in that time, or is compacting, gets no farewell, and the outcome says so. An end names the
      session it ends, and repeating it returns the first outcome. The saved compaction sizes are the only observations that
      outlive a session.
    - `who` and the `session.updated` event carry the latest session: its `endRequestedAt` says that the room is closing, its

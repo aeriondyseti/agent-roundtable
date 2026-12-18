@@ -194,7 +194,8 @@ export class Ledger {
       this.db.prepare(`DELETE FROM usage_cursors WHERE name NOT IN (${keepCursors.map(() => '?').join(',')})`).run(...keepCursors);
       this.setRoomState({ paused: false, pausedAt: null, stopRequestId: null });
       this.db.prepare("UPDATE pairing_sessions SET ended_at=?,ended_by='human' WHERE id=? AND ended_at IS NULL").run(new Date().toISOString(), intent.session);
-      const outcome: EndRoomOutcome = { session: this.latestSession(), removed: intent.agents, cancelled: settled.filter(d => d.state === 'withdrawn' && d.messageId !== intent.farewellId).length, farewells };
+      const outcome: EndRoomOutcome = { session: this.latestSession(), removed: intent.agents, cancelled: settled.filter(d => d.state === 'withdrawn' && d.messageId !== intent.farewellId).length,
+        uncertain: settled.filter(d => d.state === 'uncertain' && d.messageId !== intent.farewellId).length, farewells };
       this.db.prepare('UPDATE session_ends SET outcome=? WHERE session=?').run(JSON.stringify(outcome), intent.session);
       return { outcome, settled };
     });
