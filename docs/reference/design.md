@@ -39,8 +39,10 @@ In:
 - **Slow mode:** while an agent compacts, an ordinary agent message to it is refused (`recipients_compacting`), or goes to
   the other recipients only and names who missed it. The dispatcher holds everything else for that agent (Kevin's and urgent
   messages, notices, what was queued before) by asking whether it is compacting, with no hold flag of its own, so pause and
-  restarts don't interfere. The end is saved together with the release and with one notice to the others. If the agent joins again from a new session meanwhile, its compaction is dropped and the
-  notice says that; what waited for the old session then needs a new message.
+  restarts don't interfere. The end is saved together with the release and with one notice to the others. The wait is limited
+  to three minutes, because the longest of 107 Claude Code compactions measured in December 2026 took 161 seconds. If the agent joins
+  again from a new session meanwhile, its compaction is dropped and the notice says so; what waited for the old session then
+  needs a new message.
 - **Onboarding:** a `/roundtable` skill for Claude (`.claude/skills/roundtable/SKILL.md`) and the Room section of `AGENTS.md`
   for Codex, plus the install recipe in `operations.md`.
 

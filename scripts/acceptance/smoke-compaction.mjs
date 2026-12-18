@@ -33,8 +33,8 @@ const logOf = (name) => join(root, `${name}.log`).replaceAll('\\', '/');
 const witnessed = (name) => (existsSync(logOf(name)) ? readFileSync(logOf(name), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
 const commands = (name) => [command, `node ${witness} ${logOf(name)}`];
 
-const READ = 'Read the files f0.txt, f1.txt, f2.txt and f3.txt in the current folder completely, one per step. Then say DONE.';
-const DELEGATE = `Start one subagent with this task: '${READ}' Read nothing yourself. Wait for it, then say DONE.`;
+const READ = 'Read the files f0.txt, f1.txt, f2.txt and f3.txt in the current folder completely, one per step, and show the whole text (if your tool takes max_output_tokens, set it to 20000). Then say DONE.'; // a cut-off read never fills the context
+const DELEGATE = `Start one subagent with this task, word for word: '${READ}' Read nothing yourself. Wait for it, then say DONE.`;
 const client = await RoomClient.connect(root, { client: 'tui' });
 const seen = new Map(); // name -> the compacting states the room published, in order
 client.onEvent((e) => {
