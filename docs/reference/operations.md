@@ -71,6 +71,50 @@ For unattended runs, pre-approve the room tools so a call never stalls on a prom
 `roundtable_kick` write; `roundtable_read` and `roundtable_who` are read-only. Pre-approve all eight so a guarded send's inbox step
 never stalls.
 
+### Compaction hooks (optional)
+
+With these hooks, the room knows when an agent is compacting its context, and `/who` and `roundtable who` show it.
+Without them, the state is unknown. Nothing in the room installs them: they change your harness configuration, so you add
+them yourself. They take effect in sessions that start afterwards.
+
+The command always exits with 0, prints nothing, gives up after five seconds (`ROUNDTABLE_COMPACTION_HOOK_TIMEOUT_MS`) and
+does nothing for a session that isn't in a running room. You can therefore install it for all repositories. Use forward slashes
+in the path, because Claude Code runs hooks in Git Bash on Windows.
+
+**Claude Code:** add these entries to `hooks` in `~/.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "PreCompact": [
+      { "hooks": [{ "type": "command", "command": "node X:/Development/agent-roundtable/dist/cli/main.js compaction-hook", "timeout": 10 }] }
+    ],
+    "PostCompact": [
+      { "hooks": [{ "type": "command", "command": "node X:/Development/agent-roundtable/dist/cli/main.js compaction-hook", "timeout": 10 }] }
+    ]
+  }
+}
+```
+
+**Codex:** add these entries to `~/.codex/config.toml`. Then run `/hooks` in Codex and trust both hooks; Codex doesn't run them
+before that.
+
+```toml
+[[hooks.PreCompact]]
+[[hooks.PreCompact.hooks]]
+type = "command"
+command = "node X:/Development/agent-roundtable/dist/cli/main.js compaction-hook"
+timeout = 10
+
+[[hooks.PostCompact]]
+[[hooks.PostCompact.hooks]]
+type = "command"
+command = "node X:/Development/agent-roundtable/dist/cli/main.js compaction-hook"
+timeout = 10
+```
+
+**agy:** it has no compaction hook, so its state is always unknown.
+
 ## 4. Check it
 
 - In the TUI, the header shows "N agents · N online" and each agent appears in the side panel.

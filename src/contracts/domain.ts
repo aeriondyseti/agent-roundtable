@@ -53,6 +53,8 @@ export type IdentitySource =
   | 'claude-env-verified' // CLI from a shell whose process chain is broken: CLAUDE_PID + session id, both verified
   | 'agy-mcp-meta' // MCP tools/call _meta["antigravity.google/conversation_id"] (agy), with agy as the server's parent
   | 'agy-env' // CLI: ANTIGRAVITY_CONVERSATION_ID, with agy as an ancestor of the shell
+  | 'claude-hook' // compaction hook: its input's session id is the live session that owns the hook's process (Claude)
+  | 'codex-hook' // compaction hook: its input's session id, with Codex as the nearest harness and no other thread in its environment
   | 'declared' // explicit --as fallback when detection is unavailable
   | 'tui' // the human's TUI
   | 'service'; // service-authored messages
@@ -207,12 +209,28 @@ export interface UsageSnapshot {
   reason?: string;
 }
 
+/** How a compaction ended: the harness's report, the record in its transcript, or the room's time limit (no end seen). */
+export interface CompactionEnd {
+  at: string;
+  by: 'report' | 'transcript' | 'time_limit';
+}
+
+/** Whether an agent is compacting its context, from its harness's own hooks (013.01). */
+export interface CompactingState {
+  /** When the compaction in progress was reported; null when there is none. */
+  since: string | null;
+  /** How the latest one ended; absent when the room hasn't seen one end. */
+  ended?: CompactionEnd;
+}
+
 export interface ParticipantState extends ParticipantRegistration {
   /** M7 presentation snapshot; never implicitly authorizes a send. */
   inbox?: import('./crossing.js').ParticipantInboxInfo | null;
   liveness: Liveness;
   livenessCheckedAt: string | null;
   activity: Activity;
+  /** Absent when it isn't known: no hook of this session has reported (013.01). */
+  compacting?: CompactingState;
   /** Deliveries to this participant not yet settled (queued, including held/waiting). */
   pending: number;
   usage: UsageSnapshot | null;

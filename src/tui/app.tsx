@@ -41,6 +41,7 @@ import { DELIVERY_LEGEND, colorFor, cols, conversationLines, compactionLabel, de
 import { detailLines } from './detail.js';
 import { ActivityPane } from './activity.js';
 import { SettingsPane } from './settings.js';
+import { compactingText } from '../presentation/compacting.js';
 import { kickText, renameNoop, renameText } from '../presentation/lifecycle.js';
 import { accountLines, activityLabel, livenessDot, participantLines, workspaceDetail } from './topbar.js';
 import { leftPanelFits, leftPanelMinCols, sidePanelLines, type TuiLayout } from './sidepanel.js';
@@ -1124,7 +1125,7 @@ function WhoOverlay({ participants }: { participants: ParticipantState[] }) {
           label.text === 'usage n/a'
             ? `usage n/a${p.usage?.reason ? ` (${p.usage.reason})` : ''}`
             : `${label.text.replace(/\?$/, '')} · ${p.usage?.status === 'stale' ? 'stale, ' : ''}updated ${relativeTime(p.usage?.observedAt ?? null)}`;
-        const compaction = compactionLabel(p.usage);
+        const details = [usage, compactionLabel(p.usage), compactingText(p)].filter((d) => d !== null).join(' · ');
         return (
           <Box key={p.name} flexDirection="column" flexShrink={0}>
             <Text wrap="truncate">
@@ -1132,7 +1133,7 @@ function WhoOverlay({ participants }: { participants: ParticipantState[] }) {
               <Text color={t.color(colorFor(p.name))} bold>{sanitize(p.name).padEnd(18)}</Text>
               <Text dimColor>{p.harness.padEnd(8)}</Text>
               <Text color={t.color(status.color)} dimColor={status.color === undefined}>{status.text.padEnd(26)}</Text>
-              <Text dimColor>{compaction ? `${usage} · ${compaction}` : usage}</Text>
+              <Text dimColor>{details}</Text>
             </Text>
             {p.workspace !== undefined && (
               <Text dimColor wrap="truncate">

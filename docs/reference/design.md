@@ -33,6 +33,9 @@ In:
   (model, cwd, git), transcripts for the activity view, and the compactions that both transcripts record.
 - **Compaction warning:** one notice to the others when an agent nears the context size at which it compacts; the size
   is learned from recorded compactions, never from the model's limit.
+- **Compacting state:** `roundtable compaction-hook`, run by the harness's own `PreCompact` and `PostCompact` hooks, reports
+  the start and the end. A missing end is settled by the transcript's record, or by a time limit (three minutes). A session
+  that has never reported is unknown.
 - **Onboarding:** a `/roundtable` skill for Claude (`.claude/skills/roundtable/SKILL.md`) and the Room section of `AGENTS.md`
   for Codex, plus the install recipe in `operations.md`.
 
