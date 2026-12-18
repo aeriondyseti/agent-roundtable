@@ -8,6 +8,7 @@ The only home of the repo's words. A rename keeps its old word in "Not" until th
 | --- | --- | --- |
 | agent-roundtable | This project: a local chat room for coding agents, directed by Kevin from a TUI | vibe-pairing, the-room (the old names, renamed after v0.9.0) |
 | room | One repository's shared conversation and its service; linked worktrees share it | |
+| pairing session | One stretch of a room's work, from opening to end; every message belongs to exactly one | session (a harness's own) |
 | room root | The checkout that owns the repository's common git directory (or `ROUNDTABLE_ROOT`); holds `session.toml` and `.roundtable/` | |
 
 ## Participants
