@@ -332,13 +332,13 @@ function Room({
   const viewport = { top: viewportTop, left: convLeft, width: convWidth, height: viewportHeight };
   // An overlay is selected from as it is drawn: what a copy takes is what is on screen. While the button is down it is
   // drawn as it was pressed, so a list that changes (/who, /activity) moves nothing under the mouse.
-  const drawOverlay: DrawOverlay = (name, rows, foot) => {
+  const drawOverlay: DrawOverlay = (name, rows, below) => {
     const id = `${name}/${convWidth}`;
     // Every line must be one row as drawn, or the rows under it aren't where the mouse is: cut to the width, never empty.
     const drawn = (line: Line): Line => (lineText(line) === '' ? [...line, { text: ' ' }] : line.some((s) => s.source) ? line : fitLine(line, convWidth - 1));
-    const now = selection.held(id) ?? { keys: rows.keys, lines: rows.lines.map(drawn) };
-    const end = Math.min(now.lines.length, Math.max(1, viewportHeight - foot.length));
-    return [...selection.draw({ id, lines: now.lines, keys: now.keys, first: 0, end, top: viewportTop, left: convLeft + 1, area: viewport }), ...foot];
+    const { keys, lines, foot } = selection.held(id) ?? { keys: rows.keys, lines: rows.lines.map(drawn), foot: below };
+    const end = Math.min(lines.length, Math.max(1, viewportHeight - foot.length));
+    return selection.draw({ id, lines, keys, first: 0, end, top: viewportTop, left: convLeft + 1, foot, area: viewport });
   };
   const pagerLines = pager && drawOverlay(paged[0], pager.rows, pager.foot);
   // The activity and settings panes call drawOverlay themselves, when they render.
@@ -353,6 +353,7 @@ function Room({
           end: endLine,
           top: viewportTop + viewportHeight - (endLine - firstLine), // short conversations sit at the bottom
           left: convLeft + 1,
+          foot: [],
           area: viewport,
         },
   );
@@ -759,7 +760,7 @@ function Room({
         suggestionLimit={suggestionLimit}
         suggestionFolded={suggestionRows === 1 && suggestions.length > 1}
       />
-      <StatusBar offset={lines.length - endLine} unseen={belowHeld} copied={selection.copied} held={overlay !== null && selection.holding} width={colsTotal} />
+      <StatusBar offset={lines.length - endLine} unseen={belowHeld} copied={selection.copied} overlay={overlay === null ? null : selection.holding ? 'held' : 'open'} width={colsTotal} />
     </Box>
   );
 }
@@ -1137,9 +1138,9 @@ export function helpLines(shiftEnter: boolean, mouse: boolean): Line[] {
     ['End (empty draft), Ctrl+End', 'back to live'],
     ...(mouse
       ? ([
-          ['Drag with the mouse', 'highlight text here or in the conversation; letting go copies it'],
+          ['Drag with the mouse', 'highlight text in the conversation or an open overlay; letting go copies it'],
           ['Shift+drag', "the terminal's own selection, anywhere on the screen"],
-          ['Mouse wheel', 'scroll the conversation (and this help)'],
+          ['Mouse wheel', 'scroll the conversation or the open overlay'],
         ] as Array<[string, string]>)
       : []),
     ['Ctrl+B', 'layout: top bar ⇄ left panel'],
@@ -1197,14 +1198,14 @@ function whoRows(participants: readonly ParticipantState[], width: number): Rows
   return rows;
 }
 
-function StatusBar({ offset, unseen, copied, held, width }: { offset: number; unseen: number; copied: number | null; held: boolean; width: number }) {
+function StatusBar({ offset, unseen, copied, overlay, width }: { offset: number; unseen: number; copied: number | null; overlay: 'open' | 'held' | null; width: number }) {
   const t = useTheme();
   // What the overlay shows may be out of date by now, so nothing here says "live" (invariant 3).
-  if (held) return <Text color={t.color('cyan')} wrap="truncate">view held until you let go of the mouse</Text>;
+  if (overlay === 'held') return <Text color={t.color('cyan')} wrap="truncate">view held until you let go of the mouse</Text>;
   // Only that it was sent: the terminal doesn't say whether the text reached the clipboard (invariant 3).
   const note = copied === null ? '' : `Sent ${copied} character${copied === 1 ? '' : 's'} to the clipboard`;
   // While scrolled, the scroll state owns the line (it must never be clipped); hints only when there's room.
-  if (offset > 0) {
+  if (offset > 0 && overlay === null) {
     const scrolled = `↑ scrolled${unseen > 0 ? ` · ${unseen} new below` : ''} · End to follow live`;
     const both = width >= cols(scrolled) + cols(note) + 2; // else the note has the line until the highlight goes
     return (
@@ -1217,7 +1218,8 @@ function StatusBar({ offset, unseen, copied, held, width }: { offset: number; un
   const hints = 'PgUp/PgDn scroll · /help · Ctrl+C quit';
   return (
     <Box width={width} justifyContent="space-between">
-      <Text dimColor>● live</Text>
+      {/* About the conversation, which an overlay hides: the overlay may itself be scrolled away from what is newest. */}
+      <Text dimColor>{overlay === null ? '● live' : ' '}</Text>
       {note !== '' ? (
         <Text color={t.color('green')} wrap="truncate">{note}</Text>
       ) : (

@@ -121,6 +121,7 @@ export function ActivityPane(props: { source: RoomSource; participant: string; w
       stream.current = p.stream;
       setPage(p);
       setItems(p.items);
+      setScrolled(null); // its lines may be gone
       locallyDropped.current = false;
       setError(null);
       const pending = buffered.current ?? [];
@@ -157,7 +158,6 @@ export function ActivityPane(props: { source: RoomSource; participant: string; w
       if (e.reset || !same) {
         setExpanded(new Set());
         setSelected(-1);
-        setScrolled(null);
         void load(); // new binding or rotated transcript: start over rather than mixing streams
         return;
       }
@@ -235,17 +235,17 @@ export function ActivityPane(props: { source: RoomSource; participant: string; w
   if (page && shown.length === 0 && !error) {
     head.push([{ text: cov === 'unavailable' ? 'No activity to show (see above).' : filter === 'all' ? 'No activity observed yet.' : `Nothing matches the "${filter}" filter.`, dim: true }]);
   }
-  const foot: Line[] = [[{ text: '↑/↓ select · Enter expand · f filter · PgUp older · End live · Esc back', dim: true }]];
+  const footRows = 1;
 
   // Viewport: keep the selected item visible (bottom-anchored when following live), or stay where the wheel left it.
-  const room = Math.max(1, props.height - head.length - foot.length);
+  const room = Math.max(1, props.height - head.length - footRows);
   const last = Math.max(0, lines.length - room);
   const anchor = sel >= 0 && starts[sel] !== undefined ? starts[sel]! : lines.length - 1;
   const follow = Math.max(0, Math.min(lines.length, Math.max(room, anchor + 1 + (expanded.has(shown[sel]?.seq ?? -1) ? room - 1 : 0))) - room);
   const firstOf = (at: typeof scrolled): number => {
+    if (at === null) return follow;
     if (at === 'end') return last;
-    const row = at === null ? -1 : keys.indexOf(at.first);
-    return row < 0 ? follow : Math.min(row, last);
+    return Math.min(last, Math.max(0, keys.indexOf(at.first))); // only the oldest lines are ever dropped: then the top
   };
   useWheel((direction) =>
     setScrolled((at) => {
@@ -254,6 +254,12 @@ export function ActivityPane(props: { source: RoomSource; participant: string; w
     }),
   );
   const first = firstOf(scrolled);
+  // Newer lines can arrive out of view, so the hint says how many are below.
+  const below = last - first;
+  const foot: Line = [
+    ...(below > 0 ? [{ text: `↓ ${below} more line${below === 1 ? '' : 's'} · `, color: 'cyan' }] : []),
+    { text: '↑/↓ select · Enter expand · f filter · PgUp older · End live · Esc back', dim: true },
+  ];
   const top = rowsOf(head);
   const visible = sliceRows({ lines, keys }, first, first + room);
   // Sequence numbers start over with a new transcript, so a line's key names its transcript too.
@@ -261,7 +267,7 @@ export function ActivityPane(props: { source: RoomSource; participant: string; w
   const rows = { lines: [...top.lines, ...visible.lines], keys: [...top.keys, ...visible.keys.map((k) => transcript + k)] };
   return (
     <Box flexDirection="column" flexShrink={0}>
-      {props.draw(`activity/${props.participant}`, rows, foot).map((line, i) => (
+      {props.draw(`activity/${props.participant}`, rows, [foot]).map((line, i) => (
         <LineView key={i} line={line} />
       ))}
     </Box>

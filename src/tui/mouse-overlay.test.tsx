@@ -202,8 +202,10 @@ test('the wheel in /activity scrolls by line, stays put when items arrive, and f
   t.src.appendActivity('astra', [item(61)]);
   await tick();
   assert.ok(shows('step 54.') && !shows('step 55.'));
+  assert.ok(shows('↓ 7 more lines'), t.rows().join('\n'));
+  assert.doesNotMatch(t.status(), /live/);
   await t.send(...Array.from({ length: 5 }, (): [number, [number, number]] => [WHEEL.down, at]));
-  assert.ok(shows('step 61.'));
+  assert.ok(shows('step 61.') && !shows('more line'));
   t.src.appendActivity('astra', [item(62)]);
   await tick();
   assert.ok(shows('step 62.'));
@@ -211,6 +213,51 @@ test('the wheel in /activity scrolls by line, stays put when items arrive, and f
   assert.ok(shows('step 1.'));
   await t.type(`${ESC}[A`);
   assert.ok(shows('▶') && shows('step 61.'), 'a key goes back to the selected item');
+});
+
+test('review fix: /activity scrolled to its oldest lines stays there when the oldest are dropped', async () => {
+  const t = await setup('/activity @astra', { prepare: (src) => void src.setActivity('astra', Array.from({ length: 200 }, (_, i) => item(i + 1))) });
+  t.src.appendActivity('astra', Array.from({ length: 800 }, (_, i) => item(i + 201)));
+  await tick();
+  await t.send(...Array.from({ length: 400 }, (): [number, [number, number]] => [WHEEL.up, [10, 10]]));
+  const shows = (text: string) => t.rows().some((r) => r.includes(text));
+  assert.ok(shows('step 1.'));
+  t.src.appendActivity('astra', [item(1001), item(1002)]);
+  await tick();
+  assert.ok(shows('step 3.') && !shows('step 1002.'), t.rows().join('\n'));
+});
+
+test('review fix: rows still on screen keep their highlight when the first one scrolls out', async () => {
+  const t = await setup('/activity @astra', { prepare: (src) => void src.setActivity('astra', Array.from({ length: 60 }, (_, i) => item(i + 1))) });
+  const steps = () => t.rows().flatMap((r) => /step \d+\./.exec(r)?.[0] ?? []);
+  const [first, second, third] = steps();
+  const from = t.cell(first!), to = t.cell(third!);
+  await t.send([0, from], [32, [to[0] + third!.length - 1, to[1]]], [0, [to[0] + third!.length - 1, to[1]], 'm']);
+  assert.match(t.copied[0]!, new RegExp(`^${first}\\n.*${second}\\n.*${third}$`));
+  t.src.appendActivity('astra', [item(61)]);
+  await tick();
+  assert.ok(!steps().includes(first!));
+  const marked = t.highlighted().join('\n');
+  assert.ok(marked.includes(second!) && marked.includes(third!), marked);
+  assert.ok(!marked.includes(steps()[2]!), marked);
+});
+
+test('review fix: an overlay that outgrows the window during a drag keeps its last row, not a marker', async () => {
+  const names = (count: number) => Array.from({ length: count }, (_, i) => `agent${i}`);
+  const probe = await setup('/who', { agents: names(14) });
+  const rules = probe.rows().flatMap((r, i) => (/^─+$/.test(r) ? [i] : []));
+  cleanup();
+  const t = await setup('/who', { agents: names(rules[1]! - rules[0]! - 1 - 3) }); // with the title and the two closing rows, it fits exactly
+  assert.doesNotMatch(t.rows().join('\n'), /more line/);
+  const from = t.cell('Participants (');
+  const to = t.cell('Esc to close');
+  await t.send([0, from]);
+  for (let i = 0; i < 10; i++) t.src.setParticipant(agent(`late${i}`));
+  await tick();
+  assert.doesNotMatch(t.rows().join('\n'), /more line/);
+  await t.send([32, [to[0] + 11, to[1]]], [0, [to[0] + 11, to[1]], 'm']);
+  assert.match(t.copied[0]!, /Esc to close$/);
+  assert.match(t.rows().join('\n'), /more line/);
 });
 
 test('the wheel reaches the end of a long expanded detail', async () => {
