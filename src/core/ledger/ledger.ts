@@ -149,7 +149,7 @@ export class Ledger {
   private insertSession(startedAt: string): PairingSession {
     const id = `ps-${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`;
     const inserted = this.db.prepare('INSERT INTO pairing_sessions(id,started_at) VALUES(?,?)').run(id, startedAt);
-    return { seq: Number(inserted.lastInsertRowid), id, startedAt, endedAt: null, endedBy: null };
+    return { seq: Number(inserted.lastInsertRowid), id, startedAt, endRequestedAt: null, endedAt: null, endedBy: null };
   }
   /** The open pairing session, or null when the room is closed. Every read below is of this session unless it says otherwise. */
   currentSession(): PairingSession | null {
@@ -158,7 +158,7 @@ export class Ledger {
   }
   /** The room is closed when this one has ended. There is always one: a new ledger opens its first. */
   latestSession(): PairingSession {
-    return { ...(this.db.prepare('SELECT seq,id,started_at AS startedAt,ended_at AS endedAt,ended_by AS endedBy FROM pairing_sessions ORDER BY seq DESC LIMIT 1').get() as unknown as PairingSession) };
+    return { ...(this.db.prepare("SELECT seq,id,started_at AS startedAt,json_extract(e.intent,'$.requestedAt') AS endRequestedAt,ended_at AS endedAt,ended_by AS endedBy FROM pairing_sessions LEFT JOIN session_ends e ON e.session=id ORDER BY seq DESC LIMIT 1").get() as unknown as PairingSession) };
   }
   /** A new, empty session. The unique index refuses a second open one. */
   openSession(): PairingSession { return this.insertSession(new Date().toISOString()); }
@@ -179,11 +179,14 @@ export class Ledger {
   /**
    * The last step of an end, all or nothing: cancel what was never delivered, clear what belonged to this stretch of work,
    * and close the session. Messages and deliveries stay. `keepCursors` aren't about the session. Nothing may be in flight.
+   * A delivery that was queued again after an uncertain attempt may have arrived, so it ends as uncertain, not as cancelled.
    */
-  closeSession(intent: SessionEndIntent, keepCursors: readonly string[]): { outcome: EndRoomOutcome; cancelled: Delivery[] } {
+  closeSession(intent: SessionEndIntent, keepCursors: readonly string[]): { outcome: EndRoomOutcome; settled: Delivery[] } {
     return this.transaction(() => {
-      const cancelled = this.queued().map(d => this.updateDelivery(d.messageId, d.recipient, value => {
-        value.state = 'withdrawn'; value.withdrawnAt = new Date().toISOString(); value.withdrawalCause = 'session_end'; value.held = false; value.waiting = null;
+      const settled = this.queued().map(d => this.updateDelivery(d.messageId, d.recipient, value => {
+        value.held = false; value.waiting = null;
+        if (value.attempts.some(a => a.outcome === 'uncertain')) { value.state = 'uncertain'; return; }
+        value.state = 'withdrawn'; value.withdrawnAt = new Date().toISOString(); value.withdrawalCause = 'session_end';
       }));
       const farewells = intent.farewellId === null ? [] : this.deliveries(intent.farewellId).map(d => ({ name: d.recipient, state: d.state }));
       this.db.exec('DELETE FROM participants; DELETE FROM participant_aliases; DELETE FROM crossing_records; DELETE FROM crossing_display;');
@@ -191,9 +194,9 @@ export class Ledger {
       this.db.prepare(`DELETE FROM usage_cursors WHERE name NOT IN (${keepCursors.map(() => '?').join(',')})`).run(...keepCursors);
       this.setRoomState({ paused: false, pausedAt: null, stopRequestId: null });
       this.db.prepare("UPDATE pairing_sessions SET ended_at=?,ended_by='human' WHERE id=? AND ended_at IS NULL").run(new Date().toISOString(), intent.session);
-      const outcome: EndRoomOutcome = { session: this.latestSession(), removed: intent.agents, cancelled: cancelled.filter(d => d.messageId !== intent.farewellId).length, farewells };
+      const outcome: EndRoomOutcome = { session: this.latestSession(), removed: intent.agents, cancelled: settled.filter(d => d.state === 'withdrawn' && d.messageId !== intent.farewellId).length, farewells };
       this.db.prepare('UPDATE session_ends SET outcome=? WHERE session=?').run(JSON.stringify(outcome), intent.session);
-      return { outcome, cancelled };
+      return { outcome, settled };
     });
   }
   private requireSession(): PairingSession {

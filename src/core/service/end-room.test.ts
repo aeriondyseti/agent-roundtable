@@ -115,7 +115,7 @@ test('ending a room removes everyone, cancels what was not delivered, says goodb
   assert.equal((await f.call('settings_get', {})).effective.deliveryHoldMs, 1234);
   const kept = stored(root);
   assert.deepEqual([kept.messages.length, kept.messages[0], kept.messages[2], kept.deliveries], [4, 'delivered', 'held by the pause', 7]);
-  assert.deepEqual(f.events.flatMap((e) => (e.type === 'participant.removed' ? [e.name] : e.type === 'session.ended' ? [e.session.id] : [])), ['a', 'b', outcome.session.id]);
+  assert.deepEqual(f.events.flatMap((e) => (e.type === 'participant.removed' ? [e.name] : e.type === 'session.updated' ? [e.session.endedAt === null ? 'closing' : 'closed'] : [])), ['closing', 'a', 'b', 'closed']);
   assert.deepEqual(await f.end(), outcome, 'repeated: the first outcome');
   assert.equal(harness.farewells('a').length, 1);
 });
@@ -181,22 +181,25 @@ test('reopening starts empty: a removed agent joins again, nothing old is delive
   assert.equal((await f.call('guarded_send', { caller: agent('a'), to: ['b'], body: 'hello again', snapshot: fresh })).status, 'sent');
   await f.room.dispatcher.idle();
   assert.deepEqual(harness.received[IDS.b], ['hello again']);
-  await assert.rejects(f.call('end_room', { caller: human, session: ended }), { code: 'invalid_state' });
+  const repeated = await f.call('end_room', { caller: human, session: ended });
+  assert.deepEqual([repeated.session.id, repeated.cancelled], [ended, 1], 'the first outcome');
+  assert.equal(f.room.roomClosed, false, 'and the new session stays open');
 });
 
-test('the farewell waits for neither a pause nor a compaction nor a delivery hold, and an offline agent does not delay the end', async (t) => {
+test('the farewell goes out in a paused room; an agent that is compacting or offline gets nothing and does not delay the end', async (t) => {
   env(t, { ROUNDTABLE_END_FAREWELL_MS: '20000' });
   const harness = new Harness();
   const f = await service(t, await scratch(t), harness);
   await f.call('compaction_report', { native: { ...native('a'), source: 'codex-hook' }, phase: 'start' });
   await f.call('send', { caller: human, to: ['a'], body: 'waits for the compaction' });
   await f.call('pause', { caller: human });
+  await f.call('join', { name: 'c', native: native('c') });
   harness.offline.add(IDS.b);
   const started = Date.now();
   const outcome = await f.end();
   assert.ok(Date.now() - started < 5_000);
-  assert.deepEqual(outcome.farewells, [{ name: 'a', state: 'submitted' }, { name: 'b', state: 'withdrawn' }]);
-  assert.ok(!harness.received[IDS.a]!.includes('waits for the compaction'));
+  assert.deepEqual(outcome.farewells, [{ name: 'a', state: 'withdrawn' }, { name: 'b', state: 'withdrawn' }, { name: 'c', state: 'submitted' }]);
+  assert.deepEqual(harness.received[IDS.a]!.map((text) => /paused this room/.test(text)), [true], 'only the stop request reached it');
   assert.ok(!f.events.some((e) => e.type === 'message.created' && /finished compacting/.test(e.message.body)));
 });
 
@@ -219,6 +222,37 @@ test('a delivery that is under way keeps its observed result, and nothing new st
   assert.equal(row.state, 'uncertain');
   assert.deepEqual(outcome.farewells, [{ name: 'a', state: 'withdrawn' }, { name: 'b', state: 'uncertain' }]);
   assert.equal(harness.farewells('a').length, 0);
+});
+
+test('a message that could not be handed over as the end began is not tried again', async (t) => {
+  const harness = new Harness();
+  const f = await service(t, await scratch(t), harness);
+  let fail!: (r: SubmitResult) => void;
+  harness.submitting = (id) => (id === IDS.a ? new Promise((resolve) => { fail = resolve; }) : Promise.resolve(ACCEPTED));
+  await f.call('send', { caller: human, to: ['a'], body: 'too late' });
+  while (!harness.received[IDS.a]) await new Promise((r) => setTimeout(r, 5));
+  const ending = f.end();
+  while (!harness.received[IDS.b]) await new Promise((r) => setTimeout(r, 5));
+  harness.submitting = async () => ACCEPTED;
+  fail({ status: 'unavailable', reason: 'offline', detail: 'gone for a moment' });
+  const outcome = await ending;
+  assert.deepEqual(outcome.farewells.map((x) => x.state), ['submitted', 'submitted']);
+  assert.deepEqual([outcome.cancelled, harness.received[IDS.a]!.filter((text) => text === 'too late').length], [1, 1]);
+});
+
+test('a delivery that was queued again after an uncertain attempt ends as uncertain, not as cancelled', async (t) => {
+  const harness = new Harness();
+  const f = await service(t, await scratch(t), harness);
+  harness.submitting = async () => ({ status: 'uncertain', error: { code: 'internal', message: 'no receipt' } });
+  const { message } = await f.call('send', { caller: human, to: ['a'], body: 'maybe there' });
+  await f.room.dispatcher.idle();
+  harness.submitting = async () => ACCEPTED;
+  harness.offline.add(IDS.a);
+  await f.call('retry', { caller: human, messageId: message.id, recipient: 'a' });
+  await f.room.dispatcher.idle();
+  assert.equal((await f.end()).cancelled, 0);
+  const last = f.events.flatMap((e) => (e.type === 'delivery.updated' && e.delivery.messageId === message.id ? [e.delivery] : [])).at(-1)!;
+  assert.deepEqual([last.state, last.held, last.waiting], ['uncertain', false, null]);
 });
 
 const FAULTS: Record<string, (room: RoomService) => void> = {
@@ -246,7 +280,7 @@ for (const [where, fault] of Object.entries(FAULTS)) {
     const outcome = await f.call('end_room', { caller: human, session });
     assert.deepEqual([outcome.session.id, outcome.removed], [session, ['a', 'b']]);
     assert.deepEqual(outcome.farewells.map((x) => x.state), ['submitted', 'submitted']);
-    assert.equal(f.events.filter((e) => e.type === 'session.ended').length, 1);
+    assert.equal(f.events.filter((e) => e.type === 'session.updated').length, 1);
   });
 }
 
@@ -254,15 +288,89 @@ test('an end that fails is finished by the same service, and the room accepts no
   env(t, { ROUNDTABLE_PARTICIPANT_REFRESH_MS: '50' });
   const error = t.mock.method(console, 'error', () => {});
   const f = await service(t, await scratch(t), new Harness());
-  const participants = f.room.participants.bind(f.room);
+  const stop = f.room.dispatcher.stop.bind(f.room.dispatcher);
   let failures = 2;
-  f.room.participants = async () => { if (failures-- > 0) throw new Error('file is locked'); return participants(); };
+  f.room.dispatcher.stop = async () => { await stop(); if (failures-- > 0) throw new Error('fault'); };
   await assert.rejects(f.end(), { code: 'service_unavailable' });
   await assert.rejects(f.call('join', { name: 'c', native: native('c') }), { code: 'room_closed', message: /Kevin is closing this room/ });
   await assert.rejects(f.call('reopen_room', { caller: human }), { code: 'room_closed' });
+  const { session } = await f.call('who', {});
+  assert.ok(session!.endRequestedAt !== null && session!.endedAt === null, 'who says that it is closing');
   await f.finished;
   assert.ok(f.room.roomClosed);
   assert.equal(error.mock.callCount(), 1);
+});
+
+test('a service that stops while it finishes an interrupted end waits for it, and leaves the rest to the next start', async (t) => {
+  const root = await scratch(t);
+  const harness = new Harness();
+  const first = await service(t, root, harness);
+  first.room.dispatcher.start = () => { throw new Error('fault'); };
+  await assert.rejects(first.end());
+  await first.crash();
+  const pending: ((r: SubmitResult) => void)[] = [];
+  harness.submitting = () => new Promise((resolve) => { pending.push(resolve); });
+  const second = await service(t, root, harness);
+  while (pending.length < 2) await new Promise((r) => setTimeout(r, 5));
+  let closed = false;
+  const closing = second.crash().then(() => { closed = true; });
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(closed, false);
+  harness.submitting = async () => ACCEPTED;
+  for (const settle of pending) settle(ACCEPTED);
+  await closing;
+  await assert.rejects(readFile(path.join(root, '.roundtable', 'registry.lock')), { code: 'ENOENT' });
+  assert.deepEqual(Object.keys(await readRegistry(root)), ['a', 'b']);
+  const third = await service(t, root, harness);
+  await third.finished;
+  assert.deepEqual(Object.keys(await readRegistry(root)), []);
+  assert.deepEqual([harness.farewells('a').length, harness.farewells('b').length], [1, 1]);
+});
+
+test('an attempt that a crash cut short is never sent again, even if settling it fails at first', async (t) => {
+  env(t, { ROUNDTABLE_PARTICIPANT_REFRESH_MS: '50' });
+  t.mock.method(console, 'error', () => {});
+  const root = await scratch(t);
+  const harness = new Harness();
+  const first = await service(t, root, harness);
+  first.room.dispatcher.start = () => { throw new Error('fault'); };
+  await assert.rejects(first.end());
+  const farewell = first.room.ledger.unfinishedEnd()!.farewellId!;
+  await first.room.dispatcher.idle(); // both farewells are out; now one of them looks cut short
+  await first.crash();
+  const sent = harness.farewells('a').length;
+  const db = new DatabaseSync(path.join(root, '.roundtable', 'room.db'));
+  db.prepare("UPDATE deliveries SET state='queued', payload=json_set(payload,'$.state','queued','$.attempts',json('[{\"n\":1,\"startedAt\":\"2026-12-18T00:00:00.000Z\",\"finishedAt\":null,\"outcome\":\"in_flight\",\"evidence\":null,\"error\":null}]')) WHERE message_id=? AND recipient='a'").run(farewell);
+  db.close();
+  const room = new RoomService(root, [harness], { sendHoldMs: 0 });
+  closers.get(t)!.push(() => room.close());
+  const recover = room.dispatcher.recover.bind(room.dispatcher);
+  let failures = 1;
+  room.dispatcher.recover = () => { if (failures-- > 0) throw new Error('disk error'); recover(); };
+  const finished = new Promise<void>((resolve) => room.onEnded(resolve));
+  await room.start();
+  await finished;
+  assert.equal(harness.farewells('a').length, sent);
+  assert.equal(room.ledger.endOutcome(room.ledger.latestSession().id)!.farewells.find((x) => x.name === 'a')!.state, 'uncertain');
+});
+
+test('a reopen that fails partway is completed by repeating it', async (t) => {
+  const root = await scratch(t);
+  const harness = new Harness();
+  const first = await service(t, root, harness);
+  await first.end();
+  await first.crash();
+  const f = await service(t, root, harness);
+  const start = f.room.dispatcher.start.bind(f.room.dispatcher);
+  let failures = 1;
+  f.room.dispatcher.start = () => { if (failures-- > 0) throw new Error('disk error'); start(); };
+  await assert.rejects(f.call('reopen_room', { caller: human }), /disk error/);
+  assert.equal((await f.call('reopen_room', { caller: human })).opened, false);
+  assert.equal(failures, -1, 'the second one started the work');
+  await f.call('join', { name: 'a', native: native('a') });
+  await f.call('send', { caller: human, to: ['a'], body: 'hello' });
+  await f.room.dispatcher.idle();
+  assert.deepEqual(harness.received[IDS.a]!.at(-1), 'hello');
 });
 
 test('the service stops after an end even if the client that asked has gone', async (t) => {
@@ -304,7 +412,7 @@ test('over the connection: the service stops after an end; the next one serves l
   const { session } = await tui.request('who', {});
   const outcome = await tui.request('end_room', { caller: human, session: session!.id });
   await one.gone;
-  assert.deepEqual(events.slice(-2).map((e) => e.type), ['session.ended', 'service.stopping']);
+  assert.deepEqual(events.slice(-2).map((e) => e.type), ['session.updated', 'service.stopping']);
 
   const two = await serve();
   const looking = await connect();

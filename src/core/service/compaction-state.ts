@@ -79,12 +79,6 @@ export class CompactionStates {
     this.states = rest;
   }
 
-  /** The room is ending: no binding is in it any more. */
-  clear(): void {
-    this.deps.save({});
-    this.states = {};
-  }
-
   /** Back to what is saved, after a transaction that included a change here was rolled back. */
   reload(): void {
     this.states = this.deps.load() ?? {};

@@ -10,5 +10,6 @@ export function formatDateTime(iso: string): string {
 
 /** null while the room is open. `by` is the human's display name. */
 export function closedText(session: PairingSession, by: string): string | null {
-  return session.endedAt === null ? null : `${by} closed this room on ${formatDateTime(session.endedAt)}`;
+  if (session.endedAt !== null) return `${by} closed this room on ${formatDateTime(session.endedAt)}`;
+  return session.endRequestedAt !== null ? `${by} is closing this room` : null;
 }

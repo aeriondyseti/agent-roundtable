@@ -12,9 +12,10 @@ export class Dispatcher {
  private adapters=new Map<Harness,DeliveryAdapter>();private workers=new Map<string,Promise<void>>();
  private timer:NodeJS.Timeout|null=null;private stopped=false;private scheduling=false;private started=false;
  private holdTimer:NodeJS.Timeout|null=null;private holdWakeAt=0;
- constructor(private root:string,private ledger:Ledger,adapters:DeliveryAdapter[],private emit:(event:RoomEvent)=>void,private snapshotFor?:(scope:string,messageId:string|string[])=>string,private compacting?:(target:TargetSnapshot)=>boolean){for(const adapter of adapters)this.adapters.set(adapter.harness,adapter);}
+ constructor(private root:string,private ledger:Ledger,adapters:DeliveryAdapter[],private emit:(event:RoomEvent)=>void,private snapshotFor?:(scope:string,messageId:string|string[])=>string,private compacting?:(target:TargetSnapshot)=>boolean,private ending?:(delivery:Delivery)=>boolean){for(const adapter of adapters)this.adapters.set(adapter.harness,adapter);}
  start():void {
-  if(this.started)return;this.started=true;this.recover();this.timer=setInterval(()=>{void this.kick();},loadConfig().dispatchPollMs);this.timer.unref();void this.kick();
+  if(this.started)return;this.recover();this.started=true; // in this order: a start that failed can be repeated, and nothing may be sent before it
+  this.timer=setInterval(()=>{void this.kick();},loadConfig().dispatchPollMs);this.timer.unref();void this.kick();
  }
  async stop():Promise<void>{this.stopped=true;if(this.timer)clearInterval(this.timer);if(this.holdTimer)clearTimeout(this.holdTimer);await Promise.allSettled(this.workers.values());}
  private wakeAt(at:number):void {
@@ -112,7 +113,7 @@ export class Dispatcher {
    if(current.burst&&!current.attempts.length){
     const pending=this.ledger.queued(name);const start=pending.findIndex(d=>d.messageId===current.messageId);
     for(const candidate of pending.slice(start+1)){
-     if(candidate.held||this.waitsForCompaction(candidate)||candidate.burst?.id!==current.burst.id||candidate.attempts.length||candidate.target.harness!==current.target.harness||candidate.target.sessionId!==current.target.sessionId)break;
+     if(candidate.held||this.waitsForCompaction(candidate)||this.ending?.(candidate)||candidate.burst?.id!==current.burst.id||candidate.attempts.length||candidate.target.harness!==current.target.harness||candidate.target.sessionId!==current.target.sessionId)break;
      batch.push(candidate);
     }
    }
@@ -154,8 +155,8 @@ export class Dispatcher {
    if(result.status==='unavailable')return;
   }
  }
- /** What this recipient may get next. While it compacts, that is only a stop request (013.02). */
- private head(name:string):Delivery|undefined {return this.ledger.queued(name).find(d=>!d.held&&!this.waitsForCompaction(d));}
+ /** What this recipient may get next. While it compacts, that is only a stop request (013.02); while the room ends, only the farewell (011.02). */
+ private head(name:string):Delivery|undefined {return this.ledger.queued(name).find(d=>!d.held&&!this.waitsForCompaction(d)&&!this.ending?.(d));}
  private waitsForCompaction(delivery:Delivery):boolean {
   return !!this.compacting?.(delivery.target)&&this.ledger.read(delivery.messageId).message.kind!=='stop_request';
  }

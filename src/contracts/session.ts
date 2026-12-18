@@ -7,6 +7,8 @@ export interface PairingSession {
   seq: number;
   id: string;
   startedAt: string;
+  /** When the human decided to end it; null if they haven't. From then on the room accepts nothing, also if finishing the end takes a while. */
+  endRequestedAt: string | null;
   /** null while it is open. The room is closed when its latest session has ended. */
   endedAt: string | null;
   endedBy: 'human' | null;
@@ -18,6 +20,6 @@ export interface EndRoomOutcome {
   removed: string[];
   /** Undelivered messages that were cancelled, counted per recipient, without the farewell notice. */
   cancelled: number;
-  /** What was seen of each agent's farewell notice. */
+  /** What was seen of each agent's farewell notice. `withdrawn`: it wasn't sent, because the agent was offline or compacting. */
   farewells: { name: string; state: DeliveryState }[];
 }

@@ -109,7 +109,8 @@ export interface RequestMap {
     params: Record<string, never>;
     /**
      * `accounts` (6.6): subscription usage once per account; absent from older services. `session` (011.02): the latest
-     * pairing session, whose `endedAt` says whether and when the room was closed; absent from older services.
+     * pairing session, whose `endedAt` says whether and when the room was closed, and whose `endRequestedAt` without it
+     * says that the room is closing; absent from older services.
      */
     result: { participants: ParticipantState[]; room: RoomState; accounts?: AccountUsage[]; session?: PairingSession };
   };
@@ -165,7 +166,8 @@ export interface RequestMap {
   end_room: {
     /**
      * Human-only (ADR-0024). Ends the pairing session with this id, the one the human was shown, and closes the room; the
-     * service then stops. Any other id is refused. Repeated for a session that has ended, it returns the first outcome.
+     * service then stops. Repeated for a session that has ended, it returns the first outcome, whatever came after. Any
+     * other id is refused.
      */
     params: { caller: { kind: 'human' }; session: string };
     result: EndRoomOutcome;
@@ -242,9 +244,8 @@ export type RoomEvent =
   | { type: 'participant.updated'; participant: ParticipantState }
   | { type: 'participant.removed'; name: string }
   | { type: 'room.updated'; room: RoomState }
-  /** The human closed the room, and it accepts nothing until a `session.opened`. The service stops next. */
-  | { type: 'session.ended'; session: PairingSession }
-  | { type: 'session.opened'; session: PairingSession }
+  /** The room is closing, closed or open again: see the session's `endRequestedAt` and `endedAt`. The service stops once it is closed. */
+  | { type: 'session.updated'; session: PairingSession }
   | { type: 'service.stopping'; reason: string }
   /** New observed activity (6.1). `reset` means the stream changed (rebind/rotation): drop that participant's view. */
   | { type: 'activity.appended'; stream: ActivityStreamId; items: ActivityItem[]; reset: boolean }
