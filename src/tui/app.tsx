@@ -1181,7 +1181,10 @@ function WhoOverlay({ participants }: { participants: ParticipantState[] }) {
           label.text === 'usage n/a'
             ? `usage n/a${p.usage?.reason ? ` (${p.usage.reason})` : ''}`
             : `${label.text.replace(/\?$/, '')} · ${p.usage?.status === 'stale' ? 'stale, ' : ''}updated ${relativeTime(p.usage?.observedAt ?? null)}`;
-        const details = [compactingText(p), usage, compactionLabel(p.usage)].filter((d) => d !== null).join(' · ');
+        // On the second line, which has room for the start time in the narrowest pane. An unknown state alone isn't worth a row.
+        const compacting = compactingText(p);
+        const secondLine = p.workspace !== undefined || (p.compacting !== undefined && compacting !== null);
+        const details = [usage, compactionLabel(p.usage), secondLine ? null : compacting].filter((d) => d !== null).join(' · ');
         return (
           <Box key={p.name} flexDirection="column" flexShrink={0}>
             <Text wrap="truncate">
@@ -1191,11 +1194,13 @@ function WhoOverlay({ participants }: { participants: ParticipantState[] }) {
               <Text color={t.color(status.color)} dimColor={status.color === undefined}>{status.text.padEnd(26)}</Text>
               <Text dimColor>{details}</Text>
             </Text>
-            {p.workspace !== undefined && (
+            {secondLine && (
               <Text dimColor wrap="truncate">
                 {'    '}
+                {compacting}
+                {compacting !== null && p.workspace !== undefined ? ' · ' : ''}
                 {p.workspace?.model ? `${sanitize(p.workspace.model)} · ` : ''}
-                {workspaceDetail(p.workspace)}
+                {p.workspace === undefined ? '' : workspaceDetail(p.workspace)}
               </Text>
             )}
           </Box>

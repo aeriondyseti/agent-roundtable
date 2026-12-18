@@ -121,6 +121,11 @@ test('integration: reports change only what the room shows, survive a restart, a
     await room.client.request('compaction_report', { native: hook(B), phase: 'start' });
     await room.client.request('compaction_report', { native: hook(B), phase: 'end' });
     assert.equal((await who('b')).compacting!.ended!.by, 'report');
+    const seen: RoomEvent[] = [];
+    room.client.onEvent((e) => seen.push(e));
+    await room.client.request('subscribe', {});
+    await new Promise((r) => setTimeout(r, 400));
+    assert.ok(seen.filter((e) => e.type === 'participant.updated').length <= 2, 'about ten passes later, an ended compaction is no news');
 
     room.client.close();
     await room.running.close();

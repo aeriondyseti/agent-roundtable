@@ -438,8 +438,10 @@ export class RoomService {
   private withCompacting(state:ParticipantState):ParticipantState {
     const scope=`${state.harness}:${state.sessionId}`;const lastAt=state.usage?.compaction?.lastAt;
     if(lastAt)this.compactions.recorded(scope,lastAt);
-    const {compacting:_,...rest}=state;const compacting=this.compactions.get(scope);
-    return compacting?{...rest,compacting}:rest;
+    const compacting=this.compactions.get(scope);
+    // In place: the monitor compares states as text, and a moved key would be news on every pass.
+    if(compacting)return{...state,compacting};
+    const {compacting:_,...rest}=state;return rest;
   }
   /** The change is saved already: showing it is best effort and never becomes the hook's error. */
   private async publishCompacting(scopes:readonly string[]):Promise<void> {
