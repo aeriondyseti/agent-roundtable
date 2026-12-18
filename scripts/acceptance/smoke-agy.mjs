@@ -22,7 +22,7 @@ const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 let fx;
 try {
   fx = await start({ name: 'fxg', root, dist, whoIs, who, log });
-  log('joined', fx.name, fx.sessionId, 'acp pid', fx.pid);
+  log('joined', fx.name, fx.sessionId, 'agy pid', fx.pid);
   const me = (await who()).find((p) => p.name === 'fxg');
   log('room sees', JSON.stringify({ harness: me?.harness, liveness: me?.liveness, activity: me?.activity }));
   for (let i = 0; i < 60 && fx.status() !== 'idle'; i++) await new Promise((r) => setTimeout(r, 500));

@@ -18,6 +18,9 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
+
+/** The cheapest agy model (Kevin, 2026-12-17: live checks run on the smallest Gemini); VP_AGY_MODEL overrides it. */
+export const AGY_FIXTURE_MODEL = process.env.VP_AGY_MODEL || 'gemini-4-hydrogen-low';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const RULES = (name, joinScript, roomScript) => `You are "${name}", a throwaway acceptance-test fixture in a chat room. Rules:
@@ -61,12 +64,13 @@ async function savedConversations() {
  * Start one agy fixture in `root` (a scratch room outside every repository). `dist` = absolute path to
  * dist/cli/main.js. `who` = () => the room's participants (for status). Resolves once the agent has joined the room.
  */
-export async function start({ name, root, dist, whoIs, who, joinTimeoutMs = 240_000, log = () => {} }) {
+export async function start({ name, root, dist, whoIs, who, joinTimeoutMs = 240_000, log = () => {}, rules = RULES }) {
   if (!name.startsWith('fx')) throw new Error('fixture names must start with "fx" (safety: never a real participant)');
   const { joinScript, roomScript } = writeScripts(root, dist, name);
   const env = { ...process.env, ROUNDTABLE_ROOT: root };
   for (const k of Object.keys(env)) if (/^ANTIGRAVITY_/i.test(k)) delete env[k];
-  const child = spawn('agy', ['--input-format', 'stream-json', '--output-format', 'stream-json', '-p='], { cwd: root, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+  log(`${name} model ${AGY_FIXTURE_MODEL}`);
+  const child = spawn('agy', ['--model', AGY_FIXTURE_MODEL, '--input-format', 'stream-json', '--output-format', 'stream-json', '-p='], { cwd: root, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
   const stderr = [];
   child.stderr.setEncoding('utf8');
   child.stderr.on('data', (d) => { if (stderr.join('').length < 20_000) stderr.push(d); });
@@ -122,7 +126,7 @@ export async function start({ name, root, dist, whoIs, who, joinTimeoutMs = 240_
   };
   const started = Date.now();
   try {
-    child.stdin.write(JSON.stringify({ event: 'user', message: { content: RULES(name, joinScript, roomScript) } }) + '\n');
+    child.stdin.write(JSON.stringify({ event: 'user', message: { content: rules(name, joinScript, roomScript) } }) + '\n');
     while (results === 0 && !exited() && Date.now() - started < joinTimeoutMs) await sleep(250);
     if (!conversationId) throw new Error(`fixture ${name}: agy reported no conversation id`);
     log(`${name} agy conversation ${conversationId}`);
