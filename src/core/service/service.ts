@@ -5,10 +5,12 @@ import { InboxStore } from '../ledger/inbox.js';
 import type { GuardedSendOutcome, InboxRequest } from '../../contracts/crossing.js';
 import { Dispatcher } from '../dispatch/dispatcher.js';
 import type { DeliveryAdapter } from '../../contracts/adapter.js';
-import { Ledger, type HumanKickIntent } from '../ledger/ledger.js';
-import { joinParticipant, readRegistry, renameParticipant, removeRegistryParticipant, type Registry } from '../registry/registry.js';
+import { Ledger, type HumanKickIntent, type SessionEndIntent } from '../ledger/ledger.js';
+import { clearRegistry, joinParticipant, readRegistry, renameParticipant, removeRegistryParticipant, type Registry } from '../registry/registry.js';
 import { HUMAN, SYSTEM, isHarness, isValidParticipantName, type Delivery, type Harness, type MessageWithDeliveries, type ParticipantRegistration, type ParticipantState, type TargetSnapshot } from '../../contracts/domain.js';
-import { MAX_FRAME_BYTES, type ClientKind, type RequestFrame, type RoomEvent } from '../../contracts/ipc.js';
+import { MAX_FRAME_BYTES, type ClientKind, type Method, type RequestFrame, type RoomEvent } from '../../contracts/ipc.js';
+import type { EndRoomOutcome } from '../../contracts/session.js';
+import { closedText } from '../../presentation/session.js';
 import { RoomError } from '../../contracts/errors.js';
 import { loadConfig } from '../config.js';
 import { hookEvidence, integer, nativeEvidence, optionalText, record, requireHuman, resolveCaller, text } from './validation.js';
@@ -17,6 +19,7 @@ import { CompactionStates, type CompactingByScope } from './compaction-state.js'
 import { ContextWarnings, type LearnedSizes, type WarnedFills } from './context-warning.js';
 import { ActivityService } from './activity.js';
 import { AccountMonitor } from './accounts.js';
+import { settleWithin } from './settle.js';
 import type { AccountUsageProvider } from '../../contracts/account.js';
 import type { ActivityCursorState, ActivityReader } from '../../observer/activity-reader.js';
 import type { ActivityRequest } from '../../contracts/activity.js';
@@ -28,6 +31,9 @@ const ACTIVITY_CURSORS='activity-reader';
 const COMPACTION_SIZES='compaction-sizes';
 const CONTEXT_WARNED='context-warned';
 const COMPACTING='compacting';
+
+/** What a closed room refuses (ADR-0024). Looking, the settings, ending and reopening remain. */
+const NEEDS_OPEN_ROOM:ReadonlySet<Method>=new Set(['send','guarded_send','withdraw','inbox','join','rename','kick','retry','pause','resume']);
 
 /** 013.02: what the others are told when an agent can be reached again, whether or not its compaction was seen to finish. */
 function returnText(name:string,how:'finished'|'unseen'|'moved'):string {
@@ -61,7 +67,9 @@ export class RoomService {
   private compactionLimitFrom=0;
   private activity: ActivityService|null=null;
   private accounts: AccountMonitor|null=null;
-  constructor(readonly root: string, private readonly adapters:DeliveryAdapter[] = [],private readonly options:{sendHoldMs?:number}={}) { this.settings=new RoomSettings(root);this.ledger = new Ledger(root);this.inbox=new InboxStore(this.ledger);this.dispatcher=new Dispatcher(root,this.ledger,adapters,event=>this.publish(event),(scope,messageId)=>this.inbox.envelopeToken(scope,messageId),target=>this.isCompacting(target));
+  constructor(readonly root: string, private readonly adapters:DeliveryAdapter[] = [],private readonly options:{sendHoldMs?:number}={}) { this.settings=new RoomSettings(root);this.ledger = new Ledger(root);this.inbox=new InboxStore(this.ledger);this.dispatcher=new Dispatcher(root,this.ledger,adapters,event=>this.publish(event),(scope,messageId)=>this.closing?null:this.inbox.envelopeToken(scope,messageId), // a farewell asks for no later send
+      target=>this.isCompacting(target),
+      delivery=>{const end=this.ledger.unfinishedEnd();return end!==null&&delivery.messageId!==end.farewellId;});
     this.compactions=new CompactionStates({load:()=>this.ledger.cursor<CompactingByScope>(COMPACTING),save:states=>this.ledger.putCursor(COMPACTING,states),limitMs:loadConfig().compactionLimitMs,now:()=>new Date()}); }
   /** Keep participant liveness/activity/usage current (opt-in: production enables it; tests stay hermetic). */
   /** With a workspace provider, every participant reports workspace (null = not observed yet), so /who can say so. */
@@ -116,7 +124,21 @@ export class RoomService {
   private async refreshDisplay(fields:{pending:boolean}):Promise<void>{
     try{await this.syncDisplay(fields);}catch(error){console.error(`roundtable: participant display refresh skipped: ${error instanceof Error?error.message:String(error)}`);}
   }
+  /** 011.02: set once this process has ended its room. It only answers what it already accepted, and then stops. */
+  private ended=false;private working=false;private endTimer:NodeJS.Timeout|null=null;private endListener:(()=>void)|null=null;
+  get hasEnded():boolean{return this.ended;}
+  /** Called once the room has ended, whoever asked and whether or not they are still connected. */
+  onEnded(listener:()=>void):void{this.endListener=listener;}
+  /** Nothing runs in a closed room: no delivery and no monitoring, until it is reopened. */
+  get roomClosed():boolean{return this.ledger.currentSession()===null;}
+  /** Closed, or on the way there: nobody is told anything any more but the farewell. */
+  private get closing():boolean{const {endRequestedAt,endedAt}=this.ledger.latestSession();return endRequestedAt!==null||endedAt!==null;}
   async start():Promise<void>{
+    if(this.roomClosed)return;
+    if(this.ledger.unfinishedEnd()){this.finishEndLater(0);return;}
+    await this.startWork();
+  }
+  private async startWork():Promise<void>{
     // A repair that can't run (registry unreadable right now) must not stop the room: the dispatcher's own registry
     // checks mark such deliveries rebind_needed as before, and the next start retries the repair.
     try{await this.reconcile();}catch(error){console.error(`roundtable: startup delivery repair skipped: ${error instanceof Error?error.message:String(error)}`);}
@@ -124,8 +146,11 @@ export class RoomService {
     this.dispatcher.start();this.monitor?.start();this.activity?.start();this.accounts?.start();
     // After a restart, the first observations may still find a compaction's end in the transcript: let them go first.
     this.compactionLimitFrom=Date.now()+loadConfig().participantRefreshMs;this.scheduleCompactionLimit();
+    this.working=true;
   }
-  async close():Promise<void>{this.closed=true;this.serviceStarted=false;if(this.kickTimer)clearTimeout(this.kickTimer);if(this.compactionTimer)clearTimeout(this.compactionTimer);await Promise.all([this.accounts?.stop(),this.activity?.stop(),this.monitor?.stop()]);await this.dispatcher.stop();this.ledger.close();}
+  async close():Promise<void>{this.closed=true;this.serviceStarted=false;if(this.kickTimer)clearTimeout(this.kickTimer);if(this.compactionTimer)clearTimeout(this.compactionTimer);if(this.endTimer)clearTimeout(this.endTimer);await Promise.all([this.accounts?.stop(),this.activity?.stop(),this.monitor?.stop()]);await this.dispatcher.stop();
+    // An end that no request waits for may be under way: the process must not exit while it holds the registry lock.
+    await this.requestTail;this.ledger.close();}
   onEvent(listener: (event:RoomEvent)=>void): ()=>void { this.listeners.add(listener);return ()=>this.listeners.delete(listener); }
   publish(event:RoomEvent): void { for(const listener of this.listeners)listener(event); }
   /** Rename spans a registry write and a ledger relabel. Serialize room requests
@@ -133,7 +158,7 @@ export class RoomService {
    * recipient after the final relabel pass.
    */
   async handle(request:RequestFrame, client:ClientKind): Promise<unknown> {
-    if(!['send','guarded_send','rename','kick','join','retry','pause','resume','withdraw','inbox','who','compaction_report'].includes(request.method))return this.handleOne(request,client);
+    if(!['send','guarded_send','rename','kick','join','retry','pause','resume','withdraw','inbox','who','compaction_report','end_room','reopen_room'].includes(request.method))return this.handleOne(request,client);
     return this.serialized(()=>this.handleOne(request,client));
   }
   private async serialized<T>(work:()=>Promise<T>):Promise<T> {
@@ -144,6 +169,7 @@ export class RoomService {
   }
   private async handleOne(request:RequestFrame, client:ClientKind): Promise<unknown> {
     const p=record(request.params);
+    if(NEEDS_OPEN_ROOM.has(request.method))this.requireOpenRoom();
     switch(request.method) {
       case 'settings_get': return this.settings.get();
       case 'settings_update': requireHuman(p.caller,client);return this.settings.update(p.patch);
@@ -257,7 +283,7 @@ export class RoomService {
         const after=p.afterSeq===undefined||p.afterSeq===null?null:integer(p.afterSeq,'afterSeq',0);
         return this.ledger.list(after,Math.min(integer(p.limit,'limit',loadConfig().readPageSize,1),loadConfig().readPageSize));
       }
-      case 'who': return {participants:await this.participants(),room:this.ledger.roomState(),...(this.accounts?{accounts:this.accounts.snapshot()}:{})};
+      case 'who': return {participants:await this.participants(),room:this.ledger.roomState(),session:this.ledger.latestSession(),...(this.accounts?{accounts:this.accounts.snapshot()}:{})};
       case 'join': {
         const name=text(p.name,'name');if(!isValidParticipantName(name))throw new RoomError('bad_request','Choose a valid lowercase participant name.');
         const native=nativeEvidence(p.native);const prior=await readRegistry(this.root);
@@ -315,6 +341,7 @@ export class RoomService {
         if(client!=='cli')throw new RoomError('bad_request','Compaction reports come from the compaction-hook command.');
         const native=hookEvidence(p.native);const phase=p.phase;
         if(phase!=='start'&&phase!=='end')throw new RoomError('bad_request','phase must be start or end.');
+        if(this.closing)return{recorded:false};
         const registry=await readRegistry(this.root);
         if(!Object.values(registry).some(b=>b.harness===native.harness&&b.session_id===native.sessionId))return{recorded:false};
         const scope=`${native.harness}:${native.sessionId}`;
@@ -409,6 +436,29 @@ export class RoomService {
         return this.activity.page(req);
       }
       case 'shutdown': requireHuman(p.caller,client);return {stopping:true};
+      case 'end_room': {
+        requireHuman(p.caller,client);const session=text(p.session,'session');
+        const done=this.ledger.endOutcome(session);if(done)return done;
+        if(session!==this.ledger.latestSession().id)throw new RoomError('invalid_state','This room has no such session, so nothing was ended.','Look at the room again, then repeat the end for the session that is open now.');
+        if(!this.ledger.unfinishedEnd())this.beginEnd(session,await readRegistry(this.root));
+        try{return await this.finishEnd();}
+        catch(error){
+          this.finishEndLater(loadConfig().participantRefreshMs);
+          throw new RoomError('service_unavailable',`The room is closing, but the end isn't finished: ${error instanceof Error?error.message:String(error)}`,'The room accepts nothing more, and the service keeps trying. Repeat the end to see whether it is finished.');
+        }
+      }
+      case 'reopen_room': {
+        requireHuman(p.caller,client);
+        if(this.ended)throw new RoomError('service_unavailable','Room service is shutting down.');
+        if(this.ledger.unfinishedEnd())this.requireOpenRoom();
+        let session=this.ledger.currentSession();const opened=session===null;
+        if(session===null){
+          await clearRegistry(this.root); // Nothing is carried over, also when the file was put back while the room was closed.
+          session=this.ledger.openSession();this.publish({type:'session.updated',session});
+        }
+        if(!this.working)await this.startWork(); // Also when an earlier reopen got no further than the session.
+        return{session,opened};
+      }
       case 'pause': {
         requireHuman(p.caller,client);
         if(p.resendStopRequest!==undefined&&typeof p.resendStopRequest!=='boolean')throw new RoomError('bad_request','resendStopRequest must be boolean.');
@@ -446,12 +496,68 @@ export class RoomService {
       default:throw new RoomError('bad_request','This request is handled by the IPC connection.');
     }
   }
+  private requireOpenRoom():void {
+    const closed=closedText(this.ledger.latestSession(),loadConfig().humanDisplayName);
+    if(closed)throw new RoomError('room_closed',`${closed}. It takes no messages and no joins.`);
+  }
+  /**
+   * 011.02: the decision to end, saved before anything happens. From here on the room accepts nothing, and the farewell is
+   * the only thing that is still delivered, also in a paused room. An agent that is compacting gets nothing (ADR-0013).
+   */
+  private beginEnd(session:string,registry:Registry):void {
+    const agents=Object.keys(registry);const by=loadConfig().humanDisplayName;
+    const farewell=this.ledger.transaction(()=>{
+      this.ledger.clearKicks();
+      const notice=agents.length?this.enqueueSystemNotice(`${by} has ended this room session and closed the room. You have been removed from it, and nothing more will be delivered. Continue working in your own harness until you are asked to join again; don't try to rejoin before that.`,registry,null,false):null;
+      this.ledger.putSessionEnd({session,requestedAt:new Date().toISOString(),agents,farewellId:notice?.message.id??null});
+      return notice;
+    });
+    this.publish({type:'session.updated',session:this.ledger.latestSession()});
+    if(farewell)this.publishSystemNotice(farewell);
+  }
+  /**
+   * Finish an end that was decided. Every step can be repeated, so a crash or a failure anywhere is finished by running
+   * this again. No farewell is sent twice: an attempt is saved before it is made.
+   */
+  private async finishEnd():Promise<EndRoomOutcome> {
+    const intent:SessionEndIntent=this.ledger.unfinishedEnd()!;
+    if(this.kickTimer)clearTimeout(this.kickTimer);if(this.compactionTimer)clearTimeout(this.compactionTimer);
+    this.dispatcher.start();void this.dispatcher.kick();
+    await settleWithin(this.dispatcher.idle(),loadConfig().endFarewellMs);
+    await this.dispatcher.stop(); // An attempt that is under way keeps its observed result.
+    this.dispatcher.recover(); // One whose result couldn't be saved has an unknown outcome.
+    await Promise.all([this.accounts?.stop(),this.activity?.stop(),this.monitor?.stop()]);
+    if(this.closed)throw new RoomError('service_unavailable','Room service is shutting down; the next start finishes the end.');
+    await clearRegistry(this.root);
+    await this.participants(); // Announces that everyone left.
+    const {outcome,settled}=this.ledger.closeSession(intent,[COMPACTION_SIZES]);
+    this.ended=true;this.compactions.reload();
+    for(const delivery of settled)this.publish({type:'delivery.updated',delivery});
+    this.publish({type:'room.updated',room:this.ledger.roomState()});
+    this.publish({type:'session.updated',session:outcome.session});this.endListener?.();
+    return outcome;
+  }
+  private finishEndLater(delayMs:number):void {
+    if(this.closed)return;
+    if(this.endTimer)clearTimeout(this.endTimer);
+    this.endTimer=setTimeout(()=>{
+      this.endTimer=null;
+      void this.serialized(async()=>{
+        if(this.closed||!this.ledger.unfinishedEnd())return;
+        await this.finishEnd();
+      }).catch(error=>{
+        if(this.closed)return;
+        console.error(`roundtable: the end of the room isn't finished; trying again: ${error instanceof Error?error.message:String(error)}`);
+        this.finishEndLater(loadConfig().participantRefreshMs);
+      });
+    },delayMs);
+  }
   /** The caller can commit this together with a proposal before publishing it. */
-  private enqueueSystemNotice(body:string,registry:Registry,exclude:string|null=null):MessageWithDeliveries {
+  private enqueueSystemNotice(body:string,registry:Registry,exclude:string|null=null,held=this.ledger.roomState().paused):MessageWithDeliveries {
     const names=Object.keys(registry).filter(name=>name!==exclude);
     return this.ledger.enqueue({sender:{name:SYSTEM,kind:'system',identity:{mode:'system',source:'service'}},senderScope:SYSTEM,
       body,requestedRecipients:[...names,HUMAN],recipients:[...names.map(name=>({name,target:{harness:registry[name]!.harness,sessionId:registry[name]!.session_id}})),{name:HUMAN,target:null}],
-      addressing:'direct',kind:'system',held:this.ledger.roomState().paused});
+      addressing:'direct',kind:'system',held});
   }
   private publishSystemNotice(result:MessageWithDeliveries):void {
     this.publish({type:'message.created',message:result.message,deliveries:result.deliveries});
@@ -465,7 +571,7 @@ export class RoomService {
   /** 013.03: one notice to everyone but the agent it is about. Serialized with requests, so the registry can't change meanwhile. */
   private postContextWarning(participant:ParticipantState,body:(name:string)=>string,warned:WarnedFills):Promise<boolean> {
     return this.serialized(async()=>{
-      const registry=await readRegistry(this.root);if(this.closed)return false;
+      const registry=await readRegistry(this.root);if(this.closed||this.closing)return false;
       const bound=new Map<string,string>(Object.entries(registry).map(([name,b])=>[`${b.harness}:${b.session_id}`,name] as const));
       const name=bound.get(`${participant.harness}:${participant.sessionId}`);if(!name)return false;
       const notice=this.ledger.transaction(()=>{
@@ -500,7 +606,7 @@ export class RoomService {
    * binding that the registry no longer has is told about under the name of the session it moved to, if it did.
    */
   private async settleCompactions(settle:()=>void,changed:readonly string[]):Promise<void> {
-    const registry=await readRegistry(this.root);if(this.closed)return;
+    const registry=await readRegistry(this.root);if(this.closed||this.closing)return;
     const names=new Map<string,string>(Object.entries(registry).map(([name,b])=>[`${b.harness}:${b.session_id}`,name] as const));
     let over:string[]=[],released:Delivery[]=[],notices:MessageWithDeliveries[]=[];
     try{
@@ -534,7 +640,7 @@ export class RoomService {
   }
   private scheduleCompactionLimit():void {
     if(this.compactionTimer)clearTimeout(this.compactionTimer);
-    this.compactionTimer=null;const next=this.closed?null:this.compactions.nextLimit();if(!next)return;
+    this.compactionTimer=null;const next=this.closed||this.closing?null:this.compactions.nextLimit();if(!next)return;
     this.compactionTimer=setTimeout(()=>{
       void this.serialized(async()=>{
         if(this.closed)return;
@@ -662,6 +768,7 @@ export class RoomService {
    * this is the only emitter of that event. A rebound name is not "removed": its row is simply superseded.
    */
   async participants():Promise<ParticipantState[]> {
+    if(this.roomClosed)return [];
     const registry:Registry=await readRegistry(this.root);const previous=this.ledger.participants();const queued=this.ledger.queued();
     for(const stale of previous){
       if(Object.hasOwn(registry,stale.name))continue;

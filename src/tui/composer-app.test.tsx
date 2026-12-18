@@ -105,6 +105,23 @@ test('a failed send shows the error, keeps the draft, and a resend reuses the sa
   assert.equal(attempts[0], attempts[1], 'same id → the room can deduplicate an ambiguous first attempt');
 });
 
+test('a send to a closed room says "Not sent", unless an earlier try of it may have been recorded', async () => {
+  const t = await setup();
+  let error = new RoomError('room_closed', 'Kevin closed this room.');
+  t.src.request = (async () => {
+    throw error;
+  }) as typeof t.src.request;
+  await t.type('hello');
+  await t.type(K.enter);
+  assert.match(t.frame(), /Not sent: Kevin closed this room\./);
+  error = new RoomError('service_unavailable', 'Request timed out');
+  await t.type(K.enter);
+  error = new RoomError('room_closed', 'Kevin closed this room.');
+  await t.type(K.enter);
+  assert.doesNotMatch(t.frame(), /Not sent/);
+  assert.match(t.frame(), /Whether your earlier try was recorded before that is unknown/);
+});
+
 test('a send refused before it left says "Not sent"', async () => {
   const t = await setup();
   t.src.request = (async (method: string) => {

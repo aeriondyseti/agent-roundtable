@@ -147,8 +147,8 @@ test('with no session open the ledger holds nothing live, accepts nothing, and s
     ledger.enqueue(input()); turnSession(ledger.file, false);
     assert.equal(ledger.currentSession(), null);
     assert.deepEqual(ledger.list(0, 10).items, []); assert.deepEqual(ledger.queued(), []);
-    assert.throws(() => ledger.enqueue(input()), { code: 'invalid_state' });
-    assert.throws(() => ledger.putCrossing('x', scope, 'snapshot', {}), { code: 'invalid_state' });
+    assert.throws(() => ledger.enqueue(input()), { code: 'room_closed' });
+    assert.throws(() => ledger.putCrossing('x', scope, 'snapshot', {}), { code: 'room_closed' });
   });
   withLedger(root, ledger => assert.equal(ledger.currentSession(), null));
   assert.equal(dump(ledgerFile(root)).rows['messages']!.length, 1);

@@ -109,6 +109,18 @@ Key design choices:
    - Every message belongs to one pairing session (ADR-0024), and its deliveries with it. At most one session is open.
      Reads, replay, inbox coverage, snapshots, dedup and the dispatcher's queue see the open session only; message
      order numbers keep rising across sessions.
+   - An end (`end_room`) is saved as an intent first, so a crash or a failure partway is finished later by repeating its
+     steps: send each agent one farewell, and nothing else, for at most `endFarewellMs`; wait for attempts under way;
+     clear the registry; then, in one transaction, cancel what is left (`session_end`), clear the operational rows and
+     close the session. What waited for another try after an uncertain one ends as `uncertain`: it may have arrived. An
+     agent that can't be reached in that time, or is compacting, gets no farewell, and the outcome says so. An end names the
+     session it ends, and repeating it returns the first outcome. The saved compaction sizes are the only observations that
+     outlive a session.
+   - `who` and the `session.updated` event carry the latest session: its `endRequestedAt` says that the room is closing, its
+     `endedAt` that it is closed.
+   - The service that ended a room stops. One started in a closed room, by somebody who looks, runs no delivery and no
+     monitoring, and stops when no client has been connected for `closedRoomIdleMs`. `reopen_room` opens a new session
+     in it.
 4. **Caller identity is derived, never trusted from input.**
    - Codex MCP: `params._meta.threadId` on each call.
    - Claude MCP: the parent pid's `~/.claude/sessions` entry, with `CLAUDE_CODE_SESSION_ID` as a cross-check.

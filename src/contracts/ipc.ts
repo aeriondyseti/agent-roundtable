@@ -18,6 +18,7 @@ import type { AccountUsage } from './account.js';
 import type { DeliverySettingsPatch, RoomSettingsView } from './settings.js';
 import type { InboxRequest, InboxReviewPage, GuardedSendRequest, GuardedSendOutcome, WithdrawRequest, WithdrawOutcome } from './crossing.js';
 import type { KickOutcome, RenameOutcome } from './lifecycle.js';
+import type { EndRoomOutcome, PairingSession } from './session.js';
 
 export const PROTOCOL_VERSION = 1;
 
@@ -106,8 +107,12 @@ export interface RequestMap {
   };
   who: {
     params: Record<string, never>;
-    /** `accounts` (6.6): subscription usage once per account; absent from older services. */
-    result: { participants: ParticipantState[]; room: RoomState; accounts?: AccountUsage[] };
+    /**
+     * `accounts` (6.6): subscription usage once per account; absent from older services. `session` (011.02): the latest
+     * pairing session, whose `endedAt` says whether and when the room was closed, and whose `endRequestedAt` without it
+     * says that the room is closing; absent from older services.
+     */
+    result: { participants: ParticipantState[]; room: RoomState; accounts?: AccountUsage[]; session?: PairingSession };
   };
   join: {
     params: {
@@ -158,6 +163,20 @@ export interface RequestMap {
     params: { caller: { kind: 'human' } };
     result: { stopping: true };
   };
+  end_room: {
+    /**
+     * Human-only (ADR-0024). Ends the pairing session with this id, the one the human was shown, and closes the room; the
+     * service then stops. Repeated for a session that has ended, it returns the first outcome, whatever came after. Any
+     * other id is refused.
+     */
+    params: { caller: { kind: 'human' }; session: string };
+    result: EndRoomOutcome;
+  };
+  reopen_room: {
+    /** Human-only. Opens a new, empty pairing session; `opened` is false when one was open already. */
+    params: { caller: { kind: 'human' } };
+    result: { session: PairingSession; opened: boolean };
+  };
   compaction_report: {
     /**
      * 013.01: a harness hook says that its session started or finished compacting (`cli` connections only). It only
@@ -196,6 +215,8 @@ export const METHODS = [
   'resume',
   'subscribe',
   'shutdown',
+  'end_room',
+  'reopen_room',
   'compaction_report',
   'activity',
 ] as const satisfies readonly Method[];
@@ -223,6 +244,8 @@ export type RoomEvent =
   | { type: 'participant.updated'; participant: ParticipantState }
   | { type: 'participant.removed'; name: string }
   | { type: 'room.updated'; room: RoomState }
+  /** The room is closing, closed or open again: see the session's `endRequestedAt` and `endedAt`. The service stops once it is closed. */
+  | { type: 'session.updated'; session: PairingSession }
   | { type: 'service.stopping'; reason: string }
   /** New observed activity (6.1). `reset` means the stream changed (rebind/rotation): drop that participant's view. */
   | { type: 'activity.appended'; stream: ActivityStreamId; items: ActivityItem[]; reset: boolean }

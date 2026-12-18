@@ -27,9 +27,16 @@ export async function startServer(root:string, options:{beforeReady?:()=>Promise
     socket.write(data);
   };
   const event=(socket:Socket,value:RoomEvent)=>{try{send(socket,{v:1,type:'event',event:value});}catch{socket.destroy();}};
+  // A closed room has nothing to do between lookups (011.02), so its service stops once nobody has been connected for a while.
+  let idle:NodeJS.Timeout|null=null;
+  const stopWhenIdle=()=>{
+    if(idle)clearTimeout(idle);idle=null;
+    if(stopping||startupError||sockets.size||!service?.roomClosed)return;
+    idle=setTimeout(()=>{idle=null;if(!stopping&&!sockets.size&&service.roomClosed)void close();},loadConfig().closedRoomIdleMs);
+  };
   const server=createServer(socket=>{
     sockets.add(socket);socket.setEncoding('utf8');const decoder=new FrameDecoder();let client:ClientKind|null=null;let serial=Promise.resolve();
-    socket.on('error',()=>{});socket.on('close',()=>{sockets.delete(socket);subscribed.delete(socket);replaying.delete(socket);});
+    socket.on('error',()=>{});socket.on('close',()=>{sockets.delete(socket);subscribed.delete(socket);replaying.delete(socket);stopWhenIdle();});
     const process=async(frame:Frame)=>{
       if(frame.type!=='request'){socket.destroy();return;}
       try {
@@ -92,7 +99,7 @@ export async function startServer(root:string, options:{beforeReady?:()=>Promise
   await new Promise<void>((resolve,reject)=>{server.once('error',reject);server.listen(endpoint,()=>{server.removeListener('error',reject);resolve();});});
   const close=():Promise<void>=>{
     if(closing)return closing;
-    stopping=true;
+    stopping=true;if(idle)clearTimeout(idle);
     closing=(async()=>{
       for(const socket of subscribed)event(socket,{type:'service.stopping',reason:'shutdown'});
       // Keep the endpoint bound while old operations/storage still exist. New hello calls are refused.
@@ -120,7 +127,8 @@ export async function startServer(root:string, options:{beforeReady?:()=>Promise
       }
       for(const socket of subscribed)event(socket,value);
     });
-    await service.start();signalReady();
+    service.onEnded(()=>{setImmediate(()=>{void close();});}); // after the answer to the request that ended it
+    await service.start();signalReady();stopWhenIdle();
   }catch(error){startupError=error;signalReady();for(const socket of sockets)socket.destroy();await new Promise<void>(resolve=>server.close(()=>resolve()));await service!?.close();throw error;}
   server.on('error',()=>{void close();});
   return {service,pid:process.pid,close};

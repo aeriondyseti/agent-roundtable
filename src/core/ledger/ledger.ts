@@ -7,6 +7,7 @@ import { HUMAN } from '../../contracts/domain.js';
 import { loadConfig } from '../config.js';
 import type { WithdrawOutcome, WithdrawDisposition } from '../../contracts/crossing.js';
 import type { KickProposal } from '../../contracts/lifecycle.js';
+import type { EndRoomOutcome, PairingSession } from '../../contracts/session.js';
 import { RoomError } from '../../contracts/errors.js';
 
 export interface EnqueueInput {
@@ -31,8 +32,8 @@ export interface EnqueueInput {
 export interface UsageCursor { source: string; offset: number; identity: string; updatedAt: string }
 /** A human removal survives a crash between the registry CAS and delivery tombstones. */
 export interface HumanKickIntent { id:string; target:ParticipantRegistration; reason:string; createdAt:string }
-/** One stretch of the room's work, from opening to end (ADR-0024). Never a harness's native session. */
-export interface PairingSession { seq:number; id:string; startedAt:string; endedAt:string|null; endedBy:string|null }
+/** Kevin's decision to end the open pairing session; it survives a crash, and the end is finished from it (ADR-0024). */
+export interface SessionEndIntent { session:string; requestedAt:string; agents:string[]; farewellId:string|null }
 interface MessageRow { seq: number; id: string; payload: string; fingerprint: string }
 interface DeliveryRow { payload: string }
 
@@ -97,6 +98,7 @@ export class Ledger {
         CREATE TABLE IF NOT EXISTS kick_proposals (id TEXT PRIMARY KEY, target_scope TEXT NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL);
         CREATE UNIQUE INDEX IF NOT EXISTS kick_open_target ON kick_proposals(target_scope) WHERE status='open';
         CREATE TABLE IF NOT EXISTS human_kick_intents (id TEXT PRIMARY KEY, payload TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS session_ends (session TEXT PRIMARY KEY REFERENCES pairing_sessions(id), intent TEXT NOT NULL, outcome TEXT);
         CREATE TABLE IF NOT EXISTS usage_cursors (name TEXT PRIMARY KEY, payload TEXT NOT NULL);
         ${crossingTable('crossing_records')}
         CREATE TABLE IF NOT EXISTS crossing_display (scope TEXT PRIMARY KEY, snapshot TEXT NOT NULL, checked_at TEXT NOT NULL);
@@ -147,16 +149,60 @@ export class Ledger {
   private insertSession(startedAt: string): PairingSession {
     const id = `ps-${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`;
     const inserted = this.db.prepare('INSERT INTO pairing_sessions(id,started_at) VALUES(?,?)').run(id, startedAt);
-    return { seq: Number(inserted.lastInsertRowid), id, startedAt, endedAt: null, endedBy: null };
+    return { seq: Number(inserted.lastInsertRowid), id, startedAt, endRequestedAt: null, endedAt: null, endedBy: null };
   }
   /** The open pairing session, or null when the room is closed. Every read below is of this session unless it says otherwise. */
   currentSession(): PairingSession | null {
-    const row = this.db.prepare('SELECT seq,id,started_at AS startedAt,ended_at AS endedAt,ended_by AS endedBy FROM pairing_sessions WHERE ended_at IS NULL').get() as unknown as PairingSession | undefined;
-    return row ? { ...row } : null;
+    const latest = this.latestSession();
+    return latest.endedAt === null ? latest : null;
+  }
+  /** The room is closed when this one has ended. There is always one: a new ledger opens its first. */
+  latestSession(): PairingSession {
+    return { ...(this.db.prepare("SELECT seq,id,started_at AS startedAt,json_extract(e.intent,'$.requestedAt') AS endRequestedAt,ended_at AS endedAt,ended_by AS endedBy FROM pairing_sessions LEFT JOIN session_ends e ON e.session=id ORDER BY seq DESC LIMIT 1").get() as unknown as PairingSession) };
+  }
+  /** A new, empty session. The unique index refuses a second open one. */
+  openSession(): PairingSession { return this.insertSession(new Date().toISOString()); }
+  putSessionEnd(intent: SessionEndIntent): void {
+    this.db.prepare('INSERT INTO session_ends(session,intent) VALUES(?,?)').run(intent.session, JSON.stringify(intent));
+  }
+  /** An end that was decided and isn't finished; null when there is none. */
+  unfinishedEnd(): SessionEndIntent | null {
+    const row = this.db.prepare('SELECT intent FROM session_ends WHERE outcome IS NULL').get() as { intent: string } | undefined;
+    return row ? JSON.parse(row.intent) as SessionEndIntent : null;
+  }
+  endOutcome(session: string): EndRoomOutcome | null {
+    const row = this.db.prepare('SELECT outcome FROM session_ends WHERE session=? AND outcome IS NOT NULL').get(session) as { outcome: string } | undefined;
+    return row ? JSON.parse(row.outcome) as EndRoomOutcome : null;
+  }
+  /** Kick proposals and intents have no subject left once a room is ending. */
+  clearKicks(): void { this.db.exec('DELETE FROM kick_proposals; DELETE FROM human_kick_intents;'); }
+  /**
+   * The last step of an end, all or nothing: cancel what was never delivered, clear what belonged to this stretch of work,
+   * and close the session. Messages and deliveries stay. `keepCursors` aren't about the session. Nothing may be in flight.
+   * A delivery that was queued again after an uncertain attempt may have arrived, so it ends as uncertain, not as cancelled.
+   */
+  closeSession(intent: SessionEndIntent, keepCursors: readonly string[]): { outcome: EndRoomOutcome; settled: Delivery[] } {
+    return this.transaction(() => {
+      const settled = this.queued().map(d => this.updateDelivery(d.messageId, d.recipient, value => {
+        value.held = false; value.waiting = null;
+        if (value.attempts.some(a => a.outcome === 'uncertain')) { value.state = 'uncertain'; return; }
+        value.state = 'withdrawn'; value.withdrawnAt = new Date().toISOString(); value.withdrawalCause = 'session_end';
+      }));
+      const farewells = intent.farewellId === null ? [] : this.deliveries(intent.farewellId).map(d => ({ name: d.recipient, state: d.state }));
+      this.db.exec('DELETE FROM participants; DELETE FROM participant_aliases; DELETE FROM crossing_records; DELETE FROM crossing_display;');
+      this.clearKicks();
+      this.db.prepare(`DELETE FROM usage_cursors WHERE name NOT IN (${keepCursors.map(() => '?').join(',')})`).run(...keepCursors);
+      this.setRoomState({ paused: false, pausedAt: null, stopRequestId: null });
+      this.db.prepare("UPDATE pairing_sessions SET ended_at=?,ended_by='human' WHERE id=? AND ended_at IS NULL").run(new Date().toISOString(), intent.session);
+      const outcome: EndRoomOutcome = { session: this.latestSession(), removed: intent.agents, cancelled: settled.filter(d => d.state === 'withdrawn' && d.messageId !== intent.farewellId).length,
+        uncertain: settled.filter(d => d.state === 'uncertain' && d.messageId !== intent.farewellId).length, farewells };
+      this.db.prepare('UPDATE session_ends SET outcome=? WHERE session=?').run(JSON.stringify(outcome), intent.session);
+      return { outcome, settled };
+    });
   }
   private requireSession(): PairingSession {
     const session = this.currentSession();
-    if (!session) throw new RoomError('invalid_state', 'This room is closed: no pairing session is open.');
+    if (!session) throw new RoomError('room_closed', 'This room is closed.');
     return session;
   }
 

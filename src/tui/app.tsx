@@ -108,7 +108,7 @@ const MIN_CONVERSATION_ROWS = 10;
 const TOP_BAR_CLOCK_MS = 30_000;
 
 /** Errors that prove a send never reached the service (so "Not sent" is true). Anything else is an unknown outcome. */
-const DEFINITELY_NOT_SENT = new Set(['bad_request', 'unknown_recipient', 'no_recipients', 'message_too_large', 'dedup_conflict', 'identity_unresolved', 'identity_mismatch', 'not_registered', 'invalid_state', 'unsupported_version']);
+const DEFINITELY_NOT_SENT = new Set(['bad_request', 'unknown_recipient', 'no_recipients', 'message_too_large', 'dedup_conflict', 'identity_unresolved', 'identity_mismatch', 'not_registered', 'invalid_state', 'room_closed', 'unsupported_version']);
 
 type Feedback = { tone: 'ok' | 'info' | 'error'; text: string } | null;
 type Overlay = 'help' | 'who' | 'settings' | { detail: number } | { activity: string } | null;
@@ -166,7 +166,7 @@ function Room({
   const [busy, setBusy] = useState(false);
   const pendingConfirm = useRef<string | null>(null);
   // A send that failed ambiguously keeps its client_message_id, so resending the same text can't duplicate (inv. 2).
-  const clientId = useRef<{ text: string; id: string } | null>(null);
+  const clientId = useRef<{ text: string; id: string; unsure: boolean } | null>(null);
 
   const window = useWindowSize();
   const colsTotal = Math.max(20, width ?? window.columns);
@@ -400,7 +400,7 @@ function Room({
     }
     if (parsed.kind === 'message') {
       const text = input;
-      if (!clientId.current || clientId.current.text !== text) clientId.current = { text, id: randomUUID() };
+      if (!clientId.current || clientId.current.text !== text) clientId.current = { text, id: randomUUID(), unsure: false };
       const id = clientId.current.id;
       void (async () => {
         setBusy(true);
@@ -416,8 +416,12 @@ function Room({
         } catch (e) {
           const info = toErrorInfo(e);
           const notSent = DEFINITELY_NOT_SENT.has(info.code) || /^Not connected/.test(info.message);
+          const earlier = clientId.current?.id === id && clientId.current.unsure; // an earlier try may have been recorded
+          if (!notSent && clientId.current?.id === id) clientId.current.unsure = true;
           setFeedback(
-            notSent
+            info.code === 'room_closed' && earlier
+              ? { tone: 'error', text: `${info.message} Whether your earlier try was recorded before that is unknown.` }
+              : notSent
               ? { tone: 'error', text: `Not sent: ${info.message}${info.hint ? ` — ${info.hint}` : ''}` }
               : { tone: 'error', text: `Send outcome unknown (${info.message}). Press Enter to resend safely — the room drops duplicates; editing the text makes it a new message.` },
           );
