@@ -113,10 +113,11 @@ Key design choices:
      order numbers keep rising across sessions.
    - An end is refused (`agents_not_settled`) while an agent is seen working, waiting for an approval or compacting. The
      service asks each adapter at that moment, for at most `endCheckMs` and outside the request queue, so that a compaction
-     reported meanwhile counts. Nothing is delivered until the end is decided, and an agent that joins meanwhile is asked too. An agent that is offline, or that can't be read, doesn't hold the end: otherwise one unreadable
-     session would keep a room open for good. There is no way to force an end; a kick removes an agent that never settles.
-     `end_check` gives the same answer without ending anything, for the question that the TUI and the CLI ask first. An end that is
-     already decided isn't checked again.
+     reported meanwhile counts. Nothing is delivered until the end is decided, and an agent that joins meanwhile is
+     asked too. An agent that is offline, or that can't be read, doesn't hold the end: otherwise one unreadable session would
+     keep a room open for good. There is no way to force an end; a kick removes an agent that never settles. `end_check` gives
+     the same answer without ending anything, for the question that the TUI and the CLI ask first. An end that is already
+     decided isn't checked again.
    - An end (`end_room`) is saved as an intent first, so a crash or a failure partway is finished later by repeating its
      steps: send each agent one farewell, and nothing else, for at most `endFarewellMs`; wait for attempts under way;
      clear the registry; then, in one transaction, cancel what is left (`session_end`), clear the operational rows and
