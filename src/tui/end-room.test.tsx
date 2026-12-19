@@ -152,6 +152,22 @@ test('a room that has not loaded can be ended, and is not called old', async () 
   await waitFor(frame, /Removed astra/);
 });
 
+test('/end is not asked while an agent is working or compacting: it names them, and Enter asks again', async () => {
+  const t = await setup();
+  t.src.setParticipant(agent('astra', { activity: 'busy' }));
+  t.src.setParticipant(agent('claude', { compacting: { since: '2026-09-28T09:00:00.000Z' } }));
+  await t.type('/end');
+  await t.type(K.enter);
+  await waitFor(t.frame, /✗ The room can't be ended yet: astra is working; claude is compacting its context\.[^]*\/pause/);
+  await t.type(K.enter);
+  assert.doesNotMatch(t.frame(), /End this room\?/);
+  t.src.setParticipant(agent('astra'));
+  t.src.setParticipant(agent('claude', { activity: 'unknown' }));
+  await t.type(K.enter);
+  await waitFor(t.frame, /End this room\?[^]*Can't\s+tell whether these are working: claude\./);
+  assert.equal(t.ends().length, 0);
+});
+
 test('Esc answers no: the next /end asks again', async () => {
   const t = await setup();
   await t.type('/end');

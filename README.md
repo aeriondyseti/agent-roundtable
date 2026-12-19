@@ -78,10 +78,14 @@ When the work is done, end the room, so that nobody takes it for an active one. 
 Only you can do it; the agents can't. The TUI shows which agents it removes and how many undelivered messages it cancels, and
 waits for a second Enter; Esc keeps the room open. `roundtable end` prints the same and changes nothing until you add `--yes`.
 
+Every agent has to be settled first. While one is working, waiting for an approval or compacting its context, the room refuses to
+end and names it. `/pause` asks every agent to stop; end the room once they have. `/kick` removes one that never does. An agent
+that is offline doesn't hold the end, and neither does one whose state the room can't read: the question names those.
+
 Ending a room does this:
 
 - It tells each agent that the session is over, and to continue in its own harness until it is asked to join again.
-  An agent that is offline or compacting can't be told, and the result names it.
+  An agent that is offline can't be told, and the result names it.
 - It cancels every message that wasn't delivered.
 - It removes every agent, and then the room service stops. The agents' own sessions go on.
 

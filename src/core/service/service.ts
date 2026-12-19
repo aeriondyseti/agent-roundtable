@@ -4,13 +4,13 @@ import { RoomSettings } from '../settings.js';
 import { InboxStore } from '../ledger/inbox.js';
 import type { GuardedSendOutcome, InboxRequest } from '../../contracts/crossing.js';
 import { Dispatcher } from '../dispatch/dispatcher.js';
-import type { DeliveryAdapter } from '../../contracts/adapter.js';
+import type { DeliveryAdapter, LivenessProbe } from '../../contracts/adapter.js';
 import { Ledger, type HumanKickIntent, type SessionEndIntent } from '../ledger/ledger.js';
 import { clearRegistry, joinParticipant, readRegistry, renameParticipant, removeRegistryParticipant, type Registry } from '../registry/registry.js';
 import { HUMAN, SYSTEM, isHarness, isValidParticipantName, type Delivery, type Harness, type MessageWithDeliveries, type ParticipantRegistration, type ParticipantState, type TargetSnapshot } from '../../contracts/domain.js';
 import { MAX_FRAME_BYTES, type ClientKind, type Method, type RequestFrame, type RoomEvent } from '../../contracts/ipc.js';
-import type { EndRoomOutcome } from '../../contracts/session.js';
-import { closedReadError, closedText } from '../../presentation/session.js';
+import type { AgentSettled, EndRoomOutcome, SettledState } from '../../contracts/session.js';
+import { closedReadError, closedText, notSettledError } from '../../presentation/session.js';
 import { RoomError } from '../../contracts/errors.js';
 import { loadConfig } from '../config.js';
 import { hookEvidence, integer, nativeEvidence, optionalText, record, requireHuman, resolveCaller, text } from './validation.js';
@@ -33,7 +33,7 @@ const CONTEXT_WARNED='context-warned';
 const COMPACTING='compacting';
 
 /** What a closed room refuses (ADR-0024). Looking, the settings, ending and reopening remain. */
-const NEEDS_OPEN_ROOM:ReadonlySet<Method>=new Set(['send','guarded_send','withdraw','inbox','join','rename','kick','retry','pause','resume']);
+const NEEDS_OPEN_ROOM:ReadonlySet<Method>=new Set(['send','guarded_send','withdraw','inbox','join','rename','kick','retry','pause','resume','end_check']);
 
 /** 013.02: what the others are told when an agent can be reached again, whether or not its compaction was seen to finish. */
 function returnText(name:string,how:'finished'|'unseen'|'moved'):string {
@@ -44,6 +44,15 @@ function returnText(name:string,how:'finished'|'unseen'|'moved'):string {
 }
 
 /** A stream's harness, as sent; an unknown value is refused, never coerced to another harness. */
+/** 011.04: no session, no turn: an offline agent is settled. An unverified one still counts as working when it says so. */
+function settledState(seen:LivenessProbe|null):SettledState {
+  if(seen===null)return 'unknown';
+  if(seen.liveness==='offline')return 'settled';
+  switch(seen.activity){
+    case 'idle':return seen.liveness==='online'?'settled':'unknown';
+    case 'busy':case 'waiting_permission':case 'unknown':return seen.activity;
+  }
+}
 function streamHarness(value: unknown): Harness {
   if (!isHarness(value)) throw new RoomError('bad_request', 'stream.harness must be a known harness.');
   return value;
@@ -439,11 +448,19 @@ export class RoomService {
         return this.activity.page(req);
       }
       case 'shutdown': requireHuman(p.caller,client);return {stopping:true};
+      case 'end_check': {
+        requireHuman(p.caller,client);const registry=await readRegistry(this.root);
+        return {session:this.ledger.latestSession(),agents:await this.settled(registry),undelivered:this.ledger.queued().length};
+      }
       case 'end_room': {
         requireHuman(p.caller,client);const session=text(p.session,'session');
         const done=this.ledger.endOutcome(session);if(done)return done;
         if(session!==this.ledger.latestSession().id)throw new RoomError('invalid_state','This room has no such session, so nothing was ended.','Look at the room again, then repeat the end for the session that is open now.');
-        if(!this.ledger.unfinishedEnd())this.beginEnd(session,await readRegistry(this.root));
+        if(!this.ledger.unfinishedEnd()) {
+          const registry=await readRegistry(this.root);
+          const held=notSettledError(await this.settled(registry));if(held)throw held;
+          this.beginEnd(session,registry);
+        }
         try{return await this.finishEnd();}
         catch(error){
           this.finishEndLater(loadConfig().participantRefreshMs);
@@ -511,6 +528,16 @@ export class RoomService {
     const human=(caller as {kind?:unknown}|null|undefined)?.kind==='human';
     const next=session.endedAt===null?'The end isn\'t finished yet. /end in the TUI or `roundtable end` waits for it; after that you can reopen the room.':'To open a new, empty session, use /reopen in the TUI or `roundtable reopen`.';
     throw new RoomError('room_closed',`${closed}. It takes no messages and no joins.`,human?next:undefined);
+  }
+  /** 011.04: what each agent is doing as an end is asked for. */
+  private async settled(registry:Registry):Promise<AgentSettled[]> {
+    return Promise.all(Object.entries(registry).map(async([name,{harness,session_id:sessionId}])=>{
+      // Asked now: the state that `who` shows can be a few seconds old.
+      let seen:LivenessProbe|null=null;
+      const adapter=this.adapters.find(a=>a.harness===harness);
+      if(adapter)await settleWithin(adapter.probe({harness,sessionId}).then(probe=>{seen=probe;}),loadConfig().endCheckMs);
+      return {name,state:this.isCompacting({harness,sessionId})?'compacting' as const:settledState(seen)};
+    }));
   }
   /**
    * 011.02: the decision to end, saved before anything happens. From here on the room accepts nothing, and the farewell is

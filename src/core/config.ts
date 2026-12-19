@@ -95,6 +95,8 @@ export interface RoomConfig {
   compactionIdleMs: number;
   /** 013.01: a reported compaction whose end nobody observes is settled after this long (the longest measured took 161 s). */
   compactionLimitMs: number;
+  /** How long an end waits to learn what each agent is doing; one that can't be read in time counts as unknown (011.04). */
+  endCheckMs: number;
   /** How long the end of a room waits for the farewell notices. An attempt that is under way is always waited for (011.02). */
   endFarewellMs: number;
   /** A service of a closed room stops after no client has been connected for this long (011.02). */
@@ -198,6 +200,7 @@ export const DEFAULT_CONFIG: Readonly<RoomConfig> = Object.freeze({
   compactionSizes: Object.freeze({}),
   compactionIdleMs: 30 * 60_000,
   compactionLimitMs: 3 * 60_000,
+  endCheckMs: 5_000,
   endFarewellMs: 5_000,
   closedRoomIdleMs: 5_000,
   compactionHookTimeoutMs: 5_000,
@@ -272,6 +275,7 @@ const ENV_KEYS: Record<keyof RoomConfig, string> = {
   compactionSizes: 'ROUNDTABLE_COMPACTION_SIZES',
   compactionIdleMs: 'ROUNDTABLE_COMPACTION_IDLE_MS',
   compactionLimitMs: 'ROUNDTABLE_COMPACTION_LIMIT_MS',
+  endCheckMs: 'ROUNDTABLE_END_CHECK_MS',
   endFarewellMs: 'ROUNDTABLE_END_FAREWELL_MS',
   closedRoomIdleMs: 'ROUNDTABLE_CLOSED_ROOM_IDLE_MS',
   compactionHookTimeoutMs: 'ROUNDTABLE_COMPACTION_HOOK_TIMEOUT_MS',

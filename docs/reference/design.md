@@ -111,11 +111,15 @@ Key design choices:
    - Every message belongs to one pairing session (ADR-0024), and its deliveries with it. At most one session is open.
      Reads, replay, inbox coverage, snapshots, dedup and the dispatcher's queue see the open session only; message
      order numbers keep rising across sessions.
+   - An end is refused (`agents_not_settled`) while an agent is seen working, waiting for an approval or compacting. The
+     service asks each adapter at that moment, for at most `endCheckMs`; one that can't be read doesn't hold the end.
+     `end_check` gives the same answer without ending anything, for the question that the TUI and the CLI ask first. An end that is
+     already decided isn't checked again.
    - An end (`end_room`) is saved as an intent first, so a crash or a failure partway is finished later by repeating its
      steps: send each agent one farewell, and nothing else, for at most `endFarewellMs`; wait for attempts under way;
      clear the registry; then, in one transaction, cancel what is left (`session_end`), clear the operational rows and
      close the session. What waited for another try after an uncertain one ends as `uncertain`: it may have arrived. An
-     agent that can't be reached in that time, or is compacting, gets no farewell, and the outcome says so. An end names the
+     agent that can't be reached in that time gets no farewell, and the outcome says so. An end names the
      session it ends, and repeating it returns the first outcome. The saved compaction sizes are the only observations that
      outlive a session.
    - `who` and the `session.updated` event carry the latest session: its `endRequestedAt` says that the room is closing, its

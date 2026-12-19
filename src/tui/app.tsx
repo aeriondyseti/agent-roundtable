@@ -44,7 +44,7 @@ import { SettingsPane } from './settings.js';
 import { pageOf, rowsOf, type DrawOverlay, type Rows } from './overlay.js';
 import { compactingText } from '../presentation/compacting.js';
 import { kickText, renameNoop, renameText } from '../presentation/lifecycle.js';
-import { closedText, endError, endPreviewText, endedText } from '../presentation/session.js';
+import { closedText, endError, endPreviewText, endedText, notSettledError } from '../presentation/session.js';
 import { accountLines, activityLabel, livenessDot, participantLines, workspaceDetail } from './topbar.js';
 import { leftPanelFits, leftPanelMinCols, sidePanelLines, type TuiLayout } from './sidepanel.js';
 import { agentGrid, budgetGrid } from './topgrid.js';
@@ -585,11 +585,18 @@ function Room({
         void run('End failed', async () => {
           const who = await source.request('who', {});
           if (pendingConfirm.current !== asking) return; // the draft has changed meanwhile
-          pendingConfirm.current = null;
           if (who.session === undefined) throw new RoomError('unsupported_version', 'this room service is older than /end.', 'Use /restart, then try again.');
           // Decided already: it can't be declined any more. This waits for it, or says how the room ended.
-          if (who.session.endRequestedAt !== null) return end(who.session.id, who.session.endedAt === null ? null : closedText(who.session, humanName));
-          ask(`end/${who.session.id}`, { tone: 'info', text: `End this room? Enter: yes. Esc: no. ${endPreviewText(who.participants)}` });
+          if (who.session.endRequestedAt !== null) {
+            pendingConfirm.current = null;
+            return end(who.session.id, who.session.endedAt === null ? null : closedText(who.session, humanName));
+          }
+          const check = await source.request('end_check', { caller: { kind: 'human' } });
+          if (pendingConfirm.current !== asking) return; // the draft has changed meanwhile
+          pendingConfirm.current = null;
+          const held = notSettledError(check.agents);
+          if (held) return { tone: 'error', text: `${held.message} ${held.hint}` };
+          ask(`end/${check.session.id}`, { tone: 'info', text: `End this room? Enter: yes. Esc: no. ${endPreviewText(check)}` });
         });
         return;
       }

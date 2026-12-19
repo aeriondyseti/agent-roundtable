@@ -29,6 +29,9 @@ service again.
   name keeps it apart from a harness's native session. Every message belongs to exactly one, and at most one is open.
 - **Only Kevin ends or reopens a room,** from the TUI or the CLI. Agents can't end it, propose it or vote on it. The
   request names the pairing session it ends, so an old confirmation can't end a later one.
+- **A room ends only when its agents are settled.** An agent that is seen working, waiting for an approval in the middle of
+  a turn, or compacting its context holds the end, and the refusal names it. Kevin settles a room with a pause, or kicks an
+  agent that never stops. An agent that isn't running, or whose state can't be read, doesn't hold it.
 - **Ending clears the room, not the record.** Every agent is removed from the registry, undelivered messages are
   cancelled with a visible tombstone and never sent, and pause, proposals and inbox state are cleared. No message or
   delivery is deleted. Past pairing sessions stay readable. Room settings and TUI preferences are kept.
@@ -44,3 +47,7 @@ service again.
 
 The ledger's format changes, so a service build from before this decision refuses to open the new ledger. The ledger
 grows without limit; nothing prunes old pairing sessions.
+
+## Changes
+
+- 2026-12-18: an end waits until every agent is settled, which includes not compacting (Kevin's ruling).

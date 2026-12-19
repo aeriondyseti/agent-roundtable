@@ -15,7 +15,7 @@ import { sanitize } from '../tui/format.js';
 import {formatResult} from './format.js';
 import {guardedSendText, inboxPageText, withdrawText} from '../presentation/crossing.js';
 import {kickText, renameNoop, renameText} from '../presentation/lifecycle.js';
-import {closedReadError, closedText, endError, endPreviewText, endedText, sessionsText} from '../presentation/session.js';
+import {closedReadError, closedText, endError, endPreviewText, endedText, notSettledError, sessionsText} from '../presentation/session.js';
 
 /** What a join from each harness's shell hands the service (exhaustive; agy only: ADR-0023). */
 const JOIN_HANDOFF:Record<Harness,(env:NodeJS.ProcessEnv)=>unknown>={
@@ -59,7 +59,7 @@ Ordinary human sends broadcast; agents must choose --to. --as fallback is labell
 Use --file or --stdin to avoid shell quoting. -- ends option parsing.
 Pause holds future delivery and sends a stop request; it cannot interrupt a busy turn.
 Retry, pause, resume, shutdown, end, reopen and legacy registry migration are human-only.
-end shows what it would do; with --yes it removes every agent, cancels undelivered messages and closes the room until
+end shows what it would do, and refuses while an agent is working or compacting; with --yes it removes every agent, cancels undelivered messages and closes the room until
 reopen. No message is deleted: sessions lists each stretch of work, and read --session N shows one. shutdown only stops
 the service: the room stays open.
 Reusing --client-message-id safely reconciles a lost send response. No automatic resend.
@@ -258,8 +258,9 @@ export async function runCommand(command: string, argv: string[], deps: CommandD
       const who=await link.request('who',{});const session=who.session;
       if(!session)throw new RoomError('unsupported_version','The running room service is older than this command.','Run roundtable shutdown, then repeat the command: it starts the new version.');
       if(!o.yes&&session.endRequestedAt===null){
-        if(json)out(JSON.stringify({preview:true,session,agents:who.participants.map(x=>x.name),undelivered:who.participants.reduce((sum,x)=>sum+x.pending,0)}));
-        else out(sanitize(`Nothing has changed yet. Ending this room:\n${endPreviewText(who.participants)}\nThe room stays closed until you reopen it. No message is deleted.\nTo end it, run: roundtable end --yes`));
+        const check=await link.request('end_check',{caller});const held=notSettledError(check.agents);if(held)throw held;
+        if(json)out(JSON.stringify({preview:true,...check}));
+        else out(sanitize(`Nothing has changed yet. Ending this room:\n${endPreviewText(check)}\nThe room stays closed until you reopen it. No message is deleted.\nTo end it, run: roundtable end --yes`));
         return 0;
       }
       const ask=(to:Link)=>to.request('end_room',{caller,session:session.id}).catch(error=>{throw endError(error,'`roundtable end`');});

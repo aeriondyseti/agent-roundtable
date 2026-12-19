@@ -11,7 +11,7 @@ import type {
 } from '../contracts/domain.js';
 import { HUMAN } from '../contracts/domain.js';
 import type { Method, Params, Result, RoomEvent } from '../contracts/ipc.js';
-import type { EndRoomOutcome, PairingSession } from '../contracts/session.js';
+import type { EndCheck, EndRoomOutcome, PairingSession } from '../contracts/session.js';
 import type { ActivityItem, ActivityPage, ActivityStreamId } from '../contracts/activity.js';
 import type { AccountUsage } from '../contracts/account.js';
 import type { DeliverySettings, RoomSettingsView } from '../contracts/settings.js';
@@ -160,6 +160,10 @@ export class FakeRoomSource implements RoomSource {
         const limit = p.limit ?? 200;
         const matching = after === null ? this.items.slice(-limit) : this.items.filter((i) => i.message.seq > after).slice(0, limit);
         return { items: structuredClone(matching), lastSeq: this.items.length, hasMore: false };
+      }
+      case 'end_check': {
+        const state = (p: ParticipantState) => (p.compacting?.since ? 'compacting' : p.liveness === 'offline' || p.activity === 'idle' ? 'settled' : p.activity);
+        return { session: { ...this.session }, agents: this.participants.map((p) => ({ name: p.name, state: state(p) })), undelivered: this.participants.reduce((sum, p) => sum + p.pending, 0) } satisfies EndCheck;
       }
       case 'end_room': {
         const now = new Date(this.clock).toISOString();
