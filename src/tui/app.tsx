@@ -100,7 +100,7 @@ const MIN_VIEWPORT_ROWS = 3;
 /** Command suggestions shown at once (more are summarised as "+N more"). */
 const MAX_SUGGESTIONS = 6;
 /** Feedback that doesn't fit one row wraps onto this many, in a terminal at least this high; a shorter one cuts it. */
-const MAX_FEEDBACK_ROWS = 3;
+const MAX_FEEDBACK_ROWS = 4;
 const FEEDBACK_WRAPS_FROM_ROWS = 18;
 /** Participant chips wrap over at most this many top-bar lines (then "+N more · /who"). */
 const TOP_BAR_PARTICIPANT_LINES = 2;

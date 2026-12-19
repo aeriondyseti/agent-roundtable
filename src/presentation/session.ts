@@ -27,30 +27,22 @@ export function closedReadError(session: PairingSession | undefined, by: string)
     `Retrying or polling doesn't help. Only the human can reopen it, with /reopen in the TUI or \`roundtable reopen\`; an agent continues in its own harness until it is asked to join again. To read a message of an ended session, use the CLI: roundtable read <id> --session <n> (the last one is ${session.seq}).`);
 }
 
-/** Why the room can't be ended yet: it names each agent that holds the end. null when none does. */
+/**
+ * Why the room can't be ended yet: it names each agent that holds the end. null when none does. It is short, and the names
+ * are grouped, because the TUI shows only a few rows of it.
+ */
 export function notSettledError(agents: readonly AgentSettled[]): RoomError | null {
-  const doing = agents.flatMap(({ name, state }) => {
-    switch (state) {
-      case 'settled':
-      case 'unknown':
-        return [];
-      case 'busy':
-        return [`${name} is working`];
-      case 'waiting_permission':
-        return [`${name} is waiting for an approval`];
-      case 'compacting':
-        return [`${name} is compacting its context`];
-    }
-  });
-  if (doing.length === 0) return null;
-  const any = (state: SettledState) => agents.some((a) => a.state === state);
+  const are = (state: SettledState) => agents.filter((a) => a.state === state).map((a) => a.name).join(', ');
+  const [busy, waiting, compacting] = [are('busy'), are('waiting_permission'), are('compacting')];
+  if (!busy && !waiting && !compacting) return null;
+  const doing = [busy && `Working: ${busy}.`, waiting && `Waiting for an approval: ${waiting}.`, compacting && `Compacting: ${compacting}.`];
   const advice = [
-    ...(any('busy') ? ['/pause asks every agent to stop (already paused: `roundtable pause --resend-stop`).'] : []),
-    ...(any('waiting_permission') ? ["Answer the approval in that agent's own session."] : []),
-    ...(any('compacting') ? ['A compaction ends by itself.'] : []),
-    '/kick removes an agent that never settles.',
+    waiting && 'Answer the approval in its own session.',
+    busy && '/pause asks for a stop (if already paused: `roundtable pause --resend-stop`).',
+    compacting && 'A compaction ends by itself.',
+    '/kick removes an agent.',
   ];
-  return new RoomError('agents_not_settled', `The room can't be ended yet: ${doing.join('; ')}.`, advice.join(' '));
+  return new RoomError('agents_not_settled', ["The room can't be ended yet.", ...doing].filter(Boolean).join(' '), advice.filter(Boolean).join(' '));
 }
 
 /** What an end would do now, on one line. */

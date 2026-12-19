@@ -166,7 +166,7 @@ export interface RequestMap {
     result: { stopping: true };
   };
   /** What `end_room` would do now, and which agents hold it. Human only, for an open room. */
-  end_check: { params: { caller: Caller }; result: EndCheck };
+  end_check: { params: { caller: { kind: 'human' } }; result: EndCheck };
   end_room: {
     /**
      * Human-only (ADR-0024). Ends the pairing session with this id, the one the human was shown, and closes the room; the

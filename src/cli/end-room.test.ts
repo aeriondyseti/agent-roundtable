@@ -110,7 +110,7 @@ test('a room from its end to its next start: two agents, one by the CLI and one 
   for (const args of [[], ['--yes']]) {
     const early = await f.run(human, 'end', ...args);
     assert.equal(early.code, 2);
-    assert.match(early.err, /can't be ended yet: astra is working\.[^]*\/pause[^]*roundtable pause --resend-stop/);
+    assert.match(early.err, /can't be ended yet\. Working: astra\.[^]*\/pause[^]*roundtable pause --resend-stop/);
   }
   f.busy.clear();
   const preview = await f.run(human, 'end');
