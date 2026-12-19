@@ -79,8 +79,15 @@ Only you can do it; the agents can't. The TUI shows which agents it removes and 
 waits for a second Enter; Esc keeps the room open. `roundtable end` prints the same and changes nothing until you add `--yes`.
 
 Every agent has to be settled first. While one is working, waiting for an approval or compacting its context, the room refuses to
-end and names it. `/pause` asks every agent to stop; end the room once they have. `/kick` removes one that never does. An agent
-that is offline doesn't hold the end, and neither does one whose state the room can't read: the question names those.
+end and names it. To settle the room:
+
+- If an agent is working, use `/pause`, which asks every agent to stop. If the room is paused already, run
+  `roundtable pause --resend-stop` to ask again.
+- If an agent is waiting for an approval, answer it in that agent's own session.
+- If an agent is compacting, wait until it's back.
+- If an agent never settles, remove it with `/kick`.
+
+An agent that is offline doesn't hold the end, and neither does one whose state the room can't read: the question names those.
 
 Ending a room does this:
 

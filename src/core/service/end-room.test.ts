@@ -136,10 +136,10 @@ test('an end is refused while an agent is working, waits for an approval or is c
   const f = await service(t, root, harness);
   await f.call('send', { caller: human, to: ['a'], body: 'waiting' });
   await f.room.dispatcher.idle();
-  for (const [activity, text] of [['busy', 'a is working'], ['waiting_permission', 'a is waiting for an approval']] as const) {
+  for (const [activity, text, hint] of [['busy', 'a is working', /^\/pause .*--resend-stop.*\/kick/], ['waiting_permission', 'a is waiting for an approval', /^Answer the approval .*\/kick/]] as const) {
     harness.doing[IDS.a] = activity;
     assert.deepEqual((await f.call('end_check', { caller: human })).agents, [{ name: 'a', state: activity }, { name: 'b', state: 'settled' }]);
-    await assert.rejects(f.end(), { code: 'agents_not_settled', message: `The room can't be ended yet: ${text}.`, hint: /\/pause[^]*\/kick/ });
+    await assert.rejects(f.end(), { code: 'agents_not_settled', message: `The room can't be ended yet: ${text}.`, hint });
   }
   await f.call('compaction_report', { native: { ...native('b'), source: 'codex-hook' }, phase: 'start' });
   await assert.rejects(f.end(), { message: "The room can't be ended yet: a is waiting for an approval; b is compacting its context." });
@@ -158,16 +158,53 @@ test('an agent that is offline or cannot be read does not hold the end, and one 
   const harness = new Harness();
   const f = await service(t, await scratch(t), harness);
   harness.offline.add(IDS.a); harness.doing[IDS.a] = 'busy'; // what it was last seen doing
+  await f.call('compaction_report', { native: { ...native('a'), source: 'codex-hook' }, phase: 'start' }); // and it never came back
   harness.doing[IDS.b] = 'unknown';
   const check = await f.call('end_check', { caller: human });
   assert.deepEqual(check.agents, [{ name: 'a', state: 'settled' }, { name: 'b', state: 'unknown' }]);
   assert.equal(check.session.id, f.room.ledger.latestSession().id);
   harness.doing[IDS.b] = 'busy';
   harness.probing = () => new Promise((resolve) => setTimeout(resolve, 400));
+  assert.deepEqual((await f.call('end_check', { caller: human })).agents.map((a) => a.state), ['compacting', 'unknown'], 'a report stands unless the session is seen to be gone');
+  await f.call('compaction_report', { native: { ...native('a'), source: 'codex-hook' }, phase: 'end' });
   assert.deepEqual((await f.call('end_check', { caller: human })).agents.map((a) => a.state), ['unknown', 'unknown']);
   harness.probing = async () => { throw new Error('no answer'); };
   assert.deepEqual((await f.call('end_check', { caller: human })).agents.map((a) => a.state), ['unknown', 'unknown']);
   assert.deepEqual((await f.end()).removed, ['a', 'b']);
+});
+
+test('a compaction that is reported while the agents are being checked holds the end', async (t) => {
+  const harness = new Harness();
+  const f = await service(t, await scratch(t), harness);
+  let answer!: () => void;
+  harness.probing = () => new Promise((resolve) => { answer = resolve; });
+  const ending = f.end();
+  ending.catch(() => {});
+  while (!answer) await new Promise((r) => setTimeout(r, 2));
+  harness.probing = async () => {};
+  assert.deepEqual(await f.call('compaction_report', { native: { ...native('a'), source: 'codex-hook' }, phase: 'start' }), { recorded: true });
+  answer();
+  await assert.rejects(ending, { code: 'agents_not_settled', message: /a is compacting/ });
+  assert.equal(f.room.ledger.unfinishedEnd(), null);
+});
+
+test('two ends asked for at once give the same outcome, and an agent that joins during the check is checked too', async (t) => {
+  const harness = new Harness();
+  const f = await service(t, await scratch(t), harness);
+  const answers: (() => void)[] = [];
+  harness.probing = () => new Promise((resolve) => { answers.push(resolve); });
+  const refused = f.end();
+  refused.catch(() => {});
+  while (answers.length < 2) await new Promise((r) => setTimeout(r, 2));
+  harness.probing = async () => {};
+  harness.doing[IDS.c] = 'busy';
+  await f.call('join', { name: 'c', native: native('c') });
+  for (const answer of answers) answer();
+  await assert.rejects(refused, { message: "The room can't be ended yet: c is working." });
+  harness.doing[IDS.c] = 'idle';
+  const [first, second] = await Promise.all([f.end(), f.end()]);
+  assert.deepEqual(first, second);
+  assert.equal(harness.farewells('a').length, 1);
 });
 
 test('an end that is already decided is finished, whatever an agent does since', async (t) => {

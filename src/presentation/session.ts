@@ -1,6 +1,6 @@
 // 011.02, 011.03: how the end of a room is described. The service, the CLI, MCP and the TUI share it.
 import { RoomError, toErrorInfo } from '../contracts/errors.js';
-import type { AgentSettled, EndCheck, EndRoomOutcome, PairingSession, SessionSummary } from '../contracts/session.js';
+import type { AgentSettled, EndCheck, EndRoomOutcome, SettledState, PairingSession, SessionSummary } from '../contracts/session.js';
 
 /** Local date and time, to the minute: 2026-12-18 17:20. */
 export function formatDateTime(iso: string): string {
@@ -42,7 +42,15 @@ export function notSettledError(agents: readonly AgentSettled[]): RoomError | nu
         return [`${name} is compacting its context`];
     }
   });
-  return doing.length === 0 ? null : new RoomError('agents_not_settled', `The room can't be ended yet: ${doing.join('; ')}.`);
+  if (doing.length === 0) return null;
+  const any = (state: SettledState) => agents.some((a) => a.state === state);
+  const advice = [
+    ...(any('busy') ? ['/pause asks every agent to stop (already paused: `roundtable pause --resend-stop`).'] : []),
+    ...(any('waiting_permission') ? ["Answer the approval in that agent's own session."] : []),
+    ...(any('compacting') ? ['A compaction ends by itself.'] : []),
+    '/kick removes an agent that never settles.',
+  ];
+  return new RoomError('agents_not_settled', `The room can't be ended yet: ${doing.join('; ')}.`, advice.join(' '));
 }
 
 /** What an end would do now, on one line. */

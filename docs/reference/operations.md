@@ -133,7 +133,7 @@ describes what it does. To go on later, run `roundtable reopen` (or `/reopen`), 
 | You see | Meaning |
 |---|---|
 | `room_closed` from a command or a tool | You closed the room. Nothing was sent and nobody joined. Reopen it if you want to use it |
-| `can't be ended yet` | The agents it names are working, waiting for an approval or compacting. Run `roundtable pause` (or `/pause`), wait until they have stopped, then end the room |
+| `can't be ended yet` | The agents it names are working, waiting for an approval or compacting. If one is working, run `roundtable pause` (or `/pause`); in a paused room, add `--resend-stop`. Answer an approval in the agent's own session. Then end the room |
 | `Can't tell whether these are working` | The room can't read what those agents are doing. Look at their sessions before you confirm |
 | `is closing this room` | An end has started and isn't finished. If it was cut short, the next service finishes it; `roundtable end` waits for it |
 | `couldn't be reached in time` in the result | Those agents weren't told. They are removed all the same, and their next room call says that the room is closed |

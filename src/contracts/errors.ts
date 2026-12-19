@@ -20,7 +20,7 @@ export const ERROR_HINTS = {
   room_closed:
     "Don't use the room until you are asked to join again: continue working in your own harness. Retrying or polling doesn't help, because only the human can reopen it.",
   agents_not_settled:
-    'Nothing has changed. /pause in the TUI (or `roundtable pause`) asks every agent to stop; end the room once they have. /kick removes one that never does.',
+    'Nothing has changed. Use `roundtable who` to see when the agents it names have stopped, then end the room.',
   service_unavailable: 'Start the room service with any `roundtable` command, or run `roundtable doctor`.',
   unsupported_version: 'Upgrade the older of client and service so their protocol versions match.',
   internal: 'Unexpected error; see the service log under .roundtable/ and run `roundtable doctor`.',

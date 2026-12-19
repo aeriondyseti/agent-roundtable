@@ -43,22 +43,30 @@ function returnText(name:string,how:'finished'|'unseen'|'moved'):string {
   return `${back} It works from a summary of its earlier context. If you posted something while it was away, or it needs a detail from before, catch it up in one message.`;
 }
 
-/** A stream's harness, as sent; an unknown value is refused, never coerced to another harness. */
-/** 011.04: no session, no turn: an offline agent is settled. An unverified one still counts as working when it says so. */
-function settledState(seen:LivenessProbe|null):SettledState {
-  if(seen===null)return 'unknown';
-  if(seen.liveness==='offline')return 'settled';
-  switch(seen.activity){
-    case 'idle':return seen.liveness==='online'?'settled':'unknown';
-    case 'busy':case 'waiting_permission':case 'unknown':return seen.activity;
+/**
+ * 011.04: `seen` is undefined when the agent couldn't be read. An agent whose session is gone can't be compacting, whatever
+ * its last report said. An unverified one still counts as working when it says so.
+ */
+function settledState(seen:LivenessProbe|undefined,compacting:boolean):SettledState {
+  if(seen?.liveness==='offline')return 'settled';
+  if(compacting&&seen?.liveness!=='rebind_needed')return 'compacting';
+  switch(seen?.activity){
+    case 'idle':return seen?.liveness==='online'?'settled':'unknown';
+    case 'busy':case 'waiting_permission':return seen.activity;
+    case 'unknown':case undefined:return 'unknown';
   }
 }
+/** A stream's harness, as sent; an unknown value is refused, never coerced to another harness. */
 function streamHarness(value: unknown): Harness {
   if (!isHarness(value)) throw new RoomError('bad_request', 'stream.harness must be a known harness.');
   return value;
 }
 
+/** What each agent was seen doing, by its harness and session; undefined when it couldn't be read. */
+type Sightings=ReadonlyMap<string,LivenessProbe|undefined>;
+
 export class RoomService {
+  private looking:Promise<Sightings>|null=null;
   readonly ledger: Ledger;
   readonly settings: RoomSettings;
   readonly inbox: InboxStore;
@@ -167,7 +175,7 @@ export class RoomService {
    * recipient after the final relabel pass.
    */
   async handle(request:RequestFrame, client:ClientKind): Promise<unknown> {
-    if(!['send','guarded_send','rename','kick','join','retry','pause','resume','withdraw','inbox','who','compaction_report','end_room','reopen_room'].includes(request.method))return this.handleOne(request,client);
+    if(!['send','guarded_send','rename','kick','join','retry','pause','resume','withdraw','inbox','who','compaction_report','reopen_room'].includes(request.method))return this.handleOne(request,client);
     return this.serialized(()=>this.handleOne(request,client));
   }
   private async serialized<T>(work:()=>Promise<T>):Promise<T> {
@@ -450,23 +458,10 @@ export class RoomService {
       case 'shutdown': requireHuman(p.caller,client);return {stopping:true};
       case 'end_check': {
         requireHuman(p.caller,client);const registry=await readRegistry(this.root);
-        return {session:this.ledger.latestSession(),agents:await this.settled(registry),undelivered:this.ledger.queued().length};
+        const agents=this.settled(registry,await this.lookAt(registry,new Map()));
+        return {session:this.ledger.latestSession(),agents,undelivered:this.ledger.queued().length};
       }
-      case 'end_room': {
-        requireHuman(p.caller,client);const session=text(p.session,'session');
-        const done=this.ledger.endOutcome(session);if(done)return done;
-        if(session!==this.ledger.latestSession().id)throw new RoomError('invalid_state','This room has no such session, so nothing was ended.','Look at the room again, then repeat the end for the session that is open now.');
-        if(!this.ledger.unfinishedEnd()) {
-          const registry=await readRegistry(this.root);
-          const held=notSettledError(await this.settled(registry));if(held)throw held;
-          this.beginEnd(session,registry);
-        }
-        try{return await this.finishEnd();}
-        catch(error){
-          this.finishEndLater(loadConfig().participantRefreshMs);
-          throw new RoomError('service_unavailable',`The room is closing, but the end isn't finished: ${error instanceof Error?error.message:String(error)}`,'The room accepts nothing more, and the service keeps trying. Repeat the end to see whether it is finished.');
-        }
-      }
+      case 'end_room': requireHuman(p.caller,client);return this.endRoom(text(p.session,'session'));
       case 'reopen_room': {
         requireHuman(p.caller,client);
         if(this.ended)throw new RoomError('service_unavailable','Room service is shutting down.');
@@ -529,15 +524,47 @@ export class RoomService {
     const next=session.endedAt===null?'The end isn\'t finished yet. /end in the TUI or `roundtable end` waits for it; after that you can reopen the room.':'To open a new, empty session, use /reopen in the TUI or `roundtable reopen`.';
     throw new RoomError('room_closed',`${closed}. It takes no messages and no joins.`,human?next:undefined);
   }
-  /** 011.04: what each agent is doing as an end is asked for. */
-  private async settled(registry:Registry):Promise<AgentSettled[]> {
-    return Promise.all(Object.entries(registry).map(async([name,{harness,session_id:sessionId}])=>{
-      // Asked now: the state that `who` shows can be a few seconds old.
-      let seen:LivenessProbe|null=null;
+  private async endRoom(session:string):Promise<EndRoomOutcome> {
+    // Looking can take seconds, so it doesn't hold the queue: a compaction that is reported meanwhile is recorded before the
+    // end is decided. Two ends asked for at once share one look, so that the second still finds the service there.
+    const latest=this.ledger.latestSession();let seen:Sightings=new Map();
+    if(session===latest.id&&latest.endRequestedAt===null){
+      this.looking??=readRegistry(this.root).then(registry=>this.lookAt(registry,new Map())).finally(()=>{this.looking=null;});
+      seen=await this.looking;
+    }
+    return this.serialized(async()=>{
+      if(this.closed)throw new RoomError('service_unavailable','Room service is shutting down.');
+      const done=this.ledger.endOutcome(session);if(done)return done;
+      if(session!==this.ledger.latestSession().id)throw new RoomError('invalid_state','This room has no such session, so nothing was ended.','Look at the room again, then repeat the end for the session that is open now.');
+      if(!this.ledger.unfinishedEnd()) {
+        const registry=await readRegistry(this.root);
+        // Only an agent that joined since is looked at here.
+        const held=notSettledError(this.settled(registry,await this.lookAt(registry,seen)));if(held)throw held;
+        this.beginEnd(session,registry);
+      }
+      try{return await this.finishEnd();}
+      catch(error){
+        this.finishEndLater(loadConfig().participantRefreshMs);
+        throw new RoomError('service_unavailable',`The room is closing, but the end isn't finished: ${error instanceof Error?error.message:String(error)}`,'The room accepts nothing more, and the service keeps trying. Repeat the end to see whether it is finished.');
+      }
+    });
+  }
+  /** 011.04: ask each agent that isn't in `known` what it is doing now; the state that `who` shows can be a few seconds old. */
+  private async lookAt(registry:Registry,known:Sightings):Promise<Sightings> {
+    const seen=new Map(known);
+    await Promise.all(Object.values(registry).map(async({harness,session_id:sessionId})=>{
+      const scope=`${harness}:${sessionId}`;if(known.has(scope))return;
+      seen.set(scope,undefined);
       const adapter=this.adapters.find(a=>a.harness===harness);
-      if(adapter)await settleWithin(adapter.probe({harness,sessionId}).then(probe=>{seen=probe;}),loadConfig().endCheckMs);
-      return {name,state:this.isCompacting({harness,sessionId})?'compacting' as const:settledState(seen)};
+      let late=false;
+      if(adapter)await settleWithin(adapter.probe({harness,sessionId}).then(probe=>{if(!late)seen.set(scope,probe);}),loadConfig().endCheckMs);
+      late=true;
     }));
+    return seen;
+  }
+  private settled(registry:Registry,seen:Sightings):AgentSettled[] {
+    return Object.entries(registry).map(([name,{harness,session_id:sessionId}])=>
+      ({name,state:settledState(seen.get(`${harness}:${sessionId}`),this.isCompacting({harness,sessionId}))}));
   }
   /**
    * 011.02: the decision to end, saved before anything happens. From here on the room accepts nothing, and the farewell is

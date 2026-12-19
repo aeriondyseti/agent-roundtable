@@ -162,7 +162,7 @@ export class FakeRoomSource implements RoomSource {
         return { items: structuredClone(matching), lastSeq: this.items.length, hasMore: false };
       }
       case 'end_check': {
-        const state = (p: ParticipantState) => (p.compacting?.since ? 'compacting' : p.liveness === 'offline' || p.activity === 'idle' ? 'settled' : p.activity);
+        const state = (p: ParticipantState) => (p.liveness === 'offline' ? 'settled' : p.compacting?.since ? 'compacting' : p.activity === 'idle' ? 'settled' : p.activity);
         return { session: { ...this.session }, agents: this.participants.map((p) => ({ name: p.name, state: state(p) })), undelivered: this.participants.reduce((sum, p) => sum + p.pending, 0) } satisfies EndCheck;
       }
       case 'end_room': {

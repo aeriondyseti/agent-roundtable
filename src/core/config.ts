@@ -95,7 +95,8 @@ export interface RoomConfig {
   compactionIdleMs: number;
   /** 013.01: a reported compaction whose end nobody observes is settled after this long (the longest measured took 161 s). */
   compactionLimitMs: number;
-  /** How long an end waits to learn what each agent is doing; one that can't be read in time counts as unknown (011.04). */
+  /** How long an end waits to learn what each agent is doing; one that can't be read in time counts as unknown (011.04).
+   * Longer than every adapter's own time limit, so that the adapter can still say what it knows. */
   endCheckMs: number;
   /** How long the end of a room waits for the farewell notices. An attempt that is under way is always waited for (011.02). */
   endFarewellMs: number;
@@ -200,7 +201,7 @@ export const DEFAULT_CONFIG: Readonly<RoomConfig> = Object.freeze({
   compactionSizes: Object.freeze({}),
   compactionIdleMs: 30 * 60_000,
   compactionLimitMs: 3 * 60_000,
-  endCheckMs: 5_000,
+  endCheckMs: 8_000,
   endFarewellMs: 5_000,
   closedRoomIdleMs: 5_000,
   compactionHookTimeoutMs: 5_000,

@@ -50,7 +50,7 @@ scheme is semver; versions follow semver from the next release.
   is back and should be caught up (013.02).
 - You can end a room when its work is done: `/end` in the TUI, or `roundtable end`. Both show first who would be removed and
   what would be cancelled; a second Enter, or `--yes`, confirms. The room refuses to end while an agent is working, waiting for an
-  approval or compacting, and names it: `/pause` first. Only you can end or reopen a room. An end removes every
+  approval or compacting, names it and says what to do. Only you can end or reopen a room. An end removes every
   agent, cancels what was never delivered, tells each agent it can reach once to continue in its own harness until it is
   asked to join again, and stops the service. The room then stays closed: it refuses joins and messages, and the TUI,
   `roundtable who` and the agents' tools say that you closed it and when. An agent that tries is told not to retry. No message is
