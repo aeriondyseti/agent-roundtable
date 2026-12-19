@@ -27,26 +27,34 @@ async function room(t: TestContext) {
   const root = await mkdtemp(path.join(tmpdir(), 'room-end-cli-'));
   await promisify(execFile)('git', ['init', '--quiet', root], { env: roomGitEnvironment(process.env), windowsHide: true });
   const offline = new Set<string>();
+  const slow = { ms: 0 };
   const received: Record<Name, string[]> = { astra: [], birch: [] };
   const harness: DeliveryAdapter = {
     harness: 'codex',
     maxEnvelopeChars: 24_000,
     probe: async (target) => ({ liveness: offline.has(target.sessionId) ? 'offline' : 'online', activity: 'idle' }),
     submit: async ({ target, envelope }) => {
+      if (slow.ms) await new Promise((resolve) => setTimeout(resolve, slow.ms));
       received[(Object.keys(IDS) as Name[]).find((name) => IDS[name] === target.sessionId)!].push(envelope);
       return { status: 'submitted', evidence: { kind: 'codex-queue', nativeId: 'n' } };
     },
   };
   // An ended room's service stops, and the next command starts another: here, in this process.
   let running: { server: RunningServer; closed: Promise<void> } | null = null;
-  const connect = async (client: 'cli' | 'mcp') => {
+  const connect = async (client: 'cli' | 'mcp', attempts = 200): Promise<RoomClient> => {
     if (running === null) {
       let onClosed!: () => void;
       const closed = new Promise<void>((resolve) => (onClosed = resolve));
       const server = await startServer(root, { adapters: [harness], onClosed: () => { running = null; onClosed(); } });
       running = { server, closed };
     }
-    return RoomClient.connect(root, { client, autoStart: false });
+    try {
+      return await RoomClient.connect(root, { client, autoStart: false });
+    } catch (error) {
+      if (attempts === 0) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 20)); // it is stopping: like ensureService, wait for the next one
+      return connect(client, attempts - 1);
+    }
   };
   const run = async (caller: Caller, command: string, ...args: string[]) => {
     const out: string[] = [], err: string[] = [];
@@ -85,7 +93,7 @@ async function room(t: TestContext) {
     await running?.server.close().catch(() => {});
     await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
   });
-  return { run, tool, received, offline, stopped, delivered };
+  return { run, tool, received, offline, slow, stopped, delivered };
 }
 
 test('a room from its end to its next start: two agents, one by the CLI and one by its tools, and the human', async (t) => {
@@ -179,6 +187,19 @@ test('a room from its end to its next start: two agents, one by the CLI and one 
   const now = await f.run(human, 'read');
   assert.match(now.out, /second session/);
   assert.doesNotMatch(now.out, /first session/);
+});
+
+test('an end asked for while another is under way waits for it, and gets the same outcome', async (t) => {
+  const f = await room(t);
+  await f.run(agent('astra'), 'join', '--as', 'astra');
+  f.slow.ms = 600; // the farewell takes a while
+  const first = f.run(human, 'end', '--yes', '--json');
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  const second = await f.run(human, 'end', '--json');
+  assert.equal(second.code, 0, second.err);
+  const outcome = JSON.parse((await first).out) as { removed: string[] };
+  assert.deepEqual(outcome.removed, ['astra']);
+  assert.deepEqual(JSON.parse(second.out), outcome);
 });
 
 test('one message of an ended session is read by its number and the session, and a session that never was is refused', async (t) => {

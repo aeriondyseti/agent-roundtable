@@ -563,18 +563,20 @@ function Room({
         return;
       case 'end': {
         // It names the session the question was about, so a confirmation can't end a later one.
-        const end = (session: string) => run('End failed', async () => {
+        const end = (session: string, ended: string | null) => run('End failed', async () => {
           try {
             const outcome = await source.request('end_room', { caller: { kind: 'human' }, session });
             return finish({ tone: 'ok', text: endedText(outcome, humanName).split('\n').join(' ') });
           } catch (error) {
+            // Another end was under way: its service said that it is done, and then stopped. That much is known.
+            if (ended !== null && error instanceof RoomError && error.code === 'service_unavailable') return finish({ tone: 'ok', text: `${ended}. /end again shows what that did.` });
             const { message, hint } = endError(error, '/end');
             return { tone: 'error', text: `${message}${hint ? ` ${hint}` : ''}` };
           }
         });
         const asked = /^end\/(.+)$/.exec(pendingConfirm.current?.act ?? '')?.[1];
         if (asked !== undefined && confirmed(`end/${asked}`) && (view.session === undefined || view.session.id === asked)) {
-          void end(asked);
+          void end(asked, null);
           return;
         }
         // Asked now, not taken from the view: a count there can be older than the last message that was queued.
@@ -586,7 +588,7 @@ function Room({
           pendingConfirm.current = null;
           if (who.session === undefined) throw new RoomError('unsupported_version', 'this room service is older than /end.', 'Use /restart, then try again.');
           // Decided already: it can't be declined any more. This waits for it, or says how the room ended.
-          if (who.session.endRequestedAt !== null) return end(who.session.id);
+          if (who.session.endRequestedAt !== null) return end(who.session.id, who.session.endedAt === null ? null : closedText(who.session, humanName));
           ask(`end/${who.session.id}`, { tone: 'info', text: `End this room? Enter: yes. Esc: no. ${endPreviewText(who.participants)}` });
         });
         return;

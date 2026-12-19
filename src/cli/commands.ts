@@ -262,7 +262,13 @@ export async function runCommand(command: string, argv: string[], deps: CommandD
         else out(sanitize(`Nothing has changed yet. Ending this room:\n${endPreviewText(who.participants)}\nThe room stays closed until you reopen it. No message is deleted.\nTo end it, run: roundtable end --yes`));
         return 0;
       }
-      const outcome=await link.request('end_room',{caller,session:session.id}).catch(error=>{throw endError(error,'`roundtable end`');});
+      const ask=(to:Link)=>to.request('end_room',{caller,session:session.id}).catch(error=>{throw endError(error,'`roundtable end`');});
+      const outcome=await ask(link).catch(async error=>{
+        // Another end was under way: its service answered `who` when that was done, and then stopped. The next one has the outcome.
+        if(session.endedAt===null||!(error instanceof RoomError)||error.code!=='service_unavailable')throw error;
+        const next=await connect(root,true);
+        try{return await ask(next);}finally{next.close();}
+      });
       out(json?JSON.stringify(outcome):sanitize(endedText(outcome,config.humanDisplayName)));return 0;
     }
     if(command==='reopen'){

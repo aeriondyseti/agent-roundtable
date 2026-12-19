@@ -83,6 +83,20 @@ test('an end that is already decided is not asked about again: /end waits for it
   assert.deepEqual(t.ends().map((p) => p.session), ['ps-1']);
 });
 
+test('/end while another end is finishing says that the room is closed, also when the service stops before it answers', async () => {
+  const t = await setup();
+  const request = t.src.request.bind(t.src);
+  t.src.request = (async (method: never, params: never) => {
+    if (method === 'end_room') throw new RoomError('service_unavailable', 'Connection to room service closed.');
+    if (method === 'who') await request('end_room', { caller: { kind: 'human' }, session: 'ps-1' }); // the other end is done
+    return request(method, params);
+  }) as never;
+  await t.type('/end');
+  await t.type(K.enter);
+  const frame = await waitFor(t.frame, /✓ Kevin closed this room on .*\/end again shows what that did/);
+  assert.doesNotMatch(frame, /isn't known/);
+});
+
 test('an answer that never came is not called a failure; what the service refuses is shown as it says it', async () => {
   for (const [message, shown] of [
     ['Request timed out; preserve client_message_id when retrying a send.', /Whether the room has ended isn't known[^]*\/end\s+shows/],
