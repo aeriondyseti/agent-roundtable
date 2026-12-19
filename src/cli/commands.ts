@@ -15,7 +15,7 @@ import { sanitize } from '../tui/format.js';
 import {formatResult} from './format.js';
 import {guardedSendText, inboxPageText, withdrawText} from '../presentation/crossing.js';
 import {kickText, renameNoop, renameText} from '../presentation/lifecycle.js';
-import {closedText, endPreviewText, endedText, sessionsText} from '../presentation/session.js';
+import {closedReadError, closedText, endPreviewText, endedText, sessionsText} from '../presentation/session.js';
 
 /** What a join from each harness's shell hands the service (exhaustive; agy only: ADR-0023). */
 const JOIN_HANDOFF:Record<Harness,(env:NodeJS.ProcessEnv)=>unknown>={
@@ -108,7 +108,7 @@ async function ref(link: Link, value: string, session?: number): Promise<string>
   if(!Number.isSafeInteger(seq)||seq<1)throw new RoomError('bad_request','Message numbers start at 1.');
   const result=await link.request('read',{afterSeq:seq-1,limit:1,...(session===undefined?{}:{session})});
   const item=result.items.find(x=>x.message.seq===seq);
-  if(!item)throw new RoomError('not_found',`No message #${seq}.`);
+  if(!item)throw (session===undefined?closedReadError((await link.request('who',{})).session,loadConfig().humanDisplayName):null)??new RoomError('not_found',`No message #${seq}.`);
   return item.message.id;
 }
 async function readStdin(): Promise<string> {

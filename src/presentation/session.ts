@@ -1,5 +1,6 @@
 // 011.02, 011.03: how the end of a room is described. The service, the CLI, MCP and the TUI share it.
 import type { ParticipantState } from '../contracts/domain.js';
+import { RoomError } from '../contracts/errors.js';
 import type { EndRoomOutcome, PairingSession, SessionSummary } from '../contracts/session.js';
 
 /** Local date and time, to the minute: 2026-12-18 17:20. */
@@ -15,6 +16,16 @@ const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
 export function closedText(session: PairingSession, by: string): string | null {
   if (session.endedAt !== null) return `${by} closed this room on ${formatDateTime(session.endedAt)}`;
   return session.endRequestedAt !== null ? `${by} is closing this room` : null;
+}
+
+/**
+ * Why a message can't be found by its id or number once the room is closed: it belongs to an ended session. Whoever asked
+ * may be about to reply to it, so this says what a refused send says. null while the room is open, or still closing.
+ */
+export function closedReadError(session: PairingSession | undefined, by: string): RoomError | null {
+  if (session === undefined || session.endedAt === null) return null;
+  return new RoomError('room_closed', `${closedText(session, by)}. It takes no messages and no joins.`,
+    `Retrying or polling doesn't help, because only the human can reopen it. To read a message of an ended session, use the CLI: roundtable read <id> --session <n> (the last one is ${session.seq}).`);
 }
 
 /** What an end would do now, on one line. */

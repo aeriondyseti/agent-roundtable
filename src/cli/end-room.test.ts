@@ -135,6 +135,18 @@ test('a room from its end to its next start: two agents, one by the CLI and one 
   const shellJoin = await f.run(agent('astra'), 'join', '--as', 'astra');
   assert.notEqual(shellJoin.code, 0);
   assert.match(shellJoin.err, /Retrying or polling doesn't help, because only the human can reopen it/);
+  // An agent that answers what it got last, as the envelope tells it to, learns the same: by id, by number, and in both tools.
+  const id = /#(m-[\w-]+)/.exec(f.received.astra[0]!)![1]!;
+  for (const which of [id, '#1']) {
+    const reply = await f.tool('astra', 'roundtable_send', { reply_to: which, text: 'done' });
+    assert.equal(reply.isError, true);
+    assert.match(reply.text, /^room_closed: Kevin closed this room on[^]*Retrying or polling doesn't help, because only the human can reopen it/, which);
+    const shellReply = await f.run(agent('astra'), 'reply', which, 'done');
+    assert.notEqual(shellReply.code, 0);
+    assert.match(shellReply.err, /Kevin closed this room on[^]*Retrying or polling doesn't help/, which);
+    assert.match((await f.tool('astra', 'roundtable_withdraw', { message_id: which })).text, /^room_closed/, which);
+  }
+  assert.match((await f.tool('birch', 'roundtable_read', { after: 1 })).text, closed, 'also to an agent that looks for news');
   const send = await f.run(human, 'send', '--to', 'astra', 'anyone?');
   assert.notEqual(send.code, 0);
   assert.match(send.err, /roundtable reopen/);

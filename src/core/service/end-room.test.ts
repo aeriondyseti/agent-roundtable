@@ -328,7 +328,7 @@ test('an end that fails is finished by the same service, and the room accepts no
   f.room.dispatcher.stop = async () => { await stop(); if (failures-- > 0) throw new Error('fault'); };
   await assert.rejects(f.end(), { code: 'service_unavailable' });
   await assert.rejects(f.call('join', { name: 'c', native: native('c') }), { code: 'room_closed', message: /Kevin is closing this room/ });
-  await assert.rejects(f.call('reopen_room', { caller: human }), { code: 'room_closed' });
+  await assert.rejects(f.call('reopen_room', { caller: human }), { code: 'room_closed', hint: /isn't finished yet.*`roundtable end` waits for it/ });
   const { session } = await f.call('who', {});
   assert.ok(session!.endRequestedAt !== null && session!.endedAt === null, 'who says that it is closing');
   await f.finished;

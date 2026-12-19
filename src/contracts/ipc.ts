@@ -103,7 +103,7 @@ export interface RequestMap {
       messageId?: MessageId | null;
       includeDeliveries?: boolean;
       /** The number of the pairing session to read, also an ended one; absent: the open one. Message numbers never repeat across them. */
-      session?: number | null;
+      session?: number;
     };
     result: { items: MessageWithDeliveries[]; lastSeq: number; hasMore: boolean };
   };

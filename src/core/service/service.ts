@@ -10,7 +10,7 @@ import { clearRegistry, joinParticipant, readRegistry, renameParticipant, remove
 import { HUMAN, SYSTEM, isHarness, isValidParticipantName, type Delivery, type Harness, type MessageWithDeliveries, type ParticipantRegistration, type ParticipantState, type TargetSnapshot } from '../../contracts/domain.js';
 import { MAX_FRAME_BYTES, type ClientKind, type Method, type RequestFrame, type RoomEvent } from '../../contracts/ipc.js';
 import type { EndRoomOutcome } from '../../contracts/session.js';
-import { closedText } from '../../presentation/session.js';
+import { closedReadError, closedText } from '../../presentation/session.js';
 import { RoomError } from '../../contracts/errors.js';
 import { loadConfig } from '../config.js';
 import { hookEvidence, integer, nativeEvidence, optionalText, record, requireHuman, resolveCaller, text } from './validation.js';
@@ -279,7 +279,9 @@ export class RoomService {
       }
       case 'read': {
         const id=optionalText(p.messageId,'messageId');
-        const session=p.session===undefined||p.session===null?null:this.ledger.session(integer(p.session,'session',1,1)).id;
+        const session=p.session===undefined?undefined:this.ledger.session(integer(p.session,'session',1,1)).id;
+        const closed=id&&session===undefined?closedReadError(this.ledger.latestSession(),loadConfig().humanDisplayName):null;
+        if(closed)throw closed;
         if(id){const item=this.ledger.read(id,session);return {items:[item],lastSeq:item.message.seq,hasMore:false};}
         const after=p.afterSeq===undefined||p.afterSeq===null?null:integer(p.afterSeq,'afterSeq',0);
         return this.ledger.list(after,Math.min(integer(p.limit,'limit',loadConfig().readPageSize,1),loadConfig().readPageSize),session);
@@ -499,11 +501,12 @@ export class RoomService {
     }
   }
   private requireOpenRoom(caller:unknown):void {
-    const closed=closedText(this.ledger.latestSession(),loadConfig().humanDisplayName);
+    const session=this.ledger.latestSession();const closed=closedText(session,loadConfig().humanDisplayName);
     if(!closed)return;
     // The default hint is for agents, who can't reopen it.
     const human=(caller as {kind?:unknown}|null|undefined)?.kind==='human';
-    throw new RoomError('room_closed',`${closed}. It takes no messages and no joins.`,human?'To open a new, empty session, use /reopen in the TUI or `roundtable reopen`.':undefined);
+    const next=session.endedAt===null?'The end isn\'t finished yet. /end in the TUI or `roundtable end` waits for it; after that you can reopen the room.':'To open a new, empty session, use /reopen in the TUI or `roundtable reopen`.';
+    throw new RoomError('room_closed',`${closed}. It takes no messages and no joins.`,human?next:undefined);
   }
   /**
    * 011.02: the decision to end, saved before anything happens. From here on the room accepts nothing, and the farewell is

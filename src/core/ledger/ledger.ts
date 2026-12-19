@@ -40,7 +40,7 @@ interface DeliveryRow { payload: string }
 const SCHEMA_VERSION = 3;
 /** The open pairing session's id. At most one session is open; none is when the room is closed, and then nothing matches. */
 const CURRENT = '(SELECT id FROM pairing_sessions WHERE ended_at IS NULL)';
-/** Takes a session's id, or null for the open one. Only reading history names another session. */
+/** Binds a session's id, or SQL NULL for the open one. Only reading history names another session. */
 const NAMED = `COALESCE(?,${CURRENT})`;
 const SESSION = "s.seq,s.id,s.started_at AS startedAt,json_extract(e.intent,'$.requestedAt') AS endRequestedAt,s.ended_at AS endedAt,s.ended_by AS endedBy";
 const SESSIONS = 'pairing_sessions s LEFT JOIN session_ends e ON e.session=s.id';
@@ -348,23 +348,23 @@ export class Ledger {
     return {...this.read(previous.id),deduplicated:true};
   }
 
-  /** `session`: the id of the session to read; null or left out, the open one. The same in `list` and `deliveries`. */
-  read(id: string, session: string | null = null): MessageWithDeliveries {
-    const row = this.db.prepare(`SELECT seq,id,payload,fingerprint FROM messages WHERE id=? AND pairing_session=${NAMED}`).get(id, session) as unknown as MessageRow | undefined;
+  /** `session`: the id of the session to read; undefined, the open one. The same in `list` and `deliveries`. */
+  read(id: string, session?: string): MessageWithDeliveries {
+    const row = this.db.prepare(`SELECT seq,id,payload,fingerprint FROM messages WHERE id=? AND pairing_session=${NAMED}`).get(id, session ?? null) as unknown as MessageRow | undefined;
     if (!row) throw new RoomError('not_found', 'Message not found in this room.');
     return { message: JSON.parse(row.payload) as RoomMessage, deliveries: this.deliveries(id, session) };
   }
-  list(afterSeq: number | null, limit: number, session: string | null = null): { items: MessageWithDeliveries[]; lastSeq: number; hasMore: boolean } {
+  list(afterSeq: number | null, limit: number, session?: string): { items: MessageWithDeliveries[]; lastSeq: number; hasMore: boolean } {
     if (!Number.isSafeInteger(limit) || limit < 1 || (afterSeq !== null && (!Number.isSafeInteger(afterSeq) || afterSeq < 0))) throw new RoomError('bad_request', 'Page limit and cursor must be nonnegative integers; limit must be positive.');
     const rows = (afterSeq === null
-      ? this.db.prepare(`SELECT seq,id FROM messages WHERE pairing_session=${NAMED} ORDER BY seq DESC LIMIT ?`).all(session, limit + 1)
-      : this.db.prepare(`SELECT seq,id FROM messages WHERE pairing_session=${NAMED} AND seq>? ORDER BY seq ASC LIMIT ?`).all(session, afterSeq, limit + 1)) as unknown as {seq: number; id: string}[];
+      ? this.db.prepare(`SELECT seq,id FROM messages WHERE pairing_session=${NAMED} ORDER BY seq DESC LIMIT ?`).all(session ?? null, limit + 1)
+      : this.db.prepare(`SELECT seq,id FROM messages WHERE pairing_session=${NAMED} AND seq>? ORDER BY seq ASC LIMIT ?`).all(session ?? null, afterSeq, limit + 1)) as unknown as {seq: number; id: string}[];
     const hasMore = rows.length > limit;
     const page = rows.slice(0, limit); if (afterSeq === null) page.reverse();
     return { items: page.map(row => this.read(row.id, session)), lastSeq: page.at(-1)?.seq ?? afterSeq ?? 0, hasMore };
   }
-  deliveries(messageId: string, session: string | null = null): Delivery[] {
-    return (this.db.prepare(`SELECT d.payload FROM deliveries d JOIN messages m ON m.id=d.message_id WHERE d.message_id=? AND m.pairing_session=${NAMED} ORDER BY d.recipient`).all(messageId, session) as unknown as DeliveryRow[]).map(row => JSON.parse(row.payload) as Delivery);
+  deliveries(messageId: string, session?: string): Delivery[] {
+    return (this.db.prepare(`SELECT d.payload FROM deliveries d JOIN messages m ON m.id=d.message_id WHERE d.message_id=? AND m.pairing_session=${NAMED} ORDER BY d.recipient`).all(messageId, session ?? null) as unknown as DeliveryRow[]).map(row => JSON.parse(row.payload) as Delivery);
   }
   delivery(messageId: string, recipient: string): Delivery {
     const found=this.findDelivery(messageId,recipient);

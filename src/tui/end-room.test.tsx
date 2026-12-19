@@ -44,6 +44,65 @@ test('/end shows who is removed and what is cancelled, and ends the room on the 
   assert.doesNotMatch(frame, /old talk|AGENTS|BUDGETS|Message everyone/);
 });
 
+test('the count is the one at that moment, not the one that the top bar last heard', async () => {
+  const t = await setup();
+  const { emit } = t.src;
+  t.src.emit = () => {}; // the service announces no count for a message that is held
+  t.src.setParticipant(agent('astra', { pending: 7 }));
+  t.src.emit = emit;
+  await t.type('/end');
+  await t.type(K.enter);
+  await waitFor(t.frame, /Cancels 8 undelivered messages/);
+});
+
+test('a confirmation counts only while its question is on screen', async () => {
+  const t = await setup();
+  await t.type('/end');
+  await t.type(K.enter);
+  await waitFor(t.frame, /End this room\?/);
+  await t.type('\u0014'); // Ctrl+T: its own feedback takes the row
+  await waitFor(t.frame, /Top bar: compact/);
+  await t.type(K.enter);
+  await waitFor(t.frame, /End this room\?/);
+  assert.equal(t.ends().length, 0);
+  await t.type(K.enter);
+  await waitFor(t.frame, /Kevin closed this room on/);
+});
+
+test('a conversation scrolled back before the end is followed live after the reopen', async () => {
+  const t = await setup();
+  for (let i = 0; i < 30; i++) t.src.post('astra', [HUMAN], `before ${i}`);
+  await waitFor(t.frame, /before 29/);
+  await t.type('\u001B[5~'); // PgUp
+  await waitFor(t.frame, /scrolled/);
+  await t.src.request('end_room', { caller: { kind: 'human' }, session: 'ps-1' });
+  await waitFor(t.frame, /Kevin closed this room on/);
+  await t.src.request('reopen_room', { caller: { kind: 'human' } });
+  t.src.setParticipant(agent('birch'));
+  await waitFor(t.frame, /birch/);
+  for (let i = 0; i < 30; i++) t.src.post('birch', [HUMAN], `after ${i}`);
+  await waitFor(t.frame, /after 29/);
+  assert.doesNotMatch(t.frame(), /scrolled/);
+});
+
+test('a room that has not loaded can be ended, and is not called old', async () => {
+  const src = new FakeRoomSource({ participants: [agent('astra')] });
+  const request = src.request.bind(src);
+  src.request = (async (method: never, params: never) => {
+    if (method === 'read') throw new Error('no history');
+    return request(method, params);
+  }) as never;
+  const ui = render(<App source={src} humanName="Kevin" width={110} height={24} />);
+  const frame = () => plain(ui.lastFrame());
+  await waitFor(frame, /Couldn't load the room/);
+  ui.stdin.write('/end');
+  await tick();
+  ui.stdin.write(K.enter);
+  await waitFor(frame, /End this room\?.*removes 1 agent: astra/);
+  ui.stdin.write(K.enter);
+  await waitFor(frame, /Removed astra/);
+});
+
 test('Esc answers no: the next /end asks again', async () => {
   const t = await setup();
   await t.type('/end');

@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { randomUUID } from 'node:crypto';
 import { Box, Text, useApp, usePaste, useWindowSize } from 'ink';
 import type { MessageWithDeliveries, ParticipantState } from '../contracts/domain.js';
-import { toErrorInfo } from '../contracts/errors.js';
+import { RoomError, toErrorInfo } from '../contracts/errors.js';
 import type { RoomEvent } from '../contracts/ipc.js';
 import {
   COMMANDS,
@@ -168,7 +168,8 @@ function Room({
     setOverlay(next);
   };
   const [busy, setBusy] = useState(false);
-  const pendingConfirm = useRef<string | null>(null);
+  /** The act a second Enter confirms, and its question: it only counts while that question is what the feedback shows. */
+  const pendingConfirm = useRef<{ act: string; question: Feedback } | null>(null);
   // A send that failed ambiguously keeps its client_message_id, so resending the same text can't duplicate (inv. 2).
   const clientId = useRef<{ text: string; id: string; unsure: boolean } | null>(null);
 
@@ -188,7 +189,7 @@ function Room({
   const [layout, setLayout] = useState<TuiLayout>(initialLayout);
   const leftFits = leftPanelFits(colsTotal, panelWidth, panelBreakpoint);
   /** "Kevin closed this room on …"; null unless it is closed. */
-  const closed = view.session !== null && view.session.endedAt !== null ? closedText(view.session, humanName) : null;
+  const closed = view.session !== undefined && view.session.endedAt !== null ? closedText(view.session, humanName) : null;
   const showLeft = layout === 'left' && leftFits && closed === null;
   const stale = view.connection.state !== 'connected';
   // Command discovery: typing "/" (plus a partial name) lists matching commands above the composer.
@@ -300,7 +301,7 @@ function Room({
     () => conversationRows(view.items, { width: convWidth - 1, humanName, seqById }),
     [view.items, convWidth, humanName, seqById],
   );
-  const scroll = useScroll(lines.length, view.items.length, viewportHeight);
+  const scroll = useScroll(lines.length, view.items.length, viewportHeight, view.session?.id);
 
   // The pager overlays, as rows.
   const detailItem = overlay !== null && typeof overlay === 'object' && 'detail' in overlay ? view.items.find((i) => i.message.seq === overlay.detail) ?? null : null;
@@ -387,6 +388,17 @@ function Room({
     setTabCycle(null);
     if (feedback?.tone !== 'error' || next.text === '') setFeedback(null);
     pendingConfirm.current = null;
+  };
+
+  const ask = (act: string, question: NonNullable<Feedback>) => {
+    pendingConfirm.current = { act, question };
+    setFeedback(question);
+  };
+  /** Whether this Enter answers that question. Either way the question is spent. */
+  const confirmed = (act: string): boolean => {
+    const pending = pendingConfirm.current;
+    pendingConfirm.current = null;
+    return pending !== null && pending.act === act && pending.question === feedback;
   };
 
   const run = async (label: string, work: () => Promise<Feedback | void>) => {
@@ -550,22 +562,26 @@ function Room({
         });
         return;
       case 'end': {
-        // It names the session the preview was about, so a confirmation can't end a later one.
-        const session = view.session;
-        if (session === null) {
-          setFeedback({ tone: 'error', text: 'This room service is older than /end. Use /restart, then try again.' });
-          return;
-        }
-        const key = `end/${session.id}`;
-        if (session.endedAt === null && pendingConfirm.current !== key) {
-          pendingConfirm.current = key;
-          setFeedback({ tone: 'info', text: `End this room? Enter: yes. Esc: no. ${endPreviewText(view.participants)}` });
-          return;
-        }
-        pendingConfirm.current = null;
-        void run('End failed', async () => {
-          const outcome = await source.request('end_room', { caller: { kind: 'human' }, session: session.id });
+        // It names the session the question was about, so a confirmation can't end a later one.
+        const end = (session: string) => run('End failed', async () => {
+          const outcome = await source.request('end_room', { caller: { kind: 'human' }, session });
           return finish({ tone: 'ok', text: endedText(outcome, humanName).split('\n').join(' ') });
+        });
+        const asked = /^end\/(.+)$/.exec(pendingConfirm.current?.act ?? '')?.[1];
+        if (asked !== undefined && confirmed(`end/${asked}`) && (view.session === undefined || view.session.id === asked)) {
+          void end(asked);
+          return;
+        }
+        // Asked now, not taken from the view: a count there can be older than the last message that was queued.
+        const asking = { act: 'ask to end', question: null };
+        pendingConfirm.current = asking;
+        void run('End failed', async () => {
+          const who = await source.request('who', {});
+          if (pendingConfirm.current !== asking) return; // the draft has changed meanwhile
+          pendingConfirm.current = null;
+          if (who.session === undefined) throw new RoomError('unsupported_version', 'this room service is older than /end.', 'Use /restart, then try again.');
+          if (who.session.endedAt !== null) return end(who.session.id); // it changes nothing, and says how the room ended
+          ask(`end/${who.session.id}`, { tone: 'info', text: `End this room? Enter: yes. Esc: no. ${endPreviewText(who.participants)}` });
         });
         return;
       }
@@ -579,12 +595,10 @@ function Room({
         // Graceful service restart (e.g. to load a new version): the service finishes in-flight requests, keeps every
         // queued delivery in the ledger, and never interrupts an agent; our reconnect then starts the new service.
         // Human-only by construction (the TUI connection is the human), and confirmed with a second Enter.
-        if (pendingConfirm.current !== 'restart') {
-          pendingConfirm.current = 'restart';
-          setFeedback({ tone: 'info', text: 'Restart the room service? Queued messages are kept and no agent is interrupted. Press Enter again to confirm.' });
+        if (!confirmed('restart')) {
+          ask('restart', { tone: 'info', text: 'Restart the room service? Queued messages are kept and no agent is interrupted. Press Enter again to confirm.' });
           return;
         }
-        pendingConfirm.current = null;
         void run('Restart failed', async () => {
           await source.request('shutdown', { caller: { kind: 'human' } });
           return finish({ tone: 'ok', text: 'Room service stopped; reconnecting will start the new one.' });
@@ -598,12 +612,10 @@ function Room({
           return;
         }
         const key = `${target.messageId}/${target.recipient}`;
-        if (target.state === 'uncertain' && pendingConfirm.current !== key) {
-          pendingConfirm.current = key;
-          setFeedback({ tone: 'error', text: `#${target.seq} → ${target.recipient} may already have been delivered. Press Enter again to retry anyway.` });
+        if (target.state === 'uncertain' && !confirmed(key)) {
+          ask(key, { tone: 'error', text: `#${target.seq} → ${target.recipient} may already have been delivered. Press Enter again to retry anyway.` });
           return;
         }
-        pendingConfirm.current = null;
         void run('Retry failed', async () => {
           await source.request('retry', { caller: { kind: 'human' }, messageId: target.messageId, recipient: target.recipient });
           return finish({ tone: 'ok', text: `Retrying #${target.seq} → ${target.recipient}.` });
@@ -947,8 +959,14 @@ interface Scroll {
   toLive(): void;
 }
 
-function useScroll(lineCount: number, messageCount: number, viewportHeight: number): Scroll {
-  const [state, setState] = useState({ offset: 0, unseen: 0 });
+function useScroll(lineCount: number, messageCount: number, viewportHeight: number, session: string | undefined): Scroll {
+  // The position belongs to one session's conversation: another one starts live, wherever the last was scrolled to.
+  // Read that way instead of reset by an effect, which could run after a key that already scrolled the new one.
+  type Position = { session: string | undefined; offset: number; unseen: number };
+  const [stored, setStored] = useState<Position>({ session, offset: 0, unseen: 0 });
+  const current = (s: Position): Position => (s.session === session ? s : { session, offset: 0, unseen: 0 });
+  const state = current(stored);
+  const setState = (next: (s: Position) => Position) => setStored((s) => next(current(s)));
   const prev = useRef({ lineCount, messageCount });
   const maxOffset = Math.max(0, lineCount - viewportHeight);
 
@@ -958,14 +976,14 @@ function useScroll(lineCount: number, messageCount: number, viewportHeight: numb
     const addedMessages = messageCount - prev.current.messageCount;
     prev.current = { lineCount, messageCount };
     if (addedLines > 0) {
-      setState((s) => (s.offset > 0 ? { offset: s.offset + addedLines, unseen: s.unseen + Math.max(0, addedMessages) } : s));
+      setState((s) => (s.offset > 0 ? { ...s, offset: s.offset + addedLines, unseen: s.unseen + Math.max(0, addedMessages) } : s));
     }
   }, [lineCount, messageCount]);
 
   const move = (from: (offset: number) => number) =>
     setState((s) => {
       const next = Math.min(maxOffset, Math.max(0, from(Math.min(s.offset, maxOffset))));
-      return { offset: next, unseen: next === 0 ? 0 : s.unseen };
+      return { ...s, offset: next, unseen: next === 0 ? 0 : s.unseen };
     });
   // Relative to the latest state: several wheel steps can arrive before the next render.
   const by = (delta: number) => move((offset) => offset + delta);
@@ -986,7 +1004,7 @@ function Header({ view, width }: { view: RoomView; width: number }) {
   const t = useTheme();
   const conn = connectionBadge(view.connection.state);
   // While disconnected the counts are stale, so only the total is shown.
-  const closed = view.session !== null && view.session.endedAt !== null;
+  const closed = view.session !== undefined && view.session.endedAt !== null;
   const summary = closed ? [] : view.connection.state === 'connected' ? participantsSummary(view.participants) : participantsSummary(view.participants).slice(0, 1);
   return (
     <Box width={width} justifyContent="space-between">
@@ -996,7 +1014,7 @@ function Header({ view, width }: { view: RoomView; width: number }) {
       <Text wrap="truncate">
         <Text inverse bold> agent-roundtable </Text>
         {view.room.paused && <Text color={t.color('yellow')} inverse bold> ⏸ PAUSED </Text>}
-        {view.session !== null && view.session.endRequestedAt !== null && <Text color={t.color('red')} inverse bold>{view.session.endedAt === null ? ' CLOSING ' : ' CLOSED '}</Text>}
+        {view.session !== undefined && view.session.endRequestedAt !== null && <Text color={t.color('red')} inverse bold>{view.session.endedAt === null ? ' CLOSING ' : ' CLOSED '}</Text>}
       </Text>
       </Box>
       <Text wrap="truncate">

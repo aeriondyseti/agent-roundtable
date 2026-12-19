@@ -12,8 +12,8 @@ export interface RoomView {
   /** Subscription usage, once per account/profile (6.6); empty when the service doesn't report any. */
   accounts: AccountUsage[];
   room: RoomState;
-  /** The latest pairing session: whether the room is open, closing or closed. null until known, or with an older service. */
-  session: PairingSession | null;
+  /** The latest pairing session: whether the room is open, closing or closed. undefined until known, or with an older service. */
+  session: PairingSession | undefined;
   connection: ConnectionStatus;
   /** True once the first who+read snapshot has been applied. */
   loaded: boolean;
@@ -27,7 +27,7 @@ export const INITIAL_VIEW: RoomView = {
   participants: [],
   accounts: [],
   room: { paused: false, pausedAt: null, stopRequestId: null },
-  session: null,
+  session: undefined,
   connection: { state: 'connecting' },
   loaded: false,
   lastSeq: 0,
@@ -42,7 +42,7 @@ export type ViewAction =
 
 /** Nothing of an ended session stays on screen: not when it closes, and not under the one that follows. */
 function withSession(view: RoomView, session: PairingSession): RoomView {
-  const same = view.session === null || view.session.id === session.id;
+  const same = view.session === undefined || view.session.id === session.id;
   if (same && session.endedAt === null) return { ...view, session };
   return { ...view, session, items: [], participants: [], accounts: [], room: INITIAL_VIEW.room, lastSeq: 0 };
 }

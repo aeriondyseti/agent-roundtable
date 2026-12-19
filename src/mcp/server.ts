@@ -11,7 +11,7 @@ import type { Caller, Method, Params, Result } from '../contracts/ipc.js';
 import { formatMessages, guardedSendText, inboxPageText, withdrawText } from '../presentation/crossing.js';
 import { compactingText } from '../presentation/compacting.js';
 import { kickText, renameText } from '../presentation/lifecycle.js';
-import { closedText } from '../presentation/session.js';
+import { closedReadError, closedText } from '../presentation/session.js';
 import {deliveryDetail} from '../presentation/delivery.js';
 import { loadConfig } from '../core/config.js';
 import { VERSION } from '../version.js';
@@ -247,7 +247,7 @@ export function createRoomMcpServer(options: RoomMcpOptions): McpServer {
           limit: args.limit ?? READ_DEFAULT,
           includeDeliveries: true,
         });
-        if (res.items.length === 0 && args.after === undefined) {
+        if (res.items.length === 0) {
           const closed = closedNote((await r.request('who', {})).session);
           if (closed) return text(closed);
         }
@@ -417,7 +417,7 @@ async function resolveMessageRef(r: RoomLink, ref: string): Promise<string> {
   const seq = Number(m[1]);
   const res = await r.request('read', { afterSeq: seq - 1, limit: 1 });
   const hit = res.items.find((i) => i.message.seq === seq);
-  if (!hit) throw new RoomError('not_found', `No message #${seq}.`);
+  if (!hit) throw closedReadError((await r.request('who', {})).session, loadConfig().humanDisplayName) ?? new RoomError('not_found', `No message #${seq}.`);
   return hit.message.id;
 }
 
