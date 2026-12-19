@@ -44,7 +44,7 @@ import { SettingsPane } from './settings.js';
 import { pageOf, rowsOf, type DrawOverlay, type Rows } from './overlay.js';
 import { compactingText } from '../presentation/compacting.js';
 import { kickText, renameNoop, renameText } from '../presentation/lifecycle.js';
-import { closedText, endPreviewText, endedText } from '../presentation/session.js';
+import { closedText, endError, endPreviewText, endedText } from '../presentation/session.js';
 import { accountLines, activityLabel, livenessDot, participantLines, workspaceDetail } from './topbar.js';
 import { leftPanelFits, leftPanelMinCols, sidePanelLines, type TuiLayout } from './sidepanel.js';
 import { agentGrid, budgetGrid } from './topgrid.js';
@@ -564,8 +564,13 @@ function Room({
       case 'end': {
         // It names the session the question was about, so a confirmation can't end a later one.
         const end = (session: string) => run('End failed', async () => {
-          const outcome = await source.request('end_room', { caller: { kind: 'human' }, session });
-          return finish({ tone: 'ok', text: endedText(outcome, humanName).split('\n').join(' ') });
+          try {
+            const outcome = await source.request('end_room', { caller: { kind: 'human' }, session });
+            return finish({ tone: 'ok', text: endedText(outcome, humanName).split('\n').join(' ') });
+          } catch (error) {
+            const { message, hint } = endError(error, '/end');
+            return { tone: 'error', text: `${message}${hint ? ` ${hint}` : ''}` };
+          }
         });
         const asked = /^end\/(.+)$/.exec(pendingConfirm.current?.act ?? '')?.[1];
         if (asked !== undefined && confirmed(`end/${asked}`) && (view.session === undefined || view.session.id === asked)) {
@@ -580,7 +585,8 @@ function Room({
           if (pendingConfirm.current !== asking) return; // the draft has changed meanwhile
           pendingConfirm.current = null;
           if (who.session === undefined) throw new RoomError('unsupported_version', 'this room service is older than /end.', 'Use /restart, then try again.');
-          if (who.session.endedAt !== null) return end(who.session.id); // it changes nothing, and says how the room ended
+          // Decided already: it can't be declined any more. This waits for it, or says how the room ended.
+          if (who.session.endRequestedAt !== null) return end(who.session.id);
           ask(`end/${who.session.id}`, { tone: 'info', text: `End this room? Enter: yes. Esc: no. ${endPreviewText(who.participants)}` });
         });
         return;

@@ -1,6 +1,6 @@
 // 011.02, 011.03: how the end of a room is described. The service, the CLI, MCP and the TUI share it.
 import type { ParticipantState } from '../contracts/domain.js';
-import { RoomError } from '../contracts/errors.js';
+import { RoomError, toErrorInfo } from '../contracts/errors.js';
 import type { EndRoomOutcome, PairingSession, SessionSummary } from '../contracts/session.js';
 
 /** Local date and time, to the minute: 2026-12-18 17:20. */
@@ -25,7 +25,7 @@ export function closedText(session: PairingSession, by: string): string | null {
 export function closedReadError(session: PairingSession | undefined, by: string): RoomError | null {
   if (session === undefined || session.endedAt === null) return null;
   return new RoomError('room_closed', `${closedText(session, by)}. It takes no messages and no joins.`,
-    `Retrying or polling doesn't help, because only the human can reopen it. To read a message of an ended session, use the CLI: roundtable read <id> --session <n> (the last one is ${session.seq}).`);
+    `Retrying or polling doesn't help. Only the human can reopen it, with /reopen in the TUI or \`roundtable reopen\`; an agent continues in its own harness until it is asked to join again. To read a message of an ended session, use the CLI: roundtable read <id> --session <n> (the last one is ${session.seq}).`);
 }
 
 /** What an end would do now, on one line. */
@@ -34,6 +34,16 @@ export function endPreviewText(participants: readonly ParticipantState[]): strin
   // The count comes first: a narrow terminal may cut the names.
   const who = participants.length === 0 ? 'no agent is in it' : `removes ${count(participants.length, 'agent')}: ${participants.map((p) => p.name).join(', ')}`;
   return `Cancels ${count(undelivered, 'undelivered message')}; ${who}.`;
+}
+
+/**
+ * An end is saved before the service waits for anything, and then goes on without whoever asked. So a lost or late answer
+ * says nothing about the room, unlike a refusal by the service. `again`: how to ask once more.
+ */
+export function endError(error: unknown, again: string): RoomError {
+  if (!(error instanceof RoomError)) return new RoomError('internal', toErrorInfo(error).message);
+  if (error.code !== 'service_unavailable' || /^(The room is closing|not connected)/i.test(error.message)) return error;
+  return new RoomError('service_unavailable', `Whether the room has ended isn't known: no answer came from the service.`, `The end may still be going on. ${again} shows where it stands.`);
 }
 
 /** What an end did. The first line stands alone. */

@@ -15,7 +15,7 @@ import { sanitize } from '../tui/format.js';
 import {formatResult} from './format.js';
 import {guardedSendText, inboxPageText, withdrawText} from '../presentation/crossing.js';
 import {kickText, renameNoop, renameText} from '../presentation/lifecycle.js';
-import {closedReadError, closedText, endPreviewText, endedText, sessionsText} from '../presentation/session.js';
+import {closedReadError, closedText, endError, endPreviewText, endedText, sessionsText} from '../presentation/session.js';
 
 /** What a join from each harness's shell hands the service (exhaustive; agy only: ADR-0023). */
 const JOIN_HANDOFF:Record<Harness,(env:NodeJS.ProcessEnv)=>unknown>={
@@ -262,7 +262,7 @@ export async function runCommand(command: string, argv: string[], deps: CommandD
         else out(sanitize(`Nothing has changed yet. Ending this room:\n${endPreviewText(who.participants)}\nThe room stays closed until you reopen it. No message is deleted.\nTo end it, run: roundtable end --yes`));
         return 0;
       }
-      const outcome=await link.request('end_room',{caller,session:session.id});
+      const outcome=await link.request('end_room',{caller,session:session.id}).catch(error=>{throw endError(error,'`roundtable end`');});
       out(json?JSON.stringify(outcome):sanitize(endedText(outcome,config.humanDisplayName)));return 0;
     }
     if(command==='reopen'){

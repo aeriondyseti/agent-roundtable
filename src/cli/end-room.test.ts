@@ -140,10 +140,11 @@ test('a room from its end to its next start: two agents, one by the CLI and one 
   for (const which of [id, '#1']) {
     const reply = await f.tool('astra', 'roundtable_send', { reply_to: which, text: 'done' });
     assert.equal(reply.isError, true);
-    assert.match(reply.text, /^room_closed: Kevin closed this room on[^]*Retrying or polling doesn't help, because only the human can reopen it/, which);
+    assert.match(reply.text, /^room_closed: Kevin closed this room on[^]*Retrying or polling doesn't help\. Only the human can reopen it/, which);
     const shellReply = await f.run(agent('astra'), 'reply', which, 'done');
     assert.notEqual(shellReply.code, 0);
     assert.match(shellReply.err, /Kevin closed this room on[^]*Retrying or polling doesn't help/, which);
+    assert.match((await f.run(human, 'retry', which, 'astra')).err, /Kevin closed this room on[^]*`roundtable reopen`/, which);
     assert.match((await f.tool('astra', 'roundtable_withdraw', { message_id: which })).text, /^room_closed/, which);
   }
   assert.match((await f.tool('birch', 'roundtable_read', { after: 1 })).text, closed, 'also to an agent that looks for news');

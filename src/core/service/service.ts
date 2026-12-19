@@ -280,8 +280,7 @@ export class RoomService {
       case 'read': {
         const id=optionalText(p.messageId,'messageId');
         const session=p.session===undefined?undefined:this.ledger.session(integer(p.session,'session',1,1)).id;
-        const closed=id&&session===undefined?closedReadError(this.ledger.latestSession(),loadConfig().humanDisplayName):null;
-        if(closed)throw closed;
+        if(id&&session===undefined)this.refuseIfEnded();
         if(id){const item=this.ledger.read(id,session);return {items:[item],lastSeq:item.message.seq,hasMore:false};}
         const after=p.afterSeq===undefined||p.afterSeq===null?null:integer(p.afterSeq,'afterSeq',0);
         return this.ledger.list(after,Math.min(integer(p.limit,'limit',loadConfig().readPageSize,1),loadConfig().readPageSize),session);
@@ -427,7 +426,7 @@ export class RoomService {
         if(voted.unanimous)return await this.executeKick(proposal,proposal.target,proposal.reason,null,caller.sender.name);
         return{status:'open',proposal,vote:'recorded'} satisfies KickOutcome;
       }
-      case 'deliveries': return {deliveries:this.ledger.read(text(p.messageId,'messageId')).deliveries};
+      case 'deliveries': this.refuseIfEnded();return {deliveries:this.ledger.read(text(p.messageId,'messageId')).deliveries};
       case 'activity': {
         const req:ActivityRequest={participant:text(p.participant,'participant')};
         const after=p.afterSeq===undefined||p.afterSeq===null?null:integer(p.afterSeq,'afterSeq',0);
@@ -499,6 +498,11 @@ export class RoomService {
       }
       default:throw new RoomError('bad_request','This request is handled by the IPC connection.');
     }
+  }
+  /** For a message asked for by its id: in an ended room no id is found, whatever it was. */
+  private refuseIfEnded():void {
+    const closed=closedReadError(this.ledger.latestSession(),loadConfig().humanDisplayName);
+    if(closed)throw closed;
   }
   private requireOpenRoom(caller:unknown):void {
     const session=this.ledger.latestSession();const closed=closedText(session,loadConfig().humanDisplayName);

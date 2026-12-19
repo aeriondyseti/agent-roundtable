@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import { render, cleanup } from 'ink-testing-library';
 import { HUMAN, type ParticipantState } from '../contracts/domain.js';
+import { RoomError } from '../contracts/errors.js';
 import type { Params } from '../contracts/ipc.js';
 import { App } from './app.js';
 import { FakeRoomSource } from './fake-source.js';
@@ -67,6 +68,40 @@ test('a confirmation counts only while its question is on screen', async () => {
   assert.equal(t.ends().length, 0);
   await t.type(K.enter);
   await waitFor(t.frame, /Kevin closed this room on/);
+});
+
+test('an end that is already decided is not asked about again: /end waits for it', async () => {
+  const t = await setup();
+  const request = t.src.request.bind(t.src);
+  t.src.request = (async (method: never, params: never) => {
+    const result = (await request(method, params)) as { session?: object };
+    return method === 'who' ? { ...result, session: { ...result.session, endRequestedAt: '2026-09-28T09:00:00.000Z' } } : result;
+  }) as never;
+  await t.type('/end');
+  await t.type(K.enter);
+  await waitFor(t.frame, /Kevin closed this room on/);
+  assert.deepEqual(t.ends().map((p) => p.session), ['ps-1']);
+});
+
+test('an answer that never came is not called a failure; what the service refuses is shown as it says it', async () => {
+  for (const [message, shown] of [
+    ['Request timed out; preserve client_message_id when retrying a send.', /Whether the room has ended isn't known[^]*\/end\s+shows/],
+    ["The room is closing, but the end isn't finished: disk full", /The room is closing, but the end isn't finished: disk full/],
+  ] as const) {
+    const t = await setup();
+    const request = t.src.request.bind(t.src);
+    t.src.request = (async (method: never, params: never) => {
+      if (method === 'end_room') throw new RoomError('service_unavailable', message);
+      return request(method, params);
+    }) as never;
+    await t.type('/end');
+    await t.type(K.enter);
+    await waitFor(t.frame, /End this room\?/);
+    await t.type(K.enter);
+    const frame = await waitFor(t.frame, shown);
+    assert.doesNotMatch(frame, /End failed|client_message_id/);
+    cleanup();
+  }
 });
 
 test('a conversation scrolled back before the end is followed live after the reopen', async () => {
