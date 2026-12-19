@@ -1,7 +1,6 @@
 // 011.02, 011.03: how the end of a room is described. The service, the CLI, MCP and the TUI share it.
-import type { ParticipantState } from '../contracts/domain.js';
 import { RoomError, toErrorInfo } from '../contracts/errors.js';
-import type { EndRoomOutcome, PairingSession, SessionSummary } from '../contracts/session.js';
+import type { AgentSettled, EndCheck, EndRoomOutcome, SettledState, PairingSession, SessionSummary } from '../contracts/session.js';
 
 /** Local date and time, to the minute: 2026-12-18 17:20. */
 export function formatDateTime(iso: string): string {
@@ -28,12 +27,30 @@ export function closedReadError(session: PairingSession | undefined, by: string)
     `Retrying or polling doesn't help. Only the human can reopen it, with /reopen in the TUI or \`roundtable reopen\`; an agent continues in its own harness until it is asked to join again. To read a message of an ended session, use the CLI: roundtable read <id> --session <n> (the last one is ${session.seq}).`);
 }
 
+/**
+ * Why the room can't be ended yet: it names each agent that holds the end. null when none does. It is short, and the names
+ * are grouped, because the TUI shows only a few rows of it.
+ */
+export function notSettledError(agents: readonly AgentSettled[]): RoomError | null {
+  const are = (state: SettledState) => agents.filter((a) => a.state === state).map((a) => a.name).join(', ');
+  const [busy, waiting, compacting] = [are('busy'), are('waiting_permission'), are('compacting')];
+  if (!busy && !waiting && !compacting) return null;
+  const doing = [busy && `Working: ${busy}.`, waiting && `Waiting for an approval: ${waiting}.`, compacting && `Compacting: ${compacting}.`];
+  const advice = [
+    waiting && 'Answer the approval in its own session.',
+    busy && '/pause asks for a stop (if already paused: `roundtable pause --resend-stop`).',
+    compacting && 'A compaction ends by itself.',
+    '/kick removes an agent.',
+  ];
+  return new RoomError('agents_not_settled', ["The room can't be ended yet.", ...doing].filter(Boolean).join(' '), advice.filter(Boolean).join(' '));
+}
+
 /** What an end would do now, on one line. */
-export function endPreviewText(participants: readonly ParticipantState[]): string {
-  const undelivered = participants.reduce((sum, p) => sum + p.pending, 0);
+export function endPreviewText({ agents, undelivered }: EndCheck): string {
   // The count comes first: a narrow terminal may cut the names.
-  const who = participants.length === 0 ? 'no agent is in it' : `removes ${count(participants.length, 'agent')}: ${participants.map((p) => p.name).join(', ')}`;
-  return `Cancels ${count(undelivered, 'undelivered message')}; ${who}.`;
+  const who = agents.length === 0 ? 'no agent is in it' : `removes ${count(agents.length, 'agent')}: ${agents.map((a) => a.name).join(', ')}`;
+  const unknown = agents.filter((a) => a.state === 'unknown').map((a) => a.name);
+  return `Cancels ${count(undelivered, 'undelivered message')}; ${who}.${unknown.length ? ` Can't tell whether these are working: ${unknown.join(', ')}.` : ''}`;
 }
 
 /**

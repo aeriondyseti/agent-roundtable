@@ -10,6 +10,7 @@ import { RoomClient } from '../../ipc/client.js';
 import { readRegistry, joinParticipant } from '../registry/registry.js';
 import { RoomService } from './service.js';
 import type { DeliveryAdapter, SubmitResult } from '../../contracts/adapter.js';
+import type { Activity } from '../../contracts/domain.js';
 import type { Caller, ClientKind, Method, NativeEvidence, Params, RequestFrame, Result, RoomEvent } from '../../contracts/ipc.js';
 
 const IDS = { a: '00000000-0000-4000-8000-00000000000a', b: '00000000-0000-4000-8000-00000000000b', c: '00000000-0000-4000-8000-00000000000c' };
@@ -26,9 +27,14 @@ class Harness implements DeliveryAdapter {
   readonly received: Record<string, string[]> = {};
   readonly envelopes: string[] = [];
   readonly offline = new Set<string>();
+  readonly doing: Record<string, Activity> = {};
+  readonly rebind = new Set<string>();
+  probing: () => Promise<void> = async () => {};
   submitting: (sessionId: string) => Promise<SubmitResult> = async () => ACCEPTED;
   async probe(target: { sessionId: string }) {
-    return { liveness: this.offline.has(target.sessionId) ? 'offline' as const : 'online' as const, activity: 'idle' as const };
+    await this.probing();
+    if (this.rebind.has(target.sessionId)) return { liveness: 'rebind_needed' as const, activity: 'unknown' as const };
+    return { liveness: this.offline.has(target.sessionId) ? 'offline' as const : 'online' as const, activity: this.doing[target.sessionId] ?? 'idle' as const };
   }
   async submit(request: { target: { sessionId: string }; envelope: string }) {
     this.envelopes.push(request.envelope);
@@ -126,6 +132,122 @@ test('ending a room removes everyone, cancels what was not delivered, says goodb
   assert.equal(harness.farewells('a').length, 1);
 });
 
+test('an end is refused while an agent is working, waits for an approval or is compacting, and then nothing has changed', async (t) => {
+  const root = await scratch(t);
+  const harness = new Harness();
+  const f = await service(t, root, harness);
+  await f.call('send', { caller: human, to: ['a'], body: 'waiting' });
+  await f.room.dispatcher.idle();
+  for (const [activity, text, hint] of [['busy', 'Working: a', /^\/pause .*--resend-stop.*\/kick/], ['waiting_permission', 'Waiting for an approval: a', /^Answer the approval .*\/kick/]] as const) {
+    harness.doing[IDS.a] = activity;
+    assert.deepEqual((await f.call('end_check', { caller: human })).agents, [{ name: 'a', state: activity }, { name: 'b', state: 'settled' }]);
+    await assert.rejects(f.end(), { code: 'agents_not_settled', message: `The room can't be ended yet. ${text}.`, hint });
+  }
+  await f.call('compaction_report', { native: { ...native('b'), source: 'codex-hook' }, phase: 'start' });
+  await assert.rejects(f.end(), { message: "The room can't be ended yet. Waiting for an approval: a. Compacting: b." });
+  assert.equal(f.room.ledger.unfinishedEnd(), null);
+  assert.deepEqual(Object.keys(await readRegistry(root)), ['a', 'b']);
+  assert.equal(harness.farewells('a').length, 0);
+
+  harness.doing[IDS.a] = 'idle';
+  await f.call('compaction_report', { native: { ...native('b'), source: 'codex-hook' }, phase: 'end' });
+  const outcome = await f.end();
+  assert.deepEqual(outcome.farewells, [{ name: 'a', state: 'submitted' }, { name: 'b', state: 'submitted' }]);
+});
+
+test('an agent that is offline or cannot be read does not hold the end, and one that does not answer is waited for only so long', async (t) => {
+  env(t, { ROUNDTABLE_END_CHECK_MS: '80' });
+  const harness = new Harness();
+  const f = await service(t, await scratch(t), harness);
+  harness.offline.add(IDS.a); harness.doing[IDS.a] = 'busy'; // what it was last seen doing
+  await f.call('compaction_report', { native: { ...native('a'), source: 'codex-hook' }, phase: 'start' }); // and it never came back
+  harness.doing[IDS.b] = 'unknown';
+  const check = await f.call('end_check', { caller: human });
+  assert.deepEqual(check.agents, [{ name: 'a', state: 'settled' }, { name: 'b', state: 'unknown' }]);
+  assert.equal(check.session.id, f.room.ledger.latestSession().id);
+  harness.doing[IDS.b] = 'busy';
+  harness.probing = () => new Promise((resolve) => setTimeout(resolve, 400));
+  assert.deepEqual((await f.call('end_check', { caller: human })).agents.map((a) => a.state), ['compacting', 'unknown'], 'a report stands unless the session is seen to be gone');
+  await f.call('compaction_report', { native: { ...native('a'), source: 'codex-hook' }, phase: 'end' });
+  assert.deepEqual((await f.call('end_check', { caller: human })).agents.map((a) => a.state), ['unknown', 'unknown']);
+  harness.probing = async () => { throw new Error('no answer'); };
+  assert.deepEqual((await f.call('end_check', { caller: human })).agents.map((a) => a.state), ['unknown', 'unknown']);
+  assert.deepEqual((await f.end()).removed, ['a', 'b']);
+});
+
+test('a compaction that is reported while the agents are being checked holds the end', async (t) => {
+  const harness = new Harness();
+  const f = await service(t, await scratch(t), harness);
+  let answer!: () => void;
+  harness.probing = () => new Promise((resolve) => { answer = resolve; });
+  const ending = f.end();
+  ending.catch(() => {});
+  while (!answer) await new Promise((r) => setTimeout(r, 2));
+  harness.probing = async () => {};
+  assert.deepEqual(await f.call('compaction_report', { native: { ...native('a'), source: 'codex-hook' }, phase: 'start' }), { recorded: true });
+  answer();
+  await assert.rejects(ending, { code: 'agents_not_settled', message: /Compacting: a\./ });
+  assert.equal(f.room.ledger.unfinishedEnd(), null);
+});
+
+test('while an end is considered nothing is delivered, and an agent that joins again is looked at again', async (t) => {
+  const harness = new Harness();
+  const f = await service(t, await scratch(t), harness);
+  const answers: (() => void)[] = [];
+  harness.probing = () => new Promise((resolve) => { answers.push(resolve); });
+  const ending = f.end();
+  ending.catch(() => {});
+  while (answers.length < 2) await new Promise((r) => setTimeout(r, 2));
+  harness.probing = async () => {};
+  await f.call('send', { caller: human, to: ['b'], body: 'one more thing' });
+  await f.room.dispatcher.idle();
+  assert.equal(harness.received[IDS.b], undefined);
+  await f.call('join', { name: 'a', native: native('a') });
+  for (const answer of answers) answer(); // both were seen idle
+  harness.doing[IDS.a] = 'busy';
+  await assert.rejects(ending, { message: "The room can't be ended yet. Working: a." });
+  while (!harness.received[IDS.b]) await new Promise((r) => setTimeout(r, 2)); // the refusal lets it go on
+});
+
+test('a compaction report stands when a session needs a new binding, because that does not show that it is gone', async (t) => {
+  const harness = new Harness();
+  const f = await service(t, await scratch(t), harness);
+  harness.rebind.add(IDS.a);
+  await f.call('compaction_report', { native: { ...native('a'), source: 'codex-hook' }, phase: 'start' });
+  await assert.rejects(f.end(), { message: "The room can't be ended yet. Compacting: a." });
+});
+
+test('two ends asked for at once give the same outcome, and an agent that joins during the check is checked too', async (t) => {
+  const harness = new Harness();
+  const f = await service(t, await scratch(t), harness);
+  const answers: (() => void)[] = [];
+  harness.probing = () => new Promise((resolve) => { answers.push(resolve); });
+  const refused = f.end();
+  refused.catch(() => {});
+  while (answers.length < 2) await new Promise((r) => setTimeout(r, 2));
+  harness.probing = async () => {};
+  harness.doing[IDS.c] = 'busy';
+  await f.call('join', { name: 'c', native: native('c') });
+  for (const answer of answers) answer();
+  await assert.rejects(refused, { message: "The room can't be ended yet. Working: c." });
+  harness.doing[IDS.c] = 'idle';
+  const [first, second] = await Promise.all([f.end(), f.end()]);
+  assert.deepEqual(first, second);
+  assert.equal(harness.farewells('a').length, 1);
+});
+
+test('an end that is already decided is finished, whatever an agent does since', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const harness = new Harness();
+  const f = await service(t, await scratch(t), harness);
+  const stop = f.room.dispatcher.stop.bind(f.room.dispatcher);
+  let failures = 1;
+  f.room.dispatcher.stop = async () => { await stop(); if (failures-- > 0) throw new Error('fault'); };
+  await assert.rejects(f.end(), { code: 'service_unavailable' });
+  harness.doing[IDS.a] = 'busy';
+  assert.notEqual((await f.end()).session.endedAt, null);
+});
+
 test('only the human ends or reopens a room, and only the session they were shown', async (t) => {
   const f = await service(t, await scratch(t), new Harness());
   const session = f.room.ledger.latestSession().id;
@@ -194,21 +316,17 @@ test('reopening starts empty: a removed agent joins again, nothing old is delive
   assert.equal(f.room.roomClosed, false, 'and the new session stays open');
 });
 
-test('the farewell goes out in a paused room; an agent that is compacting or offline gets nothing and does not delay the end', async (t) => {
+test('the farewell goes out in a paused room; an agent that is offline gets nothing and does not delay the end', async (t) => {
   env(t, { ROUNDTABLE_END_FAREWELL_MS: '20000' });
   const harness = new Harness();
   const f = await service(t, await scratch(t), harness);
-  await f.call('compaction_report', { native: { ...native('a'), source: 'codex-hook' }, phase: 'start' });
-  await f.call('send', { caller: human, to: ['a'], body: 'waits for the compaction' });
   await f.call('pause', { caller: human });
   await f.call('join', { name: 'c', native: native('c') });
   harness.offline.add(IDS.b);
   const started = Date.now();
   const outcome = await f.end();
   assert.ok(Date.now() - started < 5_000);
-  assert.deepEqual(outcome.farewells, [{ name: 'a', state: 'withdrawn' }, { name: 'b', state: 'withdrawn' }, { name: 'c', state: 'submitted' }]);
-  assert.deepEqual(harness.received[IDS.a]!.map((text) => /paused this room/.test(text)), [true], 'only the stop request reached it');
-  assert.ok(!f.events.some((e) => e.type === 'message.created' && /finished compacting/.test(e.message.body)));
+  assert.deepEqual(outcome.farewells, [{ name: 'a', state: 'submitted' }, { name: 'b', state: 'withdrawn' }, { name: 'c', state: 'submitted' }]);
 });
 
 test('a delivery that is under way keeps its observed result, and nothing new starts after the time limit', async (t) => {

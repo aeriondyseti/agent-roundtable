@@ -113,7 +113,7 @@ node probes/smoke-test.mjs                     the identity probe's own plumbing
    fallback.
 10. **Hooks only report.** A harness hook may tell the room about its own session's state. It never delivers, injects or
     blocks anything, and never affects the harness's own compaction: it always exits 0 and prints nothing. An agent counts
-    as compacting only on a report from its own harness; without one, its state is unknown.
+    as compacting only on a report from its own harness; without one, its state is unknown (ADR-0025).
 11. **Closed means closed.** At most one pairing session is open. When none is, the room is closed: it accepts no join and
     no send, and it delivers nothing until the human reopens it. Nothing queued in one pairing session is ever delivered
     in another, and ending or reopening a room never deletes a message or a delivery (ADR-0024).

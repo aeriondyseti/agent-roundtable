@@ -19,6 +19,24 @@ export interface SessionSummary extends PairingSession {
   messages: number;
 }
 
+/**
+ * What an agent was doing when an end was asked for (011.04). Only an agent that is seen doing something holds the end:
+ * `settled` is idle, or not running at all; `unknown` means that the room couldn't tell.
+ */
+export type SettledState = 'settled' | 'busy' | 'waiting_permission' | 'compacting' | 'unknown';
+export interface AgentSettled {
+  name: string;
+  state: SettledState;
+}
+
+/** What an end would do, checked at that moment. It changes nothing. */
+export interface EndCheck {
+  session: PairingSession;
+  agents: AgentSettled[];
+  /** Messages that an end would cancel, one per recipient. */
+  undelivered: number;
+}
+
 export interface EndRoomOutcome {
   session: PairingSession;
   /** The agents that were in the room. */

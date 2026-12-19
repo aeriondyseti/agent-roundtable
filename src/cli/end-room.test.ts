@@ -27,12 +27,13 @@ async function room(t: TestContext) {
   const root = await mkdtemp(path.join(tmpdir(), 'room-end-cli-'));
   await promisify(execFile)('git', ['init', '--quiet', root], { env: roomGitEnvironment(process.env), windowsHide: true });
   const offline = new Set<string>();
+  const busy = new Set<string>();
   const slow = { ms: 0 };
   const received: Record<Name, string[]> = { astra: [], birch: [] };
   const harness: DeliveryAdapter = {
     harness: 'codex',
     maxEnvelopeChars: 24_000,
-    probe: async (target) => ({ liveness: offline.has(target.sessionId) ? 'offline' : 'online', activity: 'idle' }),
+    probe: async (target) => ({ liveness: offline.has(target.sessionId) ? 'offline' : 'online', activity: busy.has(target.sessionId) ? 'busy' : 'idle' }),
     submit: async ({ target, envelope }) => {
       if (slow.ms) await new Promise((resolve) => setTimeout(resolve, slow.ms));
       received[(Object.keys(IDS) as Name[]).find((name) => IDS[name] === target.sessionId)!].push(envelope);
@@ -93,7 +94,7 @@ async function room(t: TestContext) {
     await running?.server.close().catch(() => {});
     await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
   });
-  return { run, tool, received, offline, slow, stopped, delivered };
+  return { run, tool, received, offline, busy, slow, stopped, delivered };
 }
 
 test('a room from its end to its next start: two agents, one by the CLI and one by its tools, and the human', async (t) => {
@@ -105,6 +106,13 @@ test('a room from its end to its next start: two agents, one by the CLI and one 
   f.offline.add(IDS.birch);
   assert.equal((await f.run(human, 'send', '--to', 'birch', 'never delivered')).code, 0);
 
+  f.busy.add(IDS.astra);
+  for (const args of [[], ['--yes']]) {
+    const early = await f.run(human, 'end', ...args);
+    assert.equal(early.code, 2);
+    assert.match(early.err, /can't be ended yet\. Working: astra\.[^]*\/pause[^]*roundtable pause --resend-stop/);
+  }
+  f.busy.clear();
   const preview = await f.run(human, 'end');
   assert.equal(preview.code, 0);
   assert.match(preview.out, /Nothing has changed yet/);

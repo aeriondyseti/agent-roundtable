@@ -18,7 +18,7 @@ import type { AccountUsage } from './account.js';
 import type { DeliverySettingsPatch, RoomSettingsView } from './settings.js';
 import type { InboxRequest, InboxReviewPage, GuardedSendRequest, GuardedSendOutcome, WithdrawRequest, WithdrawOutcome } from './crossing.js';
 import type { KickOutcome, RenameOutcome } from './lifecycle.js';
-import type { EndRoomOutcome, PairingSession, SessionSummary } from './session.js';
+import type { EndCheck, EndRoomOutcome, PairingSession, SessionSummary } from './session.js';
 
 export const PROTOCOL_VERSION = 1;
 
@@ -165,6 +165,8 @@ export interface RequestMap {
     params: { caller: { kind: 'human' } };
     result: { stopping: true };
   };
+  /** What `end_room` would do now, and which agents hold it. Human only, for an open room. */
+  end_check: { params: { caller: { kind: 'human' } }; result: EndCheck };
   end_room: {
     /**
      * Human-only (ADR-0024). Ends the pairing session with this id, the one the human was shown, and closes the room; the
@@ -219,6 +221,7 @@ export const METHODS = [
   'resume',
   'subscribe',
   'shutdown',
+  'end_check',
   'end_room',
   'reopen_room',
   'sessions',
