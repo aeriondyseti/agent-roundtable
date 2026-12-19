@@ -48,11 +48,16 @@ scheme is semver; versions follow semver from the next release.
   the reason, and a message to several agents goes to the others and names who missed it. Your messages and urgent ones
   wait and arrive when the agent is back; only a stop request goes through. The others then get one notice that the agent
   is back and should be caught up (013.02).
-- The room service can end a room and reopen it, on your word only (the commands come with 011.03). An end removes every
+- You can end a room when its work is done: `/end` in the TUI, or `roundtable end`. Both show first who would be removed and
+  what would be cancelled; a second Enter, or `--yes`, confirms. Only you can end or reopen a room. An end removes every
   agent, cancels what was never delivered, tells each agent it can reach once to continue in its own harness until it is
-  asked to join again, and stops the service. The room then stays closed: it refuses joins and messages, and says that you closed it
-  and when. No message is deleted, and your settings stay. Reopening starts with no agents and no messages carried over.
-  New tunables: `ROUNDTABLE_END_FAREWELL_MS` and `ROUNDTABLE_CLOSED_ROOM_IDLE_MS` (011.02).
+  asked to join again, and stops the service. The room then stays closed: it refuses joins and messages, and the TUI,
+  `roundtable who` and the agents' tools say that you closed it and when. An agent that tries is told not to retry. No message is
+  deleted, and your settings stay. `/reopen` or `roundtable reopen` opens it again, with no agents and no messages carried over.
+  New tunables: `ROUNDTABLE_END_FAREWELL_MS` and `ROUNDTABLE_CLOSED_ROOM_IDLE_MS` (011.02, 011.03).
+- `roundtable sessions` lists every stretch of a room's work, from its opening to its end, and `roundtable read --session <n>`
+  reads the messages of one (011.03).
+- A result or an error in the TUI that doesn't fit one row wraps onto up to three (011.03).
 
 ### Changed
 

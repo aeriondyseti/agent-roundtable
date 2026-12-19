@@ -28,7 +28,7 @@ In:
   array; agy through `agy agentapi send-message` with an argument array, through the session's own language server. A full message envelope; oversized messages get a bounded preview plus a `roundtable read <id>` reference.
 - **Agent access:** MCP tools (preferred) and a CLI fallback, with per-call caller identity.
 - **Ink TUI in its own pane:** room messages, broadcast by default and `@name` to target; participant state, usage
-  and workspace; per-recipient delivery detail; `/pause` and `/resume`; the activity view of each agent's tool calls.
+  and workspace; per-recipient delivery detail; `/pause` and `/resume`; `/end` and `/reopen`; the activity view of each agent's tool calls.
 - **Read-only observers:** Claude JSONL `usage` and Codex `token_count`, subscription usage per account, workspace
   (model, cwd, git), transcripts for the activity view, and the compactions that both transcripts record.
 - **Compaction warning:** one notice to the others when an agent nears the context size at which it compacts; the size
@@ -43,6 +43,8 @@ In:
   to three minutes, because the longest of 107 Claude Code compactions measured in December 2026 took 161 seconds. If the agent joins
   again from a new session meanwhile, its compaction is dropped and the notice says so; what waited for the old session then
   needs a new message.
+- **Ending a room:** Kevin ends it and reopens it, from the TUI or the CLI. A closed room says so wherever somebody looks, and earlier
+  sessions stay readable (`sessions`, and `read` with a session's number).
 - **Onboarding:** a `/roundtable` skill for Claude (`.claude/skills/roundtable/SKILL.md`) and the Room section of `AGENTS.md`
   for Codex, plus the install recipe in `operations.md`.
 
@@ -120,7 +122,8 @@ Key design choices:
      `endedAt` that it is closed.
    - The service that ended a room stops. One started in a closed room, by somebody who looks, runs no delivery and no
      monitoring, and stops when no client has been connected for `closedRoomIdleMs`. `reopen_room` opens a new session
-     in it.
+     in it. The same service never reopens the room that it ended, so a TUI reconnects in between.
+   - Reading another session than the open one takes its number (`read` with `session`). Nothing else does.
 4. **Caller identity is derived, never trusted from input.**
    - Codex MCP: `params._meta.threadId` on each call.
    - Claude MCP: the parent pid's `~/.claude/sessions` entry, with `CLAUDE_CODE_SESSION_ID` as a cross-check.

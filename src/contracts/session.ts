@@ -14,6 +14,11 @@ export interface PairingSession {
   endedBy: 'human' | null;
 }
 
+/** One row of the room's history. */
+export interface SessionSummary extends PairingSession {
+  messages: number;
+}
+
 export interface EndRoomOutcome {
   session: PairingSession;
   /** The agents that were in the room. */

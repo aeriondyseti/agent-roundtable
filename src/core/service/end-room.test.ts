@@ -154,7 +154,9 @@ test('a closed room refuses what needs an open one, and says who closed it and w
     await assert.rejects(f.call(method, params as never), (error: Error & { code: string; hint: string }) => {
       assert.equal(error.code, 'room_closed', method);
       assert.match(error.message, /^Kevin closed this room on \d{4}-\d\d-\d\d \d\d:\d\d\./);
-      assert.match(error.hint, /only the human can reopen/);
+      // An agent is told to leave it; the human, how to open it again.
+      const asked = (params as { caller?: Caller }).caller?.kind === 'human' ? /\/reopen in the TUI or `roundtable reopen`/ : /only the human can reopen/;
+      assert.match(error.hint, asked, method);
       return true;
     });
   }
@@ -326,7 +328,7 @@ test('an end that fails is finished by the same service, and the room accepts no
   f.room.dispatcher.stop = async () => { await stop(); if (failures-- > 0) throw new Error('fault'); };
   await assert.rejects(f.end(), { code: 'service_unavailable' });
   await assert.rejects(f.call('join', { name: 'c', native: native('c') }), { code: 'room_closed', message: /Kevin is closing this room/ });
-  await assert.rejects(f.call('reopen_room', { caller: human }), { code: 'room_closed' });
+  await assert.rejects(f.call('reopen_room', { caller: human }), { code: 'room_closed', hint: /isn't finished yet.*`roundtable end` waits for it/ });
   const { session } = await f.call('who', {});
   assert.ok(session!.endRequestedAt !== null && session!.endedAt === null, 'who says that it is closing');
   await f.finished;

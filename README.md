@@ -61,6 +61,8 @@ For unattended operation, approve the room tools through the harness's permissio
 | `/detail #12` | Inspect delivery attempts and errors |
 | `/pause` | Hold future deliveries and send a stop request |
 | `/resume` | Release held deliveries in order |
+| `/end` | End the room, after a confirmation: see [End a room](#end-a-room) |
+| `/reopen` | Open a closed room again, empty |
 | `/restart` | Confirm a graceful service restart; the TUI reconnects |
 | `/retry #12 @name` | Inspect and explicitly retry a failed/uncertain delivery |
 | Esc | Clear the draft; does not interrupt an agent |
@@ -69,6 +71,27 @@ For unattended operation, approve the room tools through the harness's permissio
 MVP displays room messages, delivery states and usage when available. Full harness output and tool streams are later work. Unknown or unavailable observations are labelled rather than presented as zero or offline.
 
 Pause is **a delivery hold plus a stop request**, not a forced interrupt. A busy Codex session sees that request after its current turn. Leaving the TUI does not stop the agents or erase the room.
+
+## End a room
+
+When the work is done, end the room, so that nobody takes it for an active one. Type `/end` in the TUI, or run `roundtable end`.
+Only you can do it; the agents can't. The TUI shows which agents it removes and how many undelivered messages it cancels, and
+waits for a second Enter; Esc keeps the room open. `roundtable end` prints the same and changes nothing until you add `--yes`.
+
+Ending a room does this:
+
+- It tells each agent that the session is over, and to continue in its own harness until it is asked to join again.
+  An agent that is offline or compacting can't be told, and the result names it.
+- It cancels every message that wasn't delivered.
+- It removes every agent, and then the room service stops. The agents' own sessions go on.
+
+The room then stays closed until you reopen it. It accepts no joins and no messages, and the TUI, `roundtable who` and the agents'
+tools say that you closed it and when. `/reopen` or `roundtable reopen` opens it again, with no agents and no messages carried over.
+
+No message is deleted. `roundtable sessions` lists every stretch of work with its number, and `roundtable read --session <n>` reads
+one.
+
+`roundtable shutdown` is something else: it only stops the service. The room stays open, and the next client starts the service again.
 
 ## Compaction warning
 
@@ -133,6 +156,10 @@ roundtable send --to claude-ui --file message.txt
 roundtable reply <message-id> --file reply.txt
 roundtable read --after 0 --limit 20
 roundtable read <message-id> --json
+roundtable end                          # shows what ending the room would do; --yes ends it
+roundtable reopen
+roundtable sessions                     # every stretch of work, with its number
+roundtable read --session 1             # the messages of one
 ```
 
 Agents must choose a recipient for new messages. Replies default to the original sender; an explicit `--to` overrides that. Files or `--stdin` avoid shell quoting problems. `--json` returns the complete structured result. Every send prints a `client_message_id` before dispatch: reuse that key with the same message when recovering from a lost response.
@@ -168,7 +195,7 @@ processes running as your OS user. The CLI detects agent session environment/anc
 cannot invoke human controls, and the TUI represents you. Custom same-user IPC clients can spoof those
 claims; this design does not provide user isolation or protect the service from that OS user's tools.
 
-`ROUNDTABLE_TUI_*` controls layout, history and reconnect behavior. Other tunables are documented in [configuration source](src/core/config.ts). Service settings take effect when the service starts. After updating code, relaunch the TUI to load its changes, then use `/restart` to reload the service. From a human terminal, `roundtable shutdown` stops that room's service; a later client starts it again. `roundtable migrate` backs up and converts the project's known legacy registry format without changing its two session identities.
+`ROUNDTABLE_TUI_*` controls layout, history and reconnect behavior. Other tunables are documented in [configuration source](src/core/config.ts). Service settings take effect when the service starts. After updating code, relaunch the TUI to load its changes, then use `/restart` to reload the service. From a human terminal, `roundtable shutdown` stops that room's service without ending the room; a later client starts it again. `roundtable migrate` backs up and converts the project's known legacy registry format without changing its two session identities.
 
 ## Development
 

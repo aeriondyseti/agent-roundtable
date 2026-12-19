@@ -1,6 +1,7 @@
 // Pure room-view state for the TUI: a snapshot (who + read) plus live events. No I/O here.
 import type { Delivery, MessageWithDeliveries, ParticipantState, RoomState } from '../contracts/domain.js';
 import type { RoomEvent } from '../contracts/ipc.js';
+import type { PairingSession } from '../contracts/session.js';
 import type { AccountUsage } from '../contracts/account.js';
 import type { ConnectionStatus } from './source.js';
 
@@ -11,6 +12,8 @@ export interface RoomView {
   /** Subscription usage, once per account/profile (6.6); empty when the service doesn't report any. */
   accounts: AccountUsage[];
   room: RoomState;
+  /** The latest pairing session: whether the room is open, closing or closed. undefined until known, or with an older service. */
+  session: PairingSession | undefined;
   connection: ConnectionStatus;
   /** True once the first who+read snapshot has been applied. */
   loaded: boolean;
@@ -24,6 +27,7 @@ export const INITIAL_VIEW: RoomView = {
   participants: [],
   accounts: [],
   room: { paused: false, pausedAt: null, stopRequestId: null },
+  session: undefined,
   connection: { state: 'connecting' },
   loaded: false,
   lastSeq: 0,
@@ -31,12 +35,20 @@ export const INITIAL_VIEW: RoomView = {
 };
 
 export type ViewAction =
-  | { type: 'snapshot'; items: MessageWithDeliveries[]; participants: ParticipantState[]; room: RoomState; accounts?: AccountUsage[] }
+  | { type: 'snapshot'; items: MessageWithDeliveries[]; participants: ParticipantState[]; room: RoomState; accounts?: AccountUsage[]; session?: PairingSession }
   | { type: 'event'; event: RoomEvent }
   | { type: 'status'; status: ConnectionStatus }
   | { type: 'notice'; notice: string | null };
 
-export function reduceView(view: RoomView, action: ViewAction): RoomView {
+/** Nothing of an ended session stays on screen: not when it closes, and not under the one that follows. */
+function withSession(view: RoomView, session: PairingSession): RoomView {
+  const same = view.session === undefined || view.session.id === session.id;
+  if (same && session.endedAt === null) return { ...view, session };
+  return { ...view, session, items: [], participants: [], accounts: [], room: INITIAL_VIEW.room, lastSeq: 0 };
+}
+
+export function reduceView(old: RoomView, action: ViewAction): RoomView {
+  const view = action.type === 'snapshot' && action.session ? withSession(old, action.session) : old;
   switch (action.type) {
     case 'snapshot': {
       // A snapshot after reconnect merges with anything already shown (it may overlap events we saw live).
@@ -80,7 +92,7 @@ function applyEvent(view: RoomView, event: RoomEvent): RoomView {
     case 'room.updated':
       return { ...view, room: event.room };
     case 'session.updated':
-      return view; // 011.03 shows it
+      return withSession(view, event.session);
     case 'service.stopping':
       return { ...view, notice: `Room service stopping: ${event.reason}` };
     case 'activity.appended':

@@ -125,6 +125,17 @@ cancelled, then it stops waiting, delivers what it held, and shows `compaction e
 - In the TUI, `/detail #N` shows each delivery attempt and any error. (`roundtable doctor`, a one-command
   health check, reports registry, transport and service readiness.)
 
+## 5. End the room
+
+When the work is done, run `roundtable end` to see what would happen, then `roundtable end --yes`; or use `/end` in the TUI. The README
+describes what it does. To go on later, run `roundtable reopen` (or `/reopen`), and ask each agent to join again.
+
+| You see | Meaning |
+|---|---|
+| `room_closed` from a command or a tool | You closed the room. Nothing was sent and nobody joined. Reopen it if you want to use it |
+| `is closing this room` | An end has started and isn't finished. If it was cut short, the next service finishes it; `roundtable end` waits for it |
+| `couldn't be reached in time` in the result | Those agents weren't told. They are removed all the same, and their next room call says that the room is closed |
+
 ## Moving from pair-poc
 
 pair-poc (`poc/`) was the interim messaging tool. Once both agents have joined the real room:

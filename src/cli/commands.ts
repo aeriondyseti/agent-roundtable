@@ -15,6 +15,7 @@ import { sanitize } from '../tui/format.js';
 import {formatResult} from './format.js';
 import {guardedSendText, inboxPageText, withdrawText} from '../presentation/crossing.js';
 import {kickText, renameNoop, renameText} from '../presentation/lifecycle.js';
+import {closedReadError, closedText, endError, endPreviewText, endedText, sessionsText} from '../presentation/session.js';
 
 /** What a join from each harness's shell hands the service (exhaustive; agy only: ADR-0023). */
 const JOIN_HANDOFF:Record<Harness,(env:NodeJS.ProcessEnv)=>unknown>={
@@ -22,13 +23,14 @@ const JOIN_HANDOFF:Record<Harness,(env:NodeJS.ProcessEnv)=>unknown>={
   codex:()=>undefined,
   agy:env=>({address:env.ANTIGRAVITY_LS_ADDRESS,token:env.ANTIGRAVITY_CSRF_TOKEN,version:env.ANTIGRAVITY_LS_VERSION}),
 };
-export const COMMANDS = ['send','reply','read','inbox','withdraw','rename','kick','who','join','doctor','pause','resume','retry','shutdown','migrate'];
+export const COMMANDS = ['send','reply','read','inbox','withdraw','rename','kick','who','join','doctor','pause','resume','retry','shutdown','end','reopen','sessions','migrate'];
 export const COMMAND_HELP = `roundtable send [--as NAME] [--to NAME,NAME|all|human] [--reply-to ID|#N]
           [--snapshot TOKEN] [--urgent --reason TEXT] [--revises ATTEMPT]
           [--client-message-id KEY] [--file PATH | --stdin | TEXT...]
 roundtable reply ID|#N [--as NAME] [--snapshot TOKEN] [--urgent --reason TEXT] [--revises ATTEMPT]
           [--file PATH | --stdin | TEXT...]
-roundtable read [ID|#N] [--after N] [--limit N]
+roundtable read [ID|#N] [--after N] [--limit N] [--session N]
+roundtable sessions
 roundtable inbox [--as NAME] [--snapshot TOKEN] [--cursor CURSOR] [--limit N] | --baseline REASON
 roundtable withdraw ID|#N [--as NAME] [--recipients NAME,NAME]
 roundtable rename NEW [--as NAME]            (an agent renames itself)   |  roundtable rename OLD NEW   (the human renames anyone)
@@ -40,6 +42,7 @@ roundtable join --as NAME [--rebind]
 roundtable doctor
 roundtable pause [--resend-stop] | resume | shutdown
 roundtable retry ID|#N RECIPIENT [--confirm-uncertain]
+roundtable end [--yes] | reopen
 roundtable migrate
 
 All commands accept --json. Exit: 0 success, 2 input/identity error, 3 unavailable/uncertain service,
@@ -55,7 +58,10 @@ sender to one recipient arrives as a single delivery.
 Ordinary human sends broadcast; agents must choose --to. --as fallback is labelled declared.
 Use --file or --stdin to avoid shell quoting. -- ends option parsing.
 Pause holds future delivery and sends a stop request; it cannot interrupt a busy turn.
-Retry, pause, resume, shutdown and legacy registry migration are human-only.
+Retry, pause, resume, shutdown, end, reopen and legacy registry migration are human-only.
+end shows what it would do; with --yes it removes every agent, cancels undelivered messages and closes the room until
+reopen. No message is deleted: sessions lists each stretch of work, and read --session N shows one. shutdown only stops
+the service: the room stays open.
 Reusing --client-message-id safely reconciles a lost send response. No automatic resend.
 reply and send --reply-to default to the original sender when --to is omitted.`;
 
@@ -72,10 +78,10 @@ export interface CommandDeps {
 const flags: Record<string, string[]> = {
   send:['as','to','reply-to','client-message-id','file','stdin','snapshot','urgent','reason','revises'],
   reply:['as','to','client-message-id','file','stdin','snapshot','urgent','reason','revises'],
-  read:['after','limit'], inbox:['as','snapshot','cursor','limit','baseline'], withdraw:['as','recipients'], rename:['as'], kick:['as','reason'], who:[],
+  read:['after','limit','session'], sessions:[], end:['yes'], reopen:[], inbox:['as','snapshot','cursor','limit','baseline'], withdraw:['as','recipients'], rename:['as'], kick:['as','reason'], who:[],
   join:['as','rebind'], doctor:[], pause:['resend-stop'], resume:[], retry:['confirm-uncertain'], shutdown:[], migrate:[],
 };
-const booleans = new Set(['json','stdin','rebind','resend-stop','confirm-uncertain','urgent']);
+const booleans = new Set(['json','stdin','rebind','resend-stop','confirm-uncertain','urgent','yes']);
 function parse(argv: string[], command: string) {
   const options: Record<string,string|true> = {}; const positional: string[] = []; let ended = false;
   for (let i=0;i<argv.length;i++) {
@@ -96,13 +102,13 @@ function integer(value: string | true | undefined, label: string): number | unde
   if(typeof value!=='string'||!/^\d+$/.test(value)||!Number.isSafeInteger(Number(value)))throw new RoomError('bad_request', `${label} must be a nonnegative integer.`);
   return Number(value);
 }
-async function ref(link: Link, value: string): Promise<string> {
+async function ref(link: Link, value: string, session?: number): Promise<string> {
   if(!/^#?\d+$/.test(value))return value;
   const seq=Number(value.replace(/^#/,''));
   if(!Number.isSafeInteger(seq)||seq<1)throw new RoomError('bad_request','Message numbers start at 1.');
-  const result=await link.request('read',{afterSeq:seq-1,limit:1});
+  const result=await link.request('read',{afterSeq:seq-1,limit:1,...(session===undefined?{}:{session})});
   const item=result.items.find(x=>x.message.seq===seq);
-  if(!item)throw new RoomError('not_found',`No message #${seq}.`);
+  if(!item)throw (session===undefined?closedReadError((await link.request('who',{})).session,loadConfig().humanDisplayName):null)??new RoomError('not_found',`No message #${seq}.`);
   return item.message.id;
 }
 async function readStdin(): Promise<string> {
@@ -144,7 +150,17 @@ export async function runCommand(command: string, argv: string[], deps: CommandD
       print(checks);return healthy?0:3;
     }
     link=await connect(root,true);
-    if(command==='read'){print(await link.request('read',{...(p[0]?{messageId:await ref(link,p[0])}:{}),afterSeq:integer(o.after,'after'),limit:integer(o.limit,'limit'),includeDeliveries:true}));return 0;}
+    if(command==='read'){
+      const session=integer(o.session,'session');
+      const page=await link.request('read',{...(p[0]?{messageId:await ref(link,p[0],session)}:{}),afterSeq:integer(o.after,'after'),limit:integer(o.limit,'limit'),includeDeliveries:true,...(session===undefined?{}:{session})});
+      if(!json&&!page.items.length&&session===undefined){
+        // An ended room has no messages of its own any more: say where they are instead of "No messages".
+        const last=(await link.request('who',{})).session;
+        if(last&&last.endedAt!==null){out(sanitize(`${closedText(last,config.humanDisplayName)}. Its messages are kept: roundtable read --session ${last.seq}`));return 0;}
+      }
+      print(page);return 0;
+    }
+    if(command==='sessions'){const list=await link.request('sessions',{});out(json?JSON.stringify(list):sessionsText(list.sessions));return 0;}
     if(command==='who'){print(await link.request('who',{}));return 0;}
     const caller=await identify(text('as')??null);
     if(command==='send'||command==='reply') {
@@ -237,6 +253,27 @@ export async function runCommand(command: string, argv: string[], deps: CommandD
       const delivery=(await link.request('deliveries',{messageId})).deliveries.find(x=>x.recipient===recipient);
       if(delivery?.state==='uncertain'&&!o['confirm-uncertain'])throw new RoomError('invalid_state','This may duplicate delivery. Reconcile first, then repeat with --confirm-uncertain.');
       print(await link.request('retry',{caller,messageId,recipient}));return 0;
+    }
+    if(command==='end'){
+      const who=await link.request('who',{});const session=who.session;
+      if(!session)throw new RoomError('unsupported_version','The running room service is older than this command.','Run roundtable shutdown, then repeat the command: it starts the new version.');
+      if(!o.yes&&session.endRequestedAt===null){
+        if(json)out(JSON.stringify({preview:true,session,agents:who.participants.map(x=>x.name),undelivered:who.participants.reduce((sum,x)=>sum+x.pending,0)}));
+        else out(sanitize(`Nothing has changed yet. Ending this room:\n${endPreviewText(who.participants)}\nThe room stays closed until you reopen it. No message is deleted.\nTo end it, run: roundtable end --yes`));
+        return 0;
+      }
+      const ask=(to:Link)=>to.request('end_room',{caller,session:session.id}).catch(error=>{throw endError(error,'`roundtable end`');});
+      const outcome=await ask(link).catch(async error=>{
+        // Another end was under way: its service answered `who` when that was done, and then stopped. The next one has the outcome.
+        if(session.endedAt===null||!(error instanceof RoomError)||error.code!=='service_unavailable')throw error;
+        const next=await connect(root,true);
+        try{return await ask(next);}finally{next.close();}
+      });
+      out(json?JSON.stringify(outcome):sanitize(endedText(outcome,config.humanDisplayName)));return 0;
+    }
+    if(command==='reopen'){
+      const outcome=await link.request('reopen_room',{caller});
+      out(json?JSON.stringify(outcome):outcome.opened?`The room is open again, and empty (session ${outcome.session.seq}). Ask each agent to join.`:'The room is open already; nothing changed.');return 0;
     }
     if(command==='pause'){print(await link.request('pause',{caller,resendStopRequest:!!o['resend-stop']}));return 0;}
     if(command==='resume'||command==='shutdown'){print(await link.request(command,{caller}));return 0;}
