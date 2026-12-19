@@ -59,7 +59,7 @@ scheme is semver; versions follow semver from the next release.
   011.04).
 - `roundtable sessions` lists every stretch of a room's work, from its opening to its end, and `roundtable read --session <n>`
   reads the messages of one (011.03).
-- A result or an error in the TUI that doesn't fit one row wraps onto up to three (011.03).
+- A result or an error in the TUI that doesn't fit one row wraps onto up to four (011.03, 011.04).
 
 ### Changed
 
