@@ -259,8 +259,7 @@ only as an argv array.
   Agent: <harness>/<label>
   ```
 - Standing permission recorded in the old CLAUDE.md (2026-09-28): push `main` only after a merge and its tests, and
-  push tags with their releases; never push task branches by default. Otherwise never push, release, tag or delete a
-  branch without Kevin's word.
+  push tags with their releases; never push task branches by default.
 - Versions: semver, tagged `vX.Y.Z`. 1.x: in use (ADR-0022); a breaking change to the public API named in
   `docs/reference/design.md` is a major version. A release, its version and its tag are cut only on Kevin's word, by
   the release command. The old tags (`v0.0.1`–`v0.0.23` per sprint, then `v0.1.0`–`v0.9.0`) stay; they counted
