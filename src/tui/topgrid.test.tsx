@@ -44,7 +44,7 @@ const codex: AccountUsage = { account: { harness: 'codex', scope: 'account', key
 const colOf = (line: string, needle: string) => line.indexOf(needle);
 
 test('AGENTS: a quiet section label, then one aligned row per agent; only the state word is loud; model and branch quiet', () => {
-  const rows = agentGrid([agent('astra', withWs('gpt-6-astra', 'main')), agent('claude', { activity: 'busy', ...withWs('claude-opus-5-5', 'sprint/6.9', 3) })], { width: 100, stale: false, maxRows: 6 })!;
+  const rows = agentGrid([agent('astra', withWs('gpt-6-astra', 'main')), agent('claude', { activity: 'busy', ...withWs('claude-opus-5-5', 'sprint/6.9', 3) })], { width: 100, stale: false, project: null, maxRows: 6 })!;
   const text = rows.map(barText);
   assert.equal(text[0], 'AGENTS');
   assert.match(text[1]!, /^ ● astra +idle +ctx {3}59\.0%░░░ +gpt-6-astra +main$/);
@@ -58,16 +58,16 @@ test('AGENTS: a quiet section label, then one aligned row per agent; only the st
 
 test('AGENTS: sheds bars, then model, then branch to fit; overflow is "+N more · /who"; disconnected says last known; null when nothing fits', () => {
   const two = [agent('astra', withWs('gpt-6-astra', 'main')), agent('claude', withWs('claude-opus-5-5', 'sprint/6.9'))];
-  const narrow = agentGrid(two, { width: 44, stale: false, maxRows: 6 })!.map(barText);
+  const narrow = agentGrid(two, { width: 44, stale: false, project: null, maxRows: 6 })!.map(barText);
   assert.ok(narrow.every((l) => l.length <= 44 && !l.includes('░')), narrow.join('\n'));
   assert.ok(narrow.some((l) => l.includes('59.0%')), 'the number is kept');
   const many = Array.from({ length: 9 }, (_, i) => agent(`agent${i}`));
-  const capped = agentGrid(many, { width: 100, stale: false, maxRows: 4 })!.map(barText);
+  const capped = agentGrid(many, { width: 100, stale: false, project: null, maxRows: 4 })!.map(barText);
   assert.equal(capped.at(-1), ' +6 more · /who');
   assert.equal(capped.filter((l) => /^ ● agent/.test(l)).length, 3);
-  const stale = agentGrid([agent('astra')], { width: 100, stale: true, maxRows: 6 })!.map(barText);
+  const stale = agentGrid([agent('astra')], { width: 100, stale: true, project: null, maxRows: 6 })!.map(barText);
   assert.deepEqual(stale, ['AGENTS · last known', ' ◌ astra  last known: idle']);
-  assert.equal(agentGrid([agent('a-very-long-agent-name-indeed')], { width: 20, stale: false, maxRows: 6 }), null);
+  assert.equal(agentGrid([agent('a-very-long-agent-name-indeed')], { width: 20, stale: false, project: null, maxRows: 6 }), null);
 });
 
 test('BUDGETS: one row per account; 5h / weekly / Fable weekly named once; model limits as columns on their own account (6.12); "—" for no reading, blank for no such limit', () => {

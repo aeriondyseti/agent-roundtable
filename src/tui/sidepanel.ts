@@ -2,6 +2,7 @@
 // AGENTS / BUDGETS, one shared label column so bars, numbers and resets line up). The same information as the
 // top bar — participants (status, context, model, git) and plan usage per account — stacked vertically in a fixed-width
 // column. Pure line model (like the top bar) so it's testable; the app draws it beside the conversation.
+import { agentPlace, placeLabel, type ProjectView } from './worktree-label.js';
 import type { ParticipantState } from '../contracts/domain.js';
 import type { AccountUsage, UsageBucket, UsageWindow } from '../contracts/account.js';
 import { colorFor, cols, fitLine, formatTime, lineCols, sanitize, type Line } from './format.js';
@@ -138,7 +139,7 @@ function metricRows(label: string, value: Line, reset: string | null, g: PanelGe
   if (g.resetsInline) return [[...row, { text: '  ' }, { text: reset, dim: true }]];
   return [row, [{ text: ' '.repeat(2 + g.labelW + 1) }, { text: reset, dim: true }]];
 }
-function participantBlock(p: ParticipantState, opts: { stale: boolean }, g: PanelGeom): { head: Line[]; detail: Line[] } {
+function participantBlock(p: ParticipantState, opts: { stale: boolean; project: ProjectView | null }, g: PanelGeom): { head: Line[]; detail: Line[] } {
   const live = opts.stale ? { glyph: '◌', color: 'gray' } : stateDot(p);
   const name: Line = [{ text: `${live.glyph} `, color: live.color }, { text: sanitize(p.name), color: opts.stale ? 'gray' : colorFor(p.name), bold: true }];
   const status = activityLabel(p);
@@ -161,6 +162,10 @@ function participantBlock(p: ParticipantState, opts: { stale: boolean }, g: Pane
   // 6.7 workspace: model and branch*dirty, quiet; omitted when unknown (full detail in /who).
   const ws = workspaceSegments(p, opts.stale).slice(1); // drop the leading " · "
   if (ws.length) lines.push(fitLine([{ text: '  ' }, ...ws], g.width));
+  // The place has a row of its own (014.06), and names the folder even when the branch has the same name: the
+  // branch row is often cut off at the panel's width.
+  const place = placeLabel(agentPlace(p.workspace, opts.project), null);
+  if (place !== null) lines.push(fitLine([{ text: '  ' }, { text: place, dim: true }], g.width));
   return { head: heads, detail: lines };
 }
 
@@ -207,7 +212,7 @@ function accountBlock(a: AccountUsage, opts: { disconnected: boolean; compact: b
 export function sidePanelLines(
   participants: readonly ParticipantState[],
   accounts: readonly AccountUsage[],
-  opts: { width: number; height: number; stale: boolean; mono: boolean; now?: number; humanName: string },
+  opts: { width: number; height: number; stale: boolean; project: ProjectView | null; mono: boolean; now?: number; humanName: string },
 ): Line[] {
   const now = opts.now ?? Date.now();
   const height = Math.max(0, opts.height);
@@ -224,7 +229,7 @@ export function sidePanelLines(
   const usageFor = (compact: boolean): Line[] =>
     accounts.length ? [[{ text: ' ' }], [{ text: 'BUDGETS', dim: true, bold: true }], ...accounts.flatMap((a) => accountBlock(a, { disconnected: opts.stale, compact }, g))] : [];
   // Space priority (Astra's sidebar audit): every agent's identity row(s) first, then budgets, then agent detail.
-  const blocks = participants.map((p) => participantBlock(p, { stale: opts.stale }, g));
+  const blocks = participants.map((p) => participantBlock(p, { stale: opts.stale, project: opts.project }, g));
   const headRows = participants.length ? blocks.reduce((n, b) => n + b.head.length, 0) : 1;
   // At least one row for budgets when there are any, so their "more usage" marker can always show (never silently absent).
   const usageRoom = Math.max(accounts.length ? 1 : 0, height - 1 - footer.length - headRows);
@@ -254,10 +259,10 @@ export function sidePanelLines(
       chosen = pick.sort((x, y) => x - y);
     }
     // Spare rows then add detail, the same level for every shown agent (uneven detail would read as missing data):
-    // ctx + model · branch, else ctx only, else names only.
+    // ctx + inbox + model · branch + place, then fewer of those rows, else names only.
     const spare = room - chosen.reduce((n, i) => n + blocks[i]!.head.length, 0) - (chosen.length < blocks.length ? 1 : 0);
     const need = (k: number) => chosen.reduce((n, i) => n + Math.min(k, blocks[i]!.detail.length), 0);
-    const level = [3, 2, 1, 0].find((k) => need(k) <= spare) ?? 0;
+    const level = [4, 3, 2, 1, 0].find((k) => need(k) <= spare) ?? 0;
     for (const i of chosen) body.push(...blocks[i]!.head, ...blocks[i]!.detail.slice(0, level));
     if (chosen.length < blocks.length) body.push([{ text: `+${blocks.length - chosen.length} more · /who`, dim: true }]);
   }

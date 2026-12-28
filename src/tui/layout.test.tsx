@@ -42,7 +42,7 @@ const claude: AccountUsage = {
 test('side panel (6.16): name + right-aligned state, then ctx and model · branch; BUDGETS rows; ONE label column so every bar, number and reset lines up; exact height, never wider', () => {
   const p = agent('claude', { harness: 'claude', activity: 'busy', pending: 1, workspace: { model: 'claude-opus-5-5', cwd: null, cwdSource: null, observedAt: null,
     git: { status: 'ok', root: 'X:/r', worktree: null, branch: 'sprint/6.8', detached: false, head: 'abc', dirty: 2, staged: 0, modified: 2, untracked: 0, ahead: null, behind: null, checkedAt: null } } });
-  const lines = sidePanelLines([p, agent('astra')], [claude], { width: 32, height: 26, stale: false, mono: false, now: NOW, humanName: 'Kevin' });
+  const lines = sidePanelLines([p, agent('astra')], [claude], { width: 32, height: 26, stale: false, project: null, mono: false, now: NOW, humanName: 'Kevin' });
   const text = lines.map(barText);
   assert.equal(lines.length, 26, 'padded to the panel height');
   assert.ok(lines.every((l) => lineCols(l) <= 32), 'no line exceeds the panel width');
@@ -63,16 +63,16 @@ test('side panel (6.16): name + right-aligned state, then ctx and model · branc
 
 test('side panel (6.16): agents come first — identities before budgets, attention before the rest; budgets never silently vanish; disconnected says last known', () => {
   const many = Array.from({ length: 8 }, (_, i) => agent(`agent${i}`));
-  const roomy = sidePanelLines(many, [claude], { width: 32, height: 18, stale: false, mono: false, now: NOW, humanName: 'Kevin' }).map(barText);
+  const roomy = sidePanelLines(many, [claude], { width: 32, height: 18, stale: false, project: null, mono: false, now: NOW, humanName: 'Kevin' }).map(barText);
   assert.equal(roomy.filter((l) => /^● agent/.test(l)).length, 8, 'every agent name is shown before any budget detail');
   assert.ok(roomy.some((l) => l.startsWith('  Fable')), 'budgets fit too');
-  const tight = sidePanelLines([...many.slice(0, 7), agent('asks', { activity: 'waiting_permission' })], [claude], { width: 32, height: 10, stale: false, mono: false, now: NOW, humanName: 'Kevin' }).map(barText);
+  const tight = sidePanelLines([...many.slice(0, 7), agent('asks', { activity: 'waiting_permission' })], [claude], { width: 32, height: 10, stale: false, project: null, mono: false, now: NOW, humanName: 'Kevin' }).map(barText);
   const more = tight.find((l) => /^\+\d+ more · \/who$/.test(l));
   assert.ok(more, 'agents that do not fit are summarised, never silently dropped');
   assert.equal(Number(more!.match(/\d+/)![0]) + tight.filter((l) => /^● /.test(l)).length, 8);
   assert.ok(tight.some((l) => /^● asks +needs approval$/.test(l)), 'an agent needing approval is never the one hidden');
   assert.ok(tight.includes('+ more usage · /layout top'), 'budgets that do not fit are announced, not silently absent');
-  const stale = sidePanelLines([agent('astra')], [], { width: 32, height: 8, stale: true, mono: false, now: NOW, humanName: 'Kevin' }).map(barText);
+  const stale = sidePanelLines([agent('astra')], [], { width: 32, height: 8, stale: true, project: null, mono: false, now: NOW, humanName: 'Kevin' }).map(barText);
   assert.equal(stale[0], 'AGENTS · last known');
   assert.match(stale[1]!, /^◌ astra +last known: idle$/, 'no live liveness or usage while disconnected');
 });
@@ -178,8 +178,8 @@ test('bars: ccstatusline slider (10 cells, round(clamp)) with one-decimal percen
 test('both layouts show the same values; several agents on one subscription still give one account row', () => {
   const two = [agent('claude', { harness: 'claude' }), agent('claude-ui', { harness: 'claude' })];
   const pct = (lines: string[]) => lines.join('\n').match(/\d+\.\d%/g)?.sort();
-  const top = [...participantLines(two, { width: 200, stale: false, mono: false, maxLines: 2 }), ...accountLines([claude], { width: 200, mono: false, now: NOW })].map(barText);
-  const left = sidePanelLines(two, [claude], { width: 32, height: 30, stale: false, mono: false, now: NOW, humanName: 'Kevin' }).map(barText);
+  const top = [...participantLines(two, { width: 200, stale: false, project: null, mono: false, maxLines: 2 }), ...accountLines([claude], { width: 200, mono: false, now: NOW })].map(barText);
+  const left = sidePanelLines(two, [claude], { width: 32, height: 30, stale: false, project: null, mono: false, now: NOW, humanName: 'Kevin' }).map(barText);
   assert.deepEqual(pct(left), pct(top), 'same percentages in both layouts');
   assert.equal(top.filter((l) => l.startsWith('Claude')).length, 1);
   assert.equal(left.filter((l) => /^Claude\b/.test(l)).length, 1);
@@ -187,15 +187,15 @@ test('both layouts show the same values; several agents on one subscription stil
 test('review fixes: a short panel ends usage with "more usage" (never silently); qualifiers stay on the account row', () => {
   const stale = (harness: 'claude' | 'codex'): AccountUsage => ({ ...claude, status: 'stale', source: 's', account: { ...claude.account, harness, sourceKey: harness },
     buckets: [{ id: harness, windows: [{ kind: 'a', durationMinutes: 300, usedPercent: 38, resetsAt: '2026-09-28T18:00:00Z' }, { kind: 'b', durationMinutes: 10_080, usedPercent: 71, resetsAt: '2026-10-02T09:00:00Z' }] }] });
-  const tall = sidePanelLines([], [stale('claude'), stale('codex')], { width: 32, height: 30, stale: false, mono: false, now: NOW, humanName: 'Kevin' }).map(barText);
+  const tall = sidePanelLines([], [stale('claude'), stale('codex')], { width: 32, height: 30, stale: false, project: null, mono: false, now: NOW, humanName: 'Kevin' }).map(barText);
   assert.ok(tall.some((l) => /^Claude +stale$/.test(l)) && tall.some((l) => /^Codex +stale$/.test(l)), 'the staleness qualifier rides on the account heading (right-aligned)');
   assert.ok(tall.some((l) => l.includes('░')), 'room to spare: bars');
   // 6.16: compact mode only shortens notes (resets are inline here; they take their own row only when too wide), so a
   // short panel ends with the marker. Folding reset rows away in compact mode is plan/debt/compact-budgets-keep-reset-rows.md.
-  const short = sidePanelLines([], [stale('claude'), stale('codex')], { width: 32, height: 11, stale: false, mono: false, now: NOW, humanName: 'Kevin' }).map(barText);
+  const short = sidePanelLines([], [stale('claude'), stale('codex')], { width: 32, height: 11, stale: false, project: null, mono: false, now: NOW, humanName: 'Kevin' }).map(barText);
   assert.equal(short.length, 11);
   assert.ok(short.includes('+ more usage · /layout top'), 'short: the cut is announced');
-  const tiny = sidePanelLines([], [stale('claude'), stale('codex')], { width: 32, height: 8, stale: false, mono: false, now: NOW, humanName: 'Kevin' }).map(barText);
+  const tiny = sidePanelLines([], [stale('claude'), stale('codex')], { width: 32, height: 8, stale: false, project: null, mono: false, now: NOW, humanName: 'Kevin' }).map(barText);
   assert.ok(tiny.includes('+ more usage · /layout top'), 'anything cut is announced');
   for (const [i, l] of tiny.entries()) if (/^\s+(5h|weekly)/.test(l)) assert.ok(tiny.slice(0, i).some((h) => /stale$/.test(h)), 'every shown value has its qualifier above it');
   const token = { source: 'claude-transcript' as const, status: 'stale' as const, observedAt: null, cumulative: null, context: { usedTokens: 12_000, limitTokens: null, percent: null } };
@@ -210,7 +210,7 @@ test('review fixes: quick successive saves persist the latest choice', async () 
 });
 test('cross-review (Astra): on a very short panel a shown value never loses its source qualifier', () => {
   for (const height of [7, 8, 9, 10, 11, 12]) {
-    const text = sidePanelLines([], [{ ...claude, fallback: true }], { width: 32, height, stale: false, mono: false, now: NOW, humanName: 'Kevin' }).map(barText);
+    const text = sidePanelLines([], [{ ...claude, fallback: true }], { width: 32, height, stale: false, project: null, mono: false, now: NOW, humanName: 'Kevin' }).map(barText);
     const firstValue = text.findIndex((l) => /\d+\.\d%/.test(l));
     if (firstValue < 0) continue;
     assert.ok(text.slice(0, firstValue).some((l) => /statusline/.test(l)), `height ${height}: "${text.join(' | ')}"`);
@@ -267,7 +267,7 @@ test('side panel (6.16): every window of every model bucket is shown (a Spark 5h
     { id: 'model-a', label: 'Spark', windows: [{ kind: 'p', durationMinutes: 300, usedPercent: 61, resetsAt: null }, { kind: 's', durationMinutes: 10_080, usedPercent: 12, resetsAt: null }] },
     { id: 'model-b', label: 'Spark', windows: [{ kind: 'p', durationMinutes: 300, usedPercent: 80, resetsAt: null }] },
   ] };
-  const text = sidePanelLines([], [codex], { width: 40, height: 20, stale: false, mono: false, now: NOW, humanName: 'Kevin' }).map(barText).join('\n');
+  const text = sidePanelLines([], [codex], { width: 40, height: 20, stale: false, project: null, mono: false, now: NOW, humanName: 'Kevin' }).map(barText).join('\n');
   for (const v of ['61.0%', '12.0%', '80.0%', '18.0%']) assert.ok(text.includes(v), `${v} shown:\n${text}`);
   assert.match(text, /Spark 5h \[model-a\]/);
   assert.match(text, /Spark 5h \[model-b\]/);
@@ -281,7 +281,7 @@ const spark = (label: string): AccountUsage => ({ account: { harness: 'codex', s
 test('6.16 review: across widths no percentage or reset time is ever cut, and %, reset columns line up (labels ellipsise instead)', () => {
   for (const width of [44, 40, 34, 32, 30, 28, 26, 24]) {
     for (const label of ['Fable', 'GPT-5.3-Codex-Spark']) {
-      const text = sidePanelLines([agent('astra')], [spark(label)], { width, height: 40, stale: false, mono: false, now: NOW, humanName: 'Kevin' }).map(barText);
+      const text = sidePanelLines([agent('astra')], [spark(label)], { width, height: 40, stale: false, project: null, mono: false, now: NOW, humanName: 'Kevin' }).map(barText);
       const where = `width ${width}, label ${label}:\n${text.join('\n')}`;
       for (const v of ['38.0%', '71.0%!', '61.0%', '12.0%', '42.0%']) assert.ok(text.some((l) => l.includes(v)), `${v} whole — ${where}`);
       const resets = text.filter((l) => l.includes('↻'));
@@ -297,9 +297,9 @@ test('6.16 review: across widths no percentage or reset time is ever cut, and %,
 
 test('6.16 review: an unobserved window duration is labelled "(?)", never passed off as a second weekly; a narrow panel keeps the stale qualifier', () => {
   const odd: AccountUsage = { ...spark('Spark'), buckets: [spark('Spark').buckets[0]!, { id: 'b', label: 'Spark', windows: [{ kind: 's', durationMinutes: 10_080, usedPercent: 3, resetsAt: null }, { kind: 'x', durationMinutes: null, usedPercent: 50, resetsAt: null }] }] };
-  const text = sidePanelLines([], [odd], { width: 40, height: 20, stale: false, mono: false, now: NOW, humanName: 'Kevin' }).map(barText);
+  const text = sidePanelLines([], [odd], { width: 40, height: 20, stale: false, project: null, mono: false, now: NOW, humanName: 'Kevin' }).map(barText);
   assert.ok(text.some((l) => /^ {2}Spark \(\?\)/.test(l) && l.includes('50.0%')), text.join('\n'));
-  const narrow = sidePanelLines([], [{ ...spark('Spark'), status: 'stale' }], { width: 14, height: 20, stale: true, mono: false, now: NOW, humanName: 'Kevin' }).map(barText);
+  const narrow = sidePanelLines([], [{ ...spark('Spark'), status: 'stale' }], { width: 14, height: 20, stale: true, project: null, mono: false, now: NOW, humanName: 'Kevin' }).map(barText);
   assert.ok(narrow.some((l) => /last known/.test(l)), `the qualifier survives a narrow panel:\n${narrow.join('\n')}`);
 });
 
@@ -307,7 +307,7 @@ test('6.16 review: every shown agent gets the same level of detail at every heig
   const ws = (name: string) => agent(name, { workspace: { model: 'gpt-6', cwd: null, cwdSource: null, observedAt: null, git: null } });
   const four = [ws('a1'), ws('a2'), ws('a3'), ws('a4')];
   for (let height = 8; height <= 24; height++) {
-    const text = sidePanelLines(four, [claude], { width: 32, height, stale: false, mono: false, now: NOW, humanName: 'Kevin' }).map(barText);
+    const text = sidePanelLines(four, [claude], { width: 32, height, stale: false, project: null, mono: false, now: NOW, humanName: 'Kevin' }).map(barText);
     const heads = text.map((l, i) => (/^● /.test(l) ? i : -1)).filter((i) => i >= 0);
     const detail = heads.map((h, k) => {
       const end = k + 1 < heads.length ? heads[k + 1]! : text.findIndex((l, i) => i > h && !/^ {2}\S/.test(l));
