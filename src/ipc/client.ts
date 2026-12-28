@@ -9,7 +9,7 @@ import { loadConfig } from '../core/config.js';
 import { VERSION } from '../version.js';
 import { endpointFor } from './endpoint.js';
 
-export interface ConnectOptions {client:ClientKind;autoStart?:boolean;timeoutMs?:number}
+export interface ConnectOptions {client:ClientKind;autoStart?:boolean;timeoutMs?:number;pinnedRoot?:boolean}
 export class RoomClient {
   private pending=new Map<string,{resolve:(value:unknown)=>void;reject:(error:Error)=>void;timer:NodeJS.Timeout}>();
   private disconnected=false;
@@ -33,15 +33,16 @@ export class RoomClient {
   private disconnect(error:Error):void{this.fail(error);if(!this.disconnected){this.disconnected=true;for(const listener of this.disconnectListeners)listener(error);}}
   private fail(error:Error):void{for(const waiter of this.pending.values()){clearTimeout(waiter.timer);waiter.reject(error);}this.pending.clear();}
   static async connect(root:string,options:ConnectOptions):Promise<RoomClient>{
-    root=await realpath(root);
-    if(options.autoStart!==false)await ensureService(root);
-    const client=await this.open(root,options.timeoutMs??loadConfig().ipcRequestTimeoutMs);
+    const pinnedRoot=options.pinnedRoot===true;
+    if(!pinnedRoot)root=await realpath(root);
+    if(options.autoStart!==false)await ensureService(root,pinnedRoot);
+    const client=await this.open(root,options.timeoutMs??loadConfig().ipcRequestTimeoutMs,pinnedRoot);
     try{await client.request('hello',{client:options.client,clientVersion:VERSION,protocolVersion:PROTOCOL_VERSION});return client;}
     catch(error){client.close();throw error;}
   }
-  private static open(root:string,timeoutMs:number):Promise<RoomClient>{
+  private static open(root:string,timeoutMs:number,pinnedRoot:boolean):Promise<RoomClient>{
     return new Promise((resolve,reject)=>{
-      const socket=connect(endpointFor(root));
+      const socket=connect(endpointFor(root,pinnedRoot));
       const timer=setTimeout(()=>{socket.destroy();reject(new RoomError('service_unavailable','Timed out connecting to room service.'));},timeoutMs);
       socket.once('error',error=>{clearTimeout(timer);reject(error);});
       socket.once('connect',()=>{clearTimeout(timer);resolve(new RoomClient(socket,timeoutMs));});
@@ -63,11 +64,11 @@ export class RoomClient {
 }
 
 const starting=new Map<string,Promise<void>>();
-export async function ensureService(root:string):Promise<void>{
-  const key=endpointFor(root);const previous=starting.get(key);if(previous)return previous;
+export async function ensureService(root:string,pinnedRoot:boolean):Promise<void>{
+  const key=endpointFor(root,pinnedRoot);const previous=starting.get(key);if(previous)return previous;
   const task=(async()=>{
     const deadline=Date.now()+loadConfig().serviceStartTimeoutMs;
-    const probe=async()=>{const client=await RoomClient.connect(root,{client:'cli',autoStart:false,timeoutMs:Math.max(1,deadline-Date.now())});client.close();};
+    const probe=async()=>{const client=await RoomClient.connect(root,{client:'cli',autoStart:false,pinnedRoot,timeoutMs:Math.max(1,deadline-Date.now())});client.close();};
     let childRunning=false;let spawnError:Error|undefined;
     do {
       if(spawnError)throw new RoomError('service_unavailable',`Could not start room service: ${spawnError.message}`);

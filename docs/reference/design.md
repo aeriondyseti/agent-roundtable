@@ -163,6 +163,11 @@ In a repository container, the container folder, its scratch folders, and its li
 (ADR-0026). A nested checkout with its own Git repository has its own room. Automatic discovery refuses Git
 storage directories, including standalone bare repositories.
 
+The MCP server keeps the first room root it resolves, even when reconnecting to the service.
+It refuses to reconnect if a junction or symbolic link redirects that path to a different room.
+If discovery fails at startup, initialization and tool listing still work. Room tools retry discovery
+on each call and return `no_room` before identifying the caller or starting a service if discovery still fails.
+
 ## The TUI's usage bars and top bar
 
 How the TUI looks is paint: it is described here and held by its tests, not by a decision record (the bar records
