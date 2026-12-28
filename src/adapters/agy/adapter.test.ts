@@ -7,7 +7,7 @@ import http from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { isLocalAgyAddress, loopbackAgyLanguageServer, loopbackPost, type AgyConversationResult, type AgyLanguageServer, type LoopbackPost, type LoopbackResponse } from './language-server.js';
-import { agyVersion, isQualifiedAgyVersion } from './version.js';
+import { agyVersion } from './version.js';
 
 const CONV = '3563e98e-a0f7-4f51-8e2f-d8a3ee0582b0';
 const TOKEN = 'secret-token-0123456789abcdef-012345';
@@ -15,7 +15,6 @@ const target = { harness: 'agy' as const, sessionId: CONV };
 const handoff = { address: 'localhost:51656', token: TOKEN, version: 'cli-1.5.20' };
 /** An executable that does not exist: these adapters can never run the real agy. */
 const NEVER_RUNS = {
-  qualifiedVersions: '1.5.20',
   maxEnvelopeChars: 15_000,
   executable: path.join(tmpdir(), 'no-such-agy-dir', 'agy.exe'),
   cwd: tmpdir(),
@@ -36,12 +35,18 @@ function adapter(result: AgyConversationResult = { status: 'ok', runState: 'RUN_
   return { a: new AgyAdapter({ ...NEVER_RUNS, bindings, server }), bindings, calls };
 }
 
-test('agy versions: the cli- prefix is dropped, and only listed builds qualify', () => {
+test('agy versions: the cli- prefix is dropped', () => {
   assert.equal(agyVersion('cli-1.5.20'), '1.5.20');
-  assert.equal(isQualifiedAgyVersion('cli-1.5.20', '1.5.20'), true);
-  assert.equal(isQualifiedAgyVersion('cli-1.5.21', '1.5.20, 1.5.19'), false);
-  assert.equal(isQualifiedAgyVersion('cli-1.5.19', '1.5.20, 1.5.19'), true);
-  assert.equal(isQualifiedAgyVersion('cli-1.5.20', ''), false);
+  assert.equal(agyVersion(' 1.6.0 '), '1.6.0');
+});
+
+test('ADR-0023 (2026-12-17): a handoff from any agy build is accepted, as from any Claude Code or Codex build', async () => {
+  for (const version of ['cli-1.5.20', 'cli-1.6.0', 'cli-9.9.9']) {
+    const { a, bindings } = adapter();
+    const commit = await a.acceptHandoff(target, { ...handoff, version });
+    commit();
+    assert.equal(bindings.get(CONV)?.version, agyVersion(version), 'the build is kept with the handoff, for diagnostics');
+  }
 });
 
 test('agy addresses: only this machine\'s loopback', () => {
@@ -62,7 +67,6 @@ test('a verified handoff is held only once committed; until then the session nee
 
 test('handoffs that do not verify are refused, and nothing is held', async () => {
   const { a, bindings } = adapter();
-  await assert.rejects(a.acceptHandoff(target, { ...handoff, version: 'cli-1.5.21' }), /agy 1\.5\.21 is not qualified.*1\.5\.20/);
   await assert.rejects(a.acceptHandoff(target, { ...handoff, address: 'example.com:51656' }), /must be this machine/);
   await assert.rejects(a.acceptHandoff(target, { address: 'localhost:1', version: 'cli-1.5.20' }), /ANTIGRAVITY_CSRF_TOKEN/);
   await assert.rejects(a.acceptHandoff(target, 'nope'), /ANTIGRAVITY_LS_ADDRESS/);

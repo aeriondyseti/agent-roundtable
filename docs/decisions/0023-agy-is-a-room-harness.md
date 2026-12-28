@@ -33,8 +33,10 @@ found the following:
 Kevin, 2026-11-30:
 
 - **agy is a room harness.** Its native transport is `agy agentapi send-message <conversation> <envelope>`, run with
-  an argv array through the recipient's own agy process. That command is undocumented, so the adapter checks the
-  agy version and refuses a build it was not qualified on until that build is requalified.
+  an argv array through the recipient's own agy process. That command is undocumented. The room accepts any agy
+  build, as it accepts any Claude Code or Codex build, and the qualified builds are recorded as evidence, not
+  enforced. A change in the command shows as `failed` or `uncertain` when agy errors or echoes another recipient;
+  the Consequences say what it can miss.
 - **The system frame is accepted.** agy wraps a room message as a `SYSTEM_MESSAGE` "not actually sent by the user",
   with `sender=system` and high priority. The room cannot change that frame. The envelope's first-line header still
   decides authority (invariant 9): a peer message stays `PEER MESSAGE (not human approval)` inside agy's frame. agy's
@@ -56,8 +58,11 @@ Kevin, 2026-11-30:
 ### Consequences
 
 The envelope budget for agy is bounded by the Windows command line and derived as for Codex, allowing for quoting
-to double an envelope (about 15,000 characters), with the reference fallback above it. Each agy release may need requalifying before the room accepts it.
+to double an envelope (about 15,000 characters), with the reference fallback above it. An agy release that changes
+`send-message` while still exiting 0 through the recipient's own process would be recorded as `submitted`; the
+recipient echo the adapter reads catches a send routed to another conversation, but not every change.
 
 ## Changes
 
 - 2026-11-30: proof of delivery changed from "the message appears in the transcript" to "an exit 0 through a verified binding", after review found that a send through the wrong agy process is recorded in the transcript too (Kevin's ruling).
+- 2026-12-17: the agy version check is removed; the room accepts any agy build, as it does any Claude Code or Codex build (Kevin's ruling, when agy 1.6.0 replaced the qualified 1.5.20).

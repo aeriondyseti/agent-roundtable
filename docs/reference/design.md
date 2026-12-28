@@ -18,14 +18,15 @@ agent at once, watches the conversation and delivery state in a polished TUI, an
 ## Scope
 
 In:
-- **Harnesses:** Claude Code and Codex, including several instances of each. Agents attach from sessions that are
-  already running.
+- **Harnesses:** Claude Code, Codex and agy (Antigravity CLI; ADR-0023), including several
+  instances of each. Agents attach from sessions that are already running.
 - **Registration:** agents self-register with `roundtable join` (CLI) or `roundtable_join` (MCP) into the repo-root
   `session.toml`. Each `[participants.<name>]` holds **only** `harness` and `session_id`.
 - **One room service per repo:** SQLite ledger, local named-pipe IPC, single owner, auto-started detached by any
   client. Linked worktrees share their repository's room.
 - **Native delivery:** Claude through the session's messaging pipe; Codex through `codex queue` with an argument
-  array; agy through `agy agentapi send-message` with an argument array, through the session's own language server. A full message envelope; oversized messages get a bounded preview plus a `roundtable read <id>` reference.
+  array; agy through `agy agentapi send-message` with an argument array, through the session's own language server.
+  A full message envelope; oversized messages get a bounded preview plus a `roundtable read <id>` reference.
 - **Agent access:** MCP tools (preferred) and a CLI fallback, with per-call caller identity.
 - **Ink TUI in its own pane:** room messages, broadcast by default and `@name` to target; participant state, usage
   and workspace; per-recipient delivery detail; `/pause` and `/resume`; `/end` and `/reopen`; the activity view of each agent's tool calls.
@@ -46,13 +47,13 @@ In:
 - **Ending a room:** Kevin ends it and reopens it, from the TUI or the CLI. A closed room says so wherever somebody looks, and earlier
   sessions stay readable (`sessions`, and `read` with a session's number).
 - **Onboarding:** a `/roundtable` skill for Claude (`.claude/skills/roundtable/SKILL.md`) and the Room section of `AGENTS.md`
-  for Codex, plus the install recipe in `operations.md`.
+  for Codex and agy, plus the install recipe in `operations.md`.
 
 Out:
 - launching agents, and background agents (an open task, not yet built);
 - steering, hard stop and approval relay;
 - recalling a message the harness has already accepted;
-- web UI, agy, plugin distribution, file claims.
+- web UI, plugin distribution, file claims.
 
 The qualified platform is native Windows. Other platforms and harness versions need qualification.
 
@@ -140,9 +141,10 @@ Key design choices:
      Claude session. A declared `--as` name is a fallback only when detection is unavailable.
 5. **Minimal registry.** `session.toml` holds only harness and session id. Everything else (pids, pipes, keys,
    executables, cwd) is derived at send time, except agy's delivery address and scoped token, which only the agent's
-   own shell holds: `roundtable join` from that shell hands them to the service, whose agy adapter checks the build
-   (`ROUNDTABLE_AGY_QUALIFIED_VERSIONS`) and the conversation, then keeps them in memory only (ADR-0023). Before a
-   send it also checks the build of the `agy` executable it runs, which can update in place. After a
+   own shell holds: `roundtable join` from that shell hands them to the service, whose agy adapter checks the
+   conversation, then keeps them in memory only (ADR-0023). As for Claude Code and Codex, any agy build may join. A
+   transport change shows as `failed` or `uncertain` only when agy errors or echoes another recipient; one that still
+   exits 0 shows as `submitted`. After a
    service restart or an agy relaunch the participant shows `rebind_needed`, its deliveries wait held, and the same
    session's next join from its shell releases them.
 6. **Pause is cooperative.** It holds future deliveries and sends one stop-request message, which is exempt from the

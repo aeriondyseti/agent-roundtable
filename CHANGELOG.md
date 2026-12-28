@@ -17,16 +17,20 @@ scheme is semver; versions follow semver from the next release.
 - agy (Antigravity CLI) sessions are recognised as callers: over MCP from the conversation id agy sends with every
   tool call (only when agy launched the room's MCP server), and from the CLI in an agy shell. An agy agent can join
   the room (008.02).
-- `roundtable join` from an agy shell hands the room the session's delivery address and token. The room checks the
-  agy build against `ROUNDTABLE_AGY_QUALIFIED_VERSIONS` (1.5.20) and that the session's own server confirms the
-  conversation, and keeps them in memory only. After a room restart or an agy relaunch the agent shows
+- `roundtable join` from an agy shell hands the room the session's delivery address and token. The room checks that
+  the session's own server confirms the conversation, and keeps them in memory only. Any agy build can join, as any
+  Claude Code or Codex build can. After a room restart or an agy relaunch the agent shows
   `rebind_needed` and messages to it wait until it joins again from its shell. `roundtable_join` from agy says so
   (008.03).
 - Messages reach agy agents through their own agy process (`agy agentapi send-message`), into a running turn if the
   agent is busy, and the room shows an agy agent idle or busy from its conversation's run state. A refused token or a
-  closed agy shows `rebind_needed` until the agent joins again from its shell. A send is refused, with nothing sent,
-  when the `agy` executable the room runs is not a qualified build (`ROUNDTABLE_AGY_QUALIFIED_VERSIONS`). New tunables:
+  closed agy shows `rebind_needed` until the agent joins again from its shell. New tunables:
   `ROUNDTABLE_AGY_EXECUTABLE`, `ROUNDTABLE_AGY_COMMAND_LINE_BUDGET` and `ROUNDTABLE_AGY_MAX_OUTPUT_BYTES` (008.04).
+- agy is a supported harness: `docs/reference/operations.md` says how to add the room to agy and how an agy agent
+  joins, and the Room section of `AGENTS.md` covers agy agents, including the system-message frame agy puts around a
+  room message, which carries no authority. An agy agent hosted through ACP can't join. The acceptance scripts run
+  agy fixtures on the cheapest Gemini model (`smoke-agy.mjs`, `run.mjs --agy`, and `agy-checks.mjs` for the `_meta`
+  and long-idle checks) (008.05).
 - Shift+Enter adds a line to the message in the TUI, in a terminal that has the Kitty keyboard protocol (Windows
   Terminal 1.25 does); the hint line says so there. In other terminals it still sends; Ctrl+Enter, Alt+Enter and a
   trailing backslash work as before. New tunable: `ROUNDTABLE_TUI_KEYBOARD_QUERY_MS` (010.01).
