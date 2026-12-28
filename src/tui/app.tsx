@@ -4,6 +4,8 @@ import React, { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { randomUUID } from 'node:crypto';
 import { Box, Text, useApp, usePaste, useWindowSize } from 'ink';
 import { roomAtLeave, type RoomAtLeave } from './parting.js';
+import type { RoomLocation } from '../contracts/workspace.js';
+import { roomLocationLines } from '../presentation/location.js';
 import type { MessageWithDeliveries, ParticipantState } from '../contracts/domain.js';
 import { RoomError, toErrorInfo } from '../contracts/errors.js';
 import type { RoomEvent } from '../contracts/ipc.js';
@@ -96,6 +98,8 @@ export interface AppProps {
   wheelRows?: number;
   /** The most edits between a mistyped command and the one suggested for it (config: tuiCommandHintDistance). */
   commandHintDistance?: number;
+  /** Reads where the room is, for /where (tui-command.ts; a sample in the demo). Absent = /where says it can't tell. */
+  readLocation?: () => Promise<RoomLocation>;
   /** Told what the TUI knew about the room when the human leaves (/quit, /exit, Ctrl+C), before the app exits. */
   onLeave?: (room: RoomAtLeave) => void;
 }
@@ -120,7 +124,9 @@ const TOP_BAR_CLOCK_MS = 30_000;
 const DEFINITELY_NOT_SENT = new Set(['bad_request', 'unknown_recipient', 'no_recipients', 'message_too_large', 'dedup_conflict', 'identity_unresolved', 'identity_mismatch', 'not_registered', 'invalid_state', 'room_closed', 'unsupported_version']);
 
 type Feedback = { tone: 'ok' | 'info' | 'error'; text: string } | null;
-type Overlay = 'help' | 'who' | 'settings' | { detail: number } | { activity: string } | null;
+/** What /where has: still reading, the location as read, or why the read failed. */
+type WhereReading = { state: 'reading' } | { state: 'read'; location: RoomLocation } | { state: 'failed'; reason: string };
+type Overlay = 'help' | 'who' | 'settings' | { where: WhereReading } | { detail: number } | { activity: string } | null;
 
 export function App({ theme = COLOR_THEME, ...props }: AppProps) {
   return (
@@ -152,6 +158,7 @@ function Room({
   wheelRows = DEFAULT_CONFIG.tuiWheelRows,
   commandHintDistance = DEFAULT_CONFIG.tuiCommandHintDistance,
   onLeave,
+  readLocation,
 }: Omit<AppProps, 'theme'>) {
   const t = useTheme();
   const { exit } = useApp();
@@ -171,7 +178,7 @@ function Room({
   const [tabCycle, setTabCycle] = useState<{ base: Draft; n: number } | null>(null);
   const [feedback, setFeedback] = useState<Feedback>(null);
   const [overlay, setOverlay] = useState<Overlay>(null);
-  /** How far the pager overlays (/help, /who, /detail) are scrolled, in lines from the top. */
+  /** How far the pager overlays (/help, /who, /where, /detail) are scrolled, in lines from the top. */
   const [pagerOffset, setPagerOffset] = useState(0);
   const showOverlay = (next: Overlay) => {
     selection.clear();
@@ -329,6 +336,7 @@ function Room({
     if (overlay === null || overlay === 'settings') return null;
     if (overlay === 'help') return ['help', helpAll];
     if (overlay === 'who') return ['who', whoRows(view.participants, convWidth - 1, closed)];
+    if ('where' in overlay) return ['where', whereRows(overlay.where, convWidth - 1)];
     if ('activity' in overlay) return null;
     const rows = rowsOf(detailAll ?? wrapLines(`Message #${overlay.detail} is no longer loaded. Esc to close.`, { width: convWidth - 1, indent: '', style: { dim: true } }));
     return [`detail/${overlay.detail}`, rows];
@@ -349,9 +357,10 @@ function Room({
   const convLeft = showLeft ? panelWidth : 0;
   // Only what is drawn can be selected: messages can be here already while the pane says loading, or that it failed.
   const conversationShown = !overlay && view.loaded && view.items.length > 0;
-  // An overlay about a message or an agent of a session that is gone has nothing to show.
+  // An overlay about a message or an agent of a session that is gone has nothing to show. /where is about the
+  // project, so it stays.
   useEffect(() => {
-    if (closed !== null) setOverlay((open) => (typeof open === 'object' ? null : open));
+    if (closed !== null) setOverlay((open) => (open !== null && typeof open === 'object' && ('detail' in open || 'activity' in open) ? null : open));
   }, [closed]);
   const viewport = { top: viewportTop, left: convLeft, width: convWidth, height: viewportHeight };
   // An overlay is selected from as it is drawn: what a copy takes is what is on screen. While the button is down it is
@@ -484,6 +493,24 @@ function Room({
       case 'settings':
         finish(null);
         showOverlay('settings');
+        return;
+      case 'where':
+        if (readLocation === undefined) {
+          setFeedback(finish({ tone: 'error', text: 'This TUI was not told where the room is.' }));
+          return;
+        }
+        finish(null);
+        {
+          // The overlay opens at once and says it is reading (Git can take a few seconds), so a late answer never
+          // opens over what is being typed. The answer lands only in the overlay that asked for it.
+          const asking: Overlay = { where: { state: 'reading' } };
+          showOverlay(asking);
+          const land = (where: WhereReading) => setOverlay((open) => (open === asking ? { where } : open));
+          readLocation().then(
+            (location) => land({ state: 'read', location }),
+            (e: unknown) => land({ state: 'failed', reason: toErrorInfo(e).message }),
+          );
+        }
         return;
       case 'rename': {
         const names = args.split(/\s+/).map((n) => n.replace(/^@/, '').toLowerCase()).filter(Boolean);
@@ -1277,7 +1304,23 @@ export function helpLines(shiftEnter: boolean, mouse: boolean): Line[] {
     [{ text: 'Monochrome: set NO_COLOR=1 or run `roundtable tui --no-color`. Esc to close.', dim: true }],
   ];
 }
+/** /where: what `roundtable where` prints (the same lines), wrapped to the pane. */
+function whereRows(where: WhereReading, width: number): Rows {
+  const title: Line = [{ text: 'Where this room is', bold: true }];
+  const quiet = (text: string) => wrapLines(text, { width, indent: '', style: { dim: true } });
+  if (where.state === 'reading') return rowsOf([title, ...quiet('Reading… Esc to close.')]);
+  if (where.state === 'failed') return rowsOf([title, ...wrapLines(`Could not read it: ${where.reason}`, { width, indent: '', style: { color: 'red' } }), ...quiet('Esc to close.')]);
+  const { location } = where;
+  // A worktree's line is indented under its heading; a wrapped one keeps that indent.
+  const body = roomLocationLines(location).flatMap((line) => {
+    const indent = /^ */.exec(line)![0];
+    return wrapLines(line.slice(indent.length), { width, indent, style: {} });
+  });
+  return rowsOf([title, ...body, ...quiet('Read when you typed /where. Esc to close.')]);
+}
+
 /** `/who`: a row or two per agent. The keys name the agent, because the ages in its rows change all the time. */
+
 function whoRows(participants: readonly ParticipantState[], width: number, closed: string | null): Rows {
   const rows: Rows = { lines: [], keys: [] };
   const add = (of: string, ...lines: Line[]) => {
