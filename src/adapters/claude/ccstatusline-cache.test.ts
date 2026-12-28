@@ -60,9 +60,9 @@ test('firstAvailable: first FRESH ok wins; an old ok never blocks a fresher sour
     account: { harness: 'claude', scope: 'profile', key: 'k', sourceKey: 'k' }, buckets: [], status, source, checkedAt: null, observedAt, ...(status !== 'ok' ? { reason: `${source} down` } : {}) }) });
   const fresh = { freshMs: 10 * 60_000, now: () => T0 };
   const old = new Date(T0.getTime() - 60 * 60_000).toISOString();
-  assert.equal((await firstAvailable('x', [src('cache', 'ok'), src('api', 'ok')], fresh).sample()).source, 'cache');
-  assert.equal((await firstAvailable('x', [src('cache', 'ok', old), src('api', 'ok')], fresh).sample()).source, 'api', 'stale cache does not block the fresher endpoint');
-  assert.equal((await firstAvailable('x', [src('cache', 'ok', old), src('api', 'unavailable')], fresh).sample()).source, 'cache', 'nothing fresher: keep the stale reading (the monitor labels it)');
+  assert.equal((await firstAvailable('x', [src('cache', 'ok'), src('tap', 'ok')], fresh).sample()).source, 'cache');
+  assert.equal((await firstAvailable('x', [src('cache', 'ok', old), src('tap', 'ok')], fresh).sample()).source, 'tap', 'stale cache does not block a fresher source');
+  assert.equal((await firstAvailable('x', [src('cache', 'ok', old), src('tap', 'unavailable')], fresh).sample()).source, 'cache', 'nothing fresher: keep the stale reading (the monitor labels it)');
   const viaTap = await firstAvailable('x', [src('cache', 'unavailable'), src('claude statusline tap', 'ok')], fresh).sample();
   assert.equal(viaTap.fallback, true);
   const oldCacheFreshTap = await firstAvailable('x', [src('cache', 'ok', old), src('claude statusline tap', 'ok')], fresh).sample();

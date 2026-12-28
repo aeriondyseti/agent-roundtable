@@ -20,7 +20,8 @@ scheme is semver; versions follow semver from the next release.
 
 - The opt-in Claude usage-endpoint provider (`ROUNDTABLE_CLAUDE_USAGE_API`, `ROUNDTABLE_CLAUDE_USAGE_TIMEOUT_MS`). It
   read Claude Code's login token to call an endpoint that isn't a documented API. Claude plan usage now comes only
-  from ccstatusline's cache and the statusline tap, and no part of the room reads a credentials file.
+  from ccstatusline's cache and the statusline tap, and the room no longer reads Claude Code's login token. A room
+  that had the option on may leave a `claude-usage-cache-*.json` file in `~/.vibe-pairing`, which is safe to delete.
 
 ## [1.2.0] - 2026-12-28
 
