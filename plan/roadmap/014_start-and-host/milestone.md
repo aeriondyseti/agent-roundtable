@@ -17,8 +17,8 @@ Kevin, 2026-12-28, in the room, asked for three things and then approved the sma
 
 ## 2. The narrowest behaviour that relieves it
 
-- `/exit` does what `/quit` does. A mistyped command names the nearest one, and leaving prints one line that says the
-  room keeps running.
+- `/exit` does what `/quit` does. A mistyped command names the nearest one, and leaving prints one line that says leaving
+  the TUI does not end the room.
 - A TUI, CLI, MCP server or hook started in the container folder, or in a folder under it that is neither a worktree,
   nor inside the `.git` directory, nor a separate checkout of its own, uses the same room as the project's worktrees
   (ADR-0026). `/where` says where the room is, and the participant
@@ -42,8 +42,8 @@ Kevin, 2026-12-28, in the room, asked for three things and then approved the sma
 ## 4. Decisions it touches or supersedes
 
 - ADR-0026 (launching from the room; one room per project): this milestone builds it.
-- ADR-0024 (pairing sessions): a launch belongs to the pairing session it was made in; a join that arrives after the
-  room was ended and reopened is not that launch's.
+- ADR-0024 (pairing sessions): a launch belongs to the pairing session it was made in; the automatic join of a launch
+  that arrives after the room was ended and reopened is refused, and a fresh manual join still works.
 - ADR-0016 (names): a launch never takes over or rebinds an existing name.
 - ADR-0023 (agy): the reason agy is refused.
 - ADR-0006 (the registry): a launch writes nothing to `session.toml`; the launched session's own join does.
