@@ -75,7 +75,6 @@ node scripts/acceptance/smoke-slow-mode.mjs    slow mode: others post to a throw
 node scripts/smoke-claude-adapter.mjs <session-id>   one message to a Claude session you own
 node scripts/smoke-codex-adapter.mjs <throwaway-thread-uuid>   one message to an explicitly chosen throwaway Codex thread
 node scripts/probes/activity-live.mjs          activity reader against a throwaway fixture
-node scripts/probes/claude-usage-live.mjs      the Claude usage endpoint (prints mapped windows only)
 node scripts/probes/pipe-frames.mjs <session-id> idle|burst|badtoken   frames a Claude pipe sends back (vpfix- fixtures only)
 node scripts/qualify-claude-failure.mjs, scripts/qualify-native-failure.mjs   failure qualification on a handed-off fixture
 node probes/smoke-test.mjs                     the identity probe's own plumbing (no harness)
