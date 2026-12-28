@@ -1,5 +1,6 @@
 // `roundtable tui [--demo] [--no-color]`. Kept separate from main.ts so the CLI (2.3) and TUI (3.x) evolve independently.
 import { backoffSchedule, loadConfig } from '../core/config.js';
+import { readRoomLocation } from '../core/registry/location.js';
 import { resolveRoomRoot } from '../core/registry/root.js';
 import { toErrorInfo } from '../contracts/errors.js';
 
@@ -59,14 +60,15 @@ export async function runTuiCommand(argv: string[], err: (s: string) => void = c
     commandHintDistance: config.tuiCommandHintDistance,
   };
   if (argv.includes('--demo')) {
-    const { demoSource } = await import('../tui/demo.js');
+    const { demoSource, demoLocation } = await import('../tui/demo.js');
     // The demo never writes preferences.
-    await runTui(demoSource(), config.humanDisplayName, { ...display, demo: true, layout: startingLayout(flag ?? null, null, config.tuiLayout) });
+    await runTui(demoSource(), config.humanDisplayName, { ...display, demo: true, readLocation: async () => demoLocation(), layout: startingLayout(flag ?? null, null, config.tuiLayout) });
     return 0;
   }
+  const cwd = process.cwd();
   let root: string;
   try {
-    root = await resolveRoomRoot(process.cwd(), config.roomRoot ?? undefined);
+    root = await resolveRoomRoot(cwd, config.roomRoot ?? undefined);
   } catch (e) {
     const info = toErrorInfo(e);
     err(`roundtable tui: ${info.message}${info.hint ? `\n  ${info.hint}` : ''}`);
@@ -83,7 +85,7 @@ export async function runTuiCommand(argv: string[], err: (s: string) => void = c
   const layout = startingLayout(flag ?? null, await readSavedLayout(prefs), config.tuiLayout);
   try {
     const topBar = (await readSavedTopBar(prefs)) ?? 'full';
-    await runTui(source, config.humanDisplayName, { ...display, demo: false, layout, onLayoutChange: (next) => saveLayout(prefs, next), topBar, onTopBarChange: (next) => saveTopBar(prefs, next) });
+    await runTui(source, config.humanDisplayName, { ...display, demo: false, readLocation: () => readRoomLocation(root, cwd, config), layout, onLayoutChange: (next) => saveLayout(prefs, next), topBar, onTopBarChange: (next) => saveTopBar(prefs, next) });
   } finally {
     source.close();
   }

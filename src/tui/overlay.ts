@@ -1,4 +1,4 @@
-// What an overlay (/help, /who, /detail, /activity, /settings) puts on screen (012.02): rows of the line model, so one
+// What an overlay (/help, /who, /where, /detail, /activity, /settings) puts on screen (012.02): rows of the line model, so one
 // selection highlights and copies in all of them, and a long one is paged.
 import { lineText, type Line } from './format.js';
 

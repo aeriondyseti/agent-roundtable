@@ -5,14 +5,17 @@ import { clipboardSequence } from './clipboard.js';
 import { hasKeyboardProtocol } from './keyboard-protocol.js';
 import { partingLine, type RoomAtLeave } from './parting.js';
 import type { RoomSource } from './source.js';
+import type { RoomLocation } from '../contracts/workspace.js';
 
-export type TuiOptions = Omit<AppProps, 'source' | 'humanName' | 'shiftEnter' | 'copyText' | 'onLeave'> & {
+export type TuiOptions = Omit<AppProps, 'source' | 'humanName' | 'shiftEnter' | 'copyText' | 'onLeave' | 'readLocation'> & {
   /** The longest wait for the terminal's answer about its keyboard protocol (config: tuiKeyboardQueryMs). */
   keyboardQueryMs: number;
   /** Use the mouse: highlight to copy, and the wheel (config: tuiMouse). False leaves it to the terminal. */
   mouse: boolean;
   /** The sample room (`tui --demo`): the parting line then says nothing about a room. */
   demo: boolean;
+  /** Reads where the room is, for /where. */
+  readLocation: () => Promise<RoomLocation>;
 };
 
 /**

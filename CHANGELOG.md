@@ -22,6 +22,8 @@ scheme is semver; versions follow semver from the next release.
   sets how many edits count as near (2) (014.01).
 - After you leave the TUI, the terminal shows one line that says leaving did not end the room and how to come back
   (014.01).
+- `/where` in the TUI shows what `roundtable where` prints: the room root, the folder the TUI was started in, the
+  project's worktrees and the room's data (014.05).
 - Open the same room from a repository container, its scratch folders, or any linked worktree. A nested
   repository keeps its own room (014.02).
 

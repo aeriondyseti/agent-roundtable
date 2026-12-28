@@ -3,7 +3,7 @@
 
 // ---- parsing --------------------------------------------------------------------------------------------
 
-export type ComposerCommand = 'pause' | 'resume' | 'retry' | 'detail' | 'who' | 'help' | 'quit' | 'exit' | 'restart' | 'activity' | 'layout' | 'compact' | 'settings' | 'rename' | 'kick' | 'end' | 'reopen';
+export type ComposerCommand = 'pause' | 'resume' | 'retry' | 'detail' | 'who' | 'help' | 'quit' | 'exit' | 'restart' | 'activity' | 'layout' | 'compact' | 'settings' | 'rename' | 'kick' | 'end' | 'reopen' | 'where';
 
 export interface CommandInfo {
   name: ComposerCommand;
@@ -31,6 +31,8 @@ export const COMMAND_CATALOGUE: readonly CommandInfo[] = [
   { name: 'retry', args: '#N [@agent]', description: 're-send a failed or uncertain delivery' },
   { name: 'settings', args: '', description: 'room settings: hold before delivery and batching' },
   { name: 'who', args: '', description: 'participants and their status' },
+  // After /who, out of alphabetical order: `/wh` and Enter has always opened /who.
+  { name: 'where', args: '', description: "where the room is: its root, its data and the project's worktrees" },
 ];
 export const COMMANDS: readonly ComposerCommand[] = COMMAND_CATALOGUE.map((c) => c.name);
 
