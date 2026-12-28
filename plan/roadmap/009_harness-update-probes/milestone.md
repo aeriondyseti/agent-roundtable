@@ -8,12 +8,14 @@ are drafts for Kevin to confirm.
 
 The room depends on harness behaviour that no harness documents as stable: Claude's messaging pipe and its frames,
 `codex queue` and its argv, and now agy's undocumented `agentapi send-message` (ADR-0023). Each harness updates
-often: Claude Code was qualified at 2.1.283 and is at 2.1.332 now; Codex was qualified at 0.157.1. Nothing re-checks
+often: Claude Code was qualified at 2.1.283 and was at 2.1.358 on 2026-12-28; Codex was qualified at 0.157.1 and was at
+0.180.0 then. Nothing re-checks
 the room's assumptions after an update; the qualification evidence is scattered across `scripts/acceptance/`,
 `scripts/probes/`, git history (for example `git show v0.9.0:probes/4.1-acceptance.md`) and 008.01's probes (now in
 `attachments/probes/`). agy matters most: its transport is undocumented, and the room accepts any agy build (ADR-0023),
 so a build that changed the transport is found only when a delivery goes wrong. agy was checked live on 1.5.20 and on
-1.6.0, and has updated itself since; there is no repeatable way to check a new build.
+1.6.0, and was at 1.6.4 on 2026-12-28. The existing scripts can be rerun one by one, but no single command compares a
+new build with the last qualified baseline.
 
 ## 2. The narrowest behaviour that relieves it
 
@@ -54,7 +56,7 @@ left. Nothing secret is written: tokens and keys are redacted before anything is
 2026-12-17 (ADR-0023, Changes). Kevin, 2026-12-28: make the amendments this needs.
 
 - Changed: answer 1 no longer says the adapter refuses an unqualified agy build; the problem for agy is that a changed
-  transport is found only when a delivery goes wrong.
+  transport is found only when a delivery goes wrong. Its harness versions are the ones installed on 2026-12-28.
 - Changed: answer 2 no longer leaves a qualified-versions tunable for Kevin to edit; the report is evidence and gates
   nothing.
 - Changed: answer 4 cites ADR-0023 as it reads now.
