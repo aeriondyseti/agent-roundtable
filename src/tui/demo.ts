@@ -1,5 +1,6 @@
 // Seed data for `roundtable tui --demo`: a believable conversation so the TUI can be seen without a live room.
 import { HUMAN, type ParticipantState } from '../contracts/domain.js';
+import type { RoomLocation } from '../contracts/workspace.js';
 import { FakeRoomSource } from './fake-source.js';
 
 const participant = (name: string, harness: 'claude' | 'codex', over: Partial<ParticipantState> = {}): ParticipantState => ({
@@ -90,4 +91,23 @@ export function demoSource(): FakeRoomSource {
     attempts: [{ n: 1, startedAt: t, finishedAt: t, outcome: 'submitted', evidence: { kind: 'claude-pipe-write', pid: 32064 }, error: null }],
   });
   return source;
+}
+
+/** A sample of what /where shows: a project folder with two worktrees, one of them detached. Nothing is read. */
+export function demoLocation(): RoomLocation {
+  const root = 'X:\\Projects\\sample';
+  return {
+    root,
+    cwd: `${root}\\main`,
+    dataDir: `${root}\\.roundtable`,
+    registry: `${root}\\session.toml`,
+    worktrees: {
+      status: 'ok',
+      entries: [
+        { path: `${root}\\main`, outside: false, kind: 'branch', branch: 'main' },
+        { path: `${root}\\012.01_retry`, outside: false, kind: 'branch', branch: '012.01_retry' },
+        { path: 'X:\\Scratch\\sample-bisect', outside: true, kind: 'detached', commit: '3f2a9c1b0d4e5f60718293a4b5c6d7e8f9012345' },
+      ],
+    },
+  };
 }
