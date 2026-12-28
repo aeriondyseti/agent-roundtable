@@ -231,17 +231,21 @@ function Room({
   // is asked for again then). A /where that succeeds updates it too. null = no project known: the rows then say
   // nothing about it. A read that fails outright also leaves null; /where says so when asked.
   const [project, setProject] = useState<ProjectView | null>(null);
+  const locationReads = useRef(0);
+  /** Takes a reading of the location for the rows, unless a later read has started (answers can arrive out of order). */
+  const takeLocation = (read: number, location: RoomLocation | null) => {
+    if (read !== locationReads.current) return;
+    // A list Git could not give this time never replaces one it gave before.
+    setProject((known) => (location === null ? null : location.worktrees.status === 'unknown' && known !== null && known.location.worktrees.status === 'ok' ? known : { location, rules: path }));
+  };
   const folders = [...new Set(view.participants.map((p) => `${p.workspace?.cwd ?? ''}\t${p.workspace?.git?.branch ?? ''}\t${p.workspace?.git?.head ?? ''}`))].sort().join('\n');
   useEffect(() => {
     if (readLocation === undefined) return;
-    let current = true;
+    const read = ++locationReads.current;
     readLocation().then(
-      (location) => current && setProject({ location, rules: path }),
-      () => current && setProject(null),
+      (location) => takeLocation(read, location),
+      () => takeLocation(read, null),
     );
-    return () => {
-      current = false;
-    };
   }, [readLocation, folders]);
   const topLines = useMemo((): Line[] => {
     if (showLeft || closed !== null) return []; // a closed room has nobody to show
@@ -524,11 +528,12 @@ function Room({
           // opens over what is being typed. The answer lands only in the overlay that asked for it.
           const asking: Overlay = { where: { state: 'reading' } };
           showOverlay(asking);
+          const read = ++locationReads.current;
           const land = (where: WhereReading) => setOverlay((open) => (open === asking ? { where } : open));
           readLocation().then(
             (location) => {
               land({ state: 'read', location });
-              setProject({ location, rules: path });
+              takeLocation(read, location);
             },
             (e: unknown) => land({ state: 'failed', reason: toErrorInfo(e).message }),
           );

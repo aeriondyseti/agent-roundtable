@@ -148,15 +148,16 @@ export function participantLines(participants: readonly ParticipantState[], opts
   if (participants.length === 0) return [[{ text: 'No agents yet · they appear here when they join', dim: true }]];
   // Detail is given up to show more agents: first the bars, then the place (014.06). An agent is never hidden to make
   // room for a label.
-  let best: ReturnType<typeof packChips> | null = null;
-  for (const place of [true, false]) {
-    for (const bars of [true, false]) {
-      const packed = packChips(participants.map((p) => participantChip(p, { ...opts, bars, place })), opts.width, opts.maxLines);
-      if (packed.hidden === 0 && !packed.truncated) return packed.lines;
-      if (best === null || packed.hidden < best.hidden || (packed.hidden === best.hidden && best.truncated && !packed.truncated)) best = packed;
-    }
-  }
-  return best!.lines;
+  const pack = (place: boolean) => {
+    const withBars = packChips(participants.map((p) => participantChip(p, { ...opts, bars: true, place })), opts.width, opts.maxLines);
+    if (withBars.hidden === 0 && !withBars.truncated) return withBars;
+    const numeric = packChips(participants.map((p) => participantChip(p, { ...opts, bars: false, place })), opts.width, opts.maxLines);
+    return numeric.hidden < withBars.hidden || (numeric.hidden === withBars.hidden && !numeric.truncated) ? numeric : withBars;
+  };
+  const labelled = pack(true);
+  if (labelled.hidden === 0 && !labelled.truncated) return labelled.lines;
+  const plain = pack(false);
+  return plain.hidden < labelled.hidden || (plain.hidden === labelled.hidden && labelled.truncated && !plain.truncated) ? plain.lines : labelled.lines;
 }
 
 function packChips(chips: readonly Line[], width: number, maxLines: number): { lines: Line[]; hidden: number; truncated: boolean } {

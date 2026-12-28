@@ -12,7 +12,7 @@ export type AgentPlace =
   | { kind: 'project' }
   /** Not under the room root and in none of the project's worktrees. */
   | { kind: 'outside' }
-  /** The session's folder or the project's worktrees could not be read, or the folder could not be placed for sure. */
+  /** The session's folder could not be read, or could not be placed for sure. */
   | { kind: 'unknown' };
 
 /** How paths compare on the machine the room runs on (`path.win32` ignores case; `path.posix` doesn't). */
@@ -32,12 +32,14 @@ function within(parent: string, child: string, rules: PathRules): boolean {
 /**
  * Where an agent is, or null when the rows should say nothing about it:
  * - no project is known (the location is not read, or its read failed outright);
+ * - Git could not list the project's worktrees. The rows can't tell an ordinary checkout from a project then, so
+ *   they add nothing; /where says that the list is unknown, and why;
  * - the project is an ordinary checkout, one worktree at the room root. Its rows look as they always did.
  */
 export function agentPlace(ws: WorkspaceInfo | null | undefined, project: ProjectView | null): AgentPlace | null {
   if (project === null) return null;
   const { location, rules } = project;
-  if (location.worktrees.status === 'unknown') return { kind: 'unknown' };
+  if (location.worktrees.status === 'unknown') return null;
   const entries = location.worktrees.entries;
   if (entries.length === 1 && rules.relative(location.root, entries[0]!.path) === '') return null;
   const cwd = ws?.cwd ?? null;
@@ -53,8 +55,10 @@ export function agentPlace(ws: WorkspaceInfo | null | undefined, project: Projec
     if (within(entry.path, at, rules) && (home === null || entry.path.length > home.path.length)) home = entry;
   }
   if (home !== null) {
-    // Whether it is detached now comes from the session's own sample when there is one: the list is read less often.
-    return { kind: 'worktree', name: rules.basename(home.path), detached: sampled ? git.detached : home.kind === 'detached', outside: home.outside };
+    // Whether it is detached now comes from the session's own sample when that sample is of this worktree (the list
+    // is read less often). A sample of a repository nested in it, such as a submodule, says nothing about it.
+    const own = sampled && git.root !== null && rules.relative(home.path, git.root) === '';
+    return { kind: 'worktree', name: rules.basename(home.path), detached: own ? git.detached : home.kind === 'detached', outside: home.outside };
   }
   if (within(location.root, at, rules)) return { kind: 'project' };
   // Outside for sure only when Git answered for that folder. Otherwise the recorded folder may be another route into

@@ -34,14 +34,18 @@ const git = (over: Partial<GitInfo> = {}): GitInfo => ({
 });
 const noRepo = git({ status: 'not_a_repo', branch: null });
 const noAnswer = git({ status: 'unavailable', branch: null });
-const ws = (cwd: string | null, g: GitInfo | null = git()): WorkspaceInfo => ({ model: 'claude-opus-5-5', cwd, cwdSource: 'claude-registry', git: g, observedAt: null });
+// As the sampler does, a workspace Git answered for carries the work tree's top: here the session's folder itself.
+const ws = (cwd: string | null, g: GitInfo | null = git()): WorkspaceInfo => ({
+  model: 'claude-opus-5-5', cwd, cwdSource: 'claude-registry', observedAt: null,
+  git: g !== null && g.status === 'ok' && g.root === null ? { ...g, root: cwd } : g,
+});
 const agent = (name: string, workspace: WorkspaceInfo | null): ParticipantState => ({
   name, harness: 'claude', sessionId: name, liveness: 'online', livenessCheckedAt: null, activity: 'idle', pending: 0, usage: null, ...(workspace ? { workspace } : {}),
 });
 
 test('an agent is placed in the deepest worktree that holds its folder, else the project folder, else outside', () => {
   const place = (cwd: string | null, g: GitInfo | null = git()) => agentPlace(ws(cwd, g), project);
-  assert.deepEqual(place(`${root}\\main\\src\\tui`), { kind: 'worktree', name: 'main', detached: false, outside: false });
+  assert.deepEqual(agentPlace(ws(`${root}\\main\\src\\tui`, git({ root: `${root}\\main` })), project), { kind: 'worktree', name: 'main', detached: false, outside: false });
   assert.deepEqual(place(`${root.toLowerCase()}\\MAIN`), { kind: 'worktree', name: 'main', detached: false, outside: false }, 'Windows paths ignore case');
   assert.deepEqual(place('X:\\elsewhere\\probe\\x'), { kind: 'worktree', name: 'probe', detached: false, outside: true });
   assert.deepEqual(place(root, noAnswer), { kind: 'project' });
@@ -65,12 +69,16 @@ test('detached comes from the session’s own sample when there is one, else fro
   assert.deepEqual(agentPlace(ws(at, git({ branch: 'fix' })), project), { kind: 'worktree', name: 'bisect', detached: false, outside: false }, 'switched to a branch since the list was read');
   assert.deepEqual(agentPlace(ws(`${root}\\main`, git({ detached: true, branch: null })), project), { kind: 'worktree', name: 'main', detached: true, outside: false });
   assert.deepEqual(agentPlace(ws(at, null), project), { kind: 'worktree', name: 'bisect', detached: true, outside: false });
+  const live = (r: string, over: Partial<GitInfo>) => agentPlace(ws(at, git({ root: r, ...over })), project);
+  assert.deepEqual(live(at, { branch: 'fix' }), { kind: 'worktree', name: 'bisect', detached: false, outside: false });
+  // A submodule inside main is detached; main is not.
+  assert.deepEqual(agentPlace(ws(`${root}\\main\\vendor`, git({ root: `${root}\\main\\vendor`, detached: true, branch: null })), project), { kind: 'worktree', name: 'main', detached: false, outside: false });
 });
 
-test('unknown is said when the folder or the worktree list is not known, and nothing when no project is', () => {
+test('unknown is said when the folder is not known, and nothing when the project or its worktree list is not', () => {
   assert.deepEqual(agentPlace(ws(null), project), { kind: 'unknown' });
   assert.deepEqual(agentPlace(undefined, project), { kind: 'unknown' });
-  assert.deepEqual(agentPlace(ws(`${root}\\main`), withTrees({ status: 'unknown', reason: 'Git timed out.' })), { kind: 'unknown' });
+  assert.equal(agentPlace(ws(`${root}\\main`), withTrees({ status: 'unknown', reason: 'Git timed out.' })), null, 'the rows cannot tell an ordinary checkout from a project then');
   assert.equal(agentPlace(ws(`${root}\\main`), null), null);
 });
 
