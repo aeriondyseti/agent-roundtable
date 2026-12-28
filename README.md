@@ -22,14 +22,14 @@ No global install is required. Clone [aeriondyseti/agent-roundtable](https://git
 
 ## Open your room
 
-Open a separate terminal pane in the repository where your agents are working:
+Open a separate terminal pane in the project where your agents are working:
 
 ```powershell
 cd X:\Your\Project
 node X:\Development\agent-roundtable\dist\cli\main.js tui
 ```
 
-The first client starts the local service automatically. Each Git repository has one room, shared by its linked worktrees. To preview the interface without a service, run the same command with `tui --demo`. Add `--no-color` (or set `NO_COLOR=1`) for monochrome output.
+The first client starts the local service automatically. Each project has one room. A project is a Git repository with all its worktrees: start the TUI or an agent in any worktree, in the folder that holds them (a repository container), or in a scratch folder there, and each one reaches the same room. `/where` shows which room that is. To preview the interface without a service, run the same command with `tui --demo`. Add `--no-color` (or set `NO_COLOR=1`) for monochrome output.
 
 When the agents are working in this repository itself, `npm run tui` is a shortcut from the checkout (and `npm run tui:demo` for the sample room). npm runs it from the package root, so it opens *this* repository's room by default (`ROUNDTABLE_ROOT` can override that explicitly). Pass flags after `--`, e.g. `npm run tui -- --no-color`.
 

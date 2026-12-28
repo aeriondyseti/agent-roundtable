@@ -7,8 +7,10 @@ import {pathToFileURL} from 'node:url';
 import {parse} from 'smol-toml';
 import {ProbeClient} from './codex-client.mjs';
 
-export async function start({name,root,dist}) {
-  root=await fs.realpath(root);
+// `cwd` is the folder the thread starts in (the room root unless given). `pinRoot:false` leaves ROUNDTABLE_ROOT out of
+// the room server's environment, so the room is found from `cwd` (the project-room scenario).
+export async function start({name,root,dist,cwd=root,pinRoot=true}) {
+  root=await fs.realpath(root);cwd=await fs.realpath(cwd);
   // Owned-root guard: a vpfix-* directory under the OS temp dir or under the explicitly configured fixture base
   // (VP_FIXTURE_BASE; shared rooms live there because `claude --bg` needs a pre-trusted, non-git location).
   const bases=[await fs.realpath(tmpdir())];
@@ -52,11 +54,11 @@ export async function start({name,root,dist}) {
     // Kevin explicitly approved these four room tools in newly created disposable fixtures only.
     // This is a thread/start override: no user config writes, no approval changes for shell or other tools.
     const roomTools=['roundtable_send','roundtable_read','roundtable_who','roundtable_join'];
-    config['mcp_servers.room']={command:process.execPath,args:[dist,'mcp'],env:{ROUNDTABLE_ROOT:root},enabled:true,
+    config['mcp_servers.room']={command:process.execPath,args:[dist,'mcp'],env:pinRoot?{ROUNDTABLE_ROOT:root}:{},enabled:true,
       enabled_tools:roomTools,default_tools_approval_mode:'prompt',
       tools:Object.fromEntries(roomTools.map(tool=>[tool,{approval_mode:'approve'}]))};
     const created=await client.rpc('thread/start',{
-      cwd:root,model:process.env.ROUNDTABLE_ACCEPTANCE_CODEX_MODEL??'gpt-6-luna',sandbox:'read-only',approvalPolicy:'never',config,
+      cwd,model:process.env.ROUNDTABLE_ACCEPTANCE_CODEX_MODEL??'gpt-6-luna',sandbox:'read-only',approvalPolicy:'never',config,
       developerInstructions:`You are disposable room qualification participant ${name}. Use only the room MCP tools. Never use shell/file/network tools, access other repositories, modify global configuration or spawn agents. First call roundtable_join with name ${name}. If an incoming room message body starts with the uppercase word "RELAY" followed by a name, call roundtable_send once with to equal that name and text "ping" (no reply_to) instead of replying to the sender; any other body (including "ping") is a trial message. For each other incoming room trial message, call roundtable_send with to equal its sender, reply_to equal its message id and text ACK. If it is already an ACK, do not reply (avoid loops). For oversized referenced content, roundtable_read the referenced id first. Do not poll or wait for messages. Native queue starts later turns. Finish each turn after the required MCP call.`,
     });
     sessionId=created.thread.id;rollout=created.thread.path;client.owned.add(sessionId);
