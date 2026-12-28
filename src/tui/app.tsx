@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { randomUUID } from 'node:crypto';
 import { Box, Text, useApp, usePaste, useWindowSize } from 'ink';
+import { roomAtLeave, type RoomAtLeave } from './parting.js';
 import type { MessageWithDeliveries, ParticipantState } from '../contracts/domain.js';
 import { RoomError, toErrorInfo } from '../contracts/errors.js';
 import type { RoomEvent } from '../contracts/ipc.js';
@@ -93,6 +94,10 @@ export interface AppProps {
   copyText?: (text: string) => void;
   /** Rows the wheel scrolls per step (config: tuiWheelRows). */
   wheelRows?: number;
+  /** The most edits between a mistyped command and the one suggested for it (config: tuiCommandHintDistance). */
+  commandHintDistance?: number;
+  /** Told what the TUI knew about the room when the human leaves (/quit, /exit, Ctrl+C), before the app exits. */
+  onLeave?: (room: RoomAtLeave) => void;
 }
 
 /** The conversation keeps at least this many rows however much the draft grows. */
@@ -145,6 +150,8 @@ function Room({
   shiftEnter = false,
   copyText,
   wheelRows = DEFAULT_CONFIG.tuiWheelRows,
+  commandHintDistance = DEFAULT_CONFIG.tuiCommandHintDistance,
+  onLeave,
 }: Omit<AppProps, 'theme'>) {
   const t = useTheme();
   const { exit } = useApp();
@@ -153,6 +160,10 @@ function Room({
   lastSeqRef.current = view.lastSeq;
   const firstSeqRef = useRef(0);
   firstSeqRef.current = view.items[0]?.message.seq ?? 0;
+  const leave = () => {
+    onLeave?.(roomAtLeave(view));
+    exit();
+  };
   const reload = useRoomSync(source, dispatch, historyLimit, catchUpMaxPages, lastSeqRef, firstSeqRef);
 
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
@@ -415,7 +426,7 @@ function Room({
   };
 
   const submit = (input: string = draft.text) => {
-    const parsed = parseComposer(input, names);
+    const parsed = parseComposer(input, names, commandHintDistance);
     if (parsed.kind === 'empty') return;
     if (parsed.kind === 'error') {
       setFeedback({ tone: 'error', text: parsed.message });
@@ -527,7 +538,8 @@ function Room({
         return;
       }
       case 'quit':
-        exit();
+      case 'exit':
+        leave();
         return;
       case 'compact': {
         const arg = args.trim().toLowerCase();
@@ -648,7 +660,7 @@ function Room({
 
   useKeys((input, key, rawKey) => {
     selection.clear();
-    if (key.ctrl && input === 'c') return exit(); // from any overlay; Ink's own exit misses the CSI-u form (run.tsx)
+    if (key.ctrl && input === 'c') return leave(); // from any overlay; Ink's own exit misses the CSI-u form (run.tsx)
     if (overlay !== null && typeof overlay === 'object' && 'activity' in overlay) return; // the activity pane owns its keys
     if (overlay === 'settings') return; // so does the settings pane
     if (overlay) {

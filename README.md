@@ -67,6 +67,7 @@ For unattended operation, approve the room tools through the harness's permissio
 | `/retry #12 @name` | Inspect and explicitly retry a failed/uncertain delivery |
 | Esc | Clear the draft; does not interrupt an agent |
 | `/help` | Show controls and commands |
+| `/quit`, `/exit`, Ctrl+C | Leave the TUI. Leaving does not end the room; the terminal then shows how to come back |
 
 MVP displays room messages, delivery states and usage when available. Full harness output and tool streams are later work. Unknown or unavailable observations are labelled rather than presented as zero or offline.
 
