@@ -4,6 +4,8 @@ import React, { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { randomUUID } from 'node:crypto';
 import { Box, Text, useApp, usePaste, useWindowSize } from 'ink';
 import { roomAtLeave, type RoomAtLeave } from './parting.js';
+import type { RoomLocation } from '../contracts/workspace.js';
+import { roomLocationLines } from '../presentation/location.js';
 import type { MessageWithDeliveries, ParticipantState } from '../contracts/domain.js';
 import { RoomError, toErrorInfo } from '../contracts/errors.js';
 import type { RoomEvent } from '../contracts/ipc.js';
@@ -96,6 +98,8 @@ export interface AppProps {
   wheelRows?: number;
   /** The most edits between a mistyped command and the one suggested for it (config: tuiCommandHintDistance). */
   commandHintDistance?: number;
+  /** Reads where the room is, for /where (tui-command.ts; a sample in the demo). Absent = /where says it can't tell. */
+  readLocation?: () => Promise<RoomLocation>;
   /** Told what the TUI knew about the room when the human leaves (/quit, /exit, Ctrl+C), before the app exits. */
   onLeave?: (room: RoomAtLeave) => void;
 }
@@ -120,7 +124,7 @@ const TOP_BAR_CLOCK_MS = 30_000;
 const DEFINITELY_NOT_SENT = new Set(['bad_request', 'unknown_recipient', 'no_recipients', 'message_too_large', 'dedup_conflict', 'identity_unresolved', 'identity_mismatch', 'not_registered', 'invalid_state', 'room_closed', 'unsupported_version']);
 
 type Feedback = { tone: 'ok' | 'info' | 'error'; text: string } | null;
-type Overlay = 'help' | 'who' | 'settings' | { detail: number } | { activity: string } | null;
+type Overlay = 'help' | 'who' | 'settings' | { where: RoomLocation } | { detail: number } | { activity: string } | null;
 
 export function App({ theme = COLOR_THEME, ...props }: AppProps) {
   return (
@@ -152,6 +156,7 @@ function Room({
   wheelRows = DEFAULT_CONFIG.tuiWheelRows,
   commandHintDistance = DEFAULT_CONFIG.tuiCommandHintDistance,
   onLeave,
+  readLocation,
 }: Omit<AppProps, 'theme'>) {
   const t = useTheme();
   const { exit } = useApp();
@@ -329,6 +334,7 @@ function Room({
     if (overlay === null || overlay === 'settings') return null;
     if (overlay === 'help') return ['help', helpAll];
     if (overlay === 'who') return ['who', whoRows(view.participants, convWidth - 1, closed)];
+    if ('where' in overlay) return ['where', whereRows(overlay.where, convWidth - 1)];
     if ('activity' in overlay) return null;
     const rows = rowsOf(detailAll ?? wrapLines(`Message #${overlay.detail} is no longer loaded. Esc to close.`, { width: convWidth - 1, indent: '', style: { dim: true } }));
     return [`detail/${overlay.detail}`, rows];
@@ -484,6 +490,15 @@ function Room({
       case 'settings':
         finish(null);
         showOverlay('settings');
+        return;
+      case 'where':
+        if (readLocation === undefined) {
+          setFeedback(finish({ tone: 'error', text: 'This TUI was not told where the room is.' }));
+          return;
+        }
+        finish(null);
+        // Read when asked, so the worktrees are the ones there now. The overlay shows that reading until it is closed.
+        void run('Where failed', async () => showOverlay({ where: await readLocation() }));
         return;
       case 'rename': {
         const names = args.split(/\s+/).map((n) => n.replace(/^@/, '').toLowerCase()).filter(Boolean);
@@ -1278,6 +1293,18 @@ export function helpLines(shiftEnter: boolean, mouse: boolean): Line[] {
   ];
 }
 /** `/who`: a row or two per agent. The keys name the agent, because the ages in its rows change all the time. */
+/** /where: what `roundtable where` prints (the same lines), wrapped to the pane. */
+function whereRows(location: RoomLocation, width: number): Rows {
+  const title: Line = [{ text: 'Where this room is', bold: true }];
+  // A worktree's line is indented under its heading; a wrapped one keeps that indent.
+  const body = roomLocationLines(location).flatMap((line) => {
+    const indent = /^ */.exec(line)![0];
+    return wrapLines(line.slice(indent.length), { width, indent, style: {} });
+  });
+  const foot = wrapLines('Read when you typed /where. Esc to close.', { width, indent: '', style: { dim: true } });
+  return rowsOf([title, ...body, ...foot]);
+}
+
 function whoRows(participants: readonly ParticipantState[], width: number, closed: string | null): Rows {
   const rows: Rows = { lines: [], keys: [] };
   const add = (of: string, ...lines: Line[]) => {
