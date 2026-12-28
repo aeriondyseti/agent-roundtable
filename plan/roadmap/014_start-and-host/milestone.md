@@ -19,13 +19,14 @@ Kevin, 2026-12-28, in the room, asked for three things and then approved the sma
 
 - `/exit` does what `/quit` does. A mistyped command names the nearest one, and leaving prints one line that says the
   room keeps running.
-- A TUI, CLI, MCP server or hook started in the container folder, or in any folder under it that is not a worktree,
-  uses the same room as the project's worktrees (ADR-0026). `/where` says where the room is, and the participant
+- A TUI, CLI, MCP server or hook started in the container folder, or in a folder under it that is neither a worktree,
+  nor inside the `.git` directory, nor a separate checkout of its own, uses the same room as the project's worktrees
+  (ADR-0026). `/where` says where the room is, and the participant
   panel says which worktree each agent is in. Where no room resolves, the MCP server starts anyway and each tool says why.
 - `/start <harness> <name> [--model <model>] [--effort <effort>] [--message "<text>"]`, and `roundtable start` with
   the same arguments, open a visible terminal tab in the folder the command was given in, start
   the harness there and ask it to join as `<name>`. The room shows the launch as started, then as joined once the room
-  confirms the join, or as "join unconfirmed" after a time limit. A first message is sent once, after the join.
+  confirms that this launch's own session joined, or as "join unconfirmed" after a time limit. A first message is sent once, after the join.
 
 ## 3. Out of scope
 
@@ -57,7 +58,8 @@ None. The existing ones decide the design:
   identity checks, and a child's environment never carries the parent's harness identity or token variables.
 - Invariant 8: the room starts a new session on Kevin's command and never stops, restarts, resumes or forks one, and
   changes no harness config or permission.
-- Invariant 3: "a tab was opened" is never shown as "joined". Only the room's own record of the join is.
+- Invariant 3: "a tab was opened" is never shown as "joined", and neither is a join by the same name from another
+  session. Only a verified join that the room can tie to this launch completes it.
 - Invariant 11: nothing held for a launch (a first message) crosses into another pairing session.
 
 ## 6. Interaction semantics and failure behaviour
@@ -72,6 +74,10 @@ None. The existing ones decide the design:
   checked again at the moment of the launch.
 - **Where it starts.** In the folder where the TUI or CLI was started. The room root is resolved separately and
   passed to the new session, so it joins this room.
+- **Which join counts.** A launch is completed only by a verified native join that carries evidence of this launch:
+  its harness, its pairing session and the launch itself, not the name alone. Another session that joins under the
+  name first is an ordinary join: the launch stays pending, ends as "join unconfirmed", and its first message is never
+  sent to that session. A manual join works as it always did.
 - **What Kevin sees.** The new tab, and in the room a pending row: "started, not joined yet", then the participant
   once it joins. After the time limit (a tunable) the row says "join unconfirmed" and stays until Kevin dismisses it
   or the agent joins. A launch is never retried automatically.
@@ -79,7 +85,7 @@ None. The existing ones decide the design:
   closed or paused-for-end room are each refused with the reason, with nothing started. A model or effort the harness
   refuses shows in its tab as the harness's own error, and the row ends as "join unconfirmed".
 - **A first message.** `--message "<text>"` is kept exactly and shown as waiting. It is sent once, as Kevin's message,
-  after the room confirms the join. If the join is never confirmed, or the room ends first, it is dropped with a
-  visible notice and never sent later.
+  after the room confirms this launch's join. If that join is never confirmed, or the room ends first, it is dropped
+  with a visible notice and never sent later, and never to another session that took the name.
 
 ## Amendments
