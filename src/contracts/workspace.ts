@@ -4,6 +4,19 @@
 // the monitor integration and rendering. Unknown is null — never 0, '' or a guess.
 import type { Harness } from './domain.js';
 
+export type ProjectWorktree = { path: string; outside: boolean } & (
+  | { kind: 'branch'; branch: string }
+  | { kind: 'detached'; commit: string }
+);
+
+export interface RoomLocation {
+  root: string;
+  cwd: string;
+  dataDir: string;
+  registry: string;
+  worktrees: { status: 'ok'; entries: ProjectWorktree[] } | { status: 'unknown'; reason: string };
+}
+
 export interface GitInfo {
   /** 'ok' = read; 'not_a_repo' = the cwd isn't inside a git work tree; 'unavailable' = git failed/timed out. */
   status: 'ok' | 'not_a_repo' | 'unavailable';
