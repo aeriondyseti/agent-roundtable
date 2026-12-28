@@ -16,6 +16,9 @@ export async function createProjectFixture(base: string) {
   const task = join(root, 'task');
   const scratch = join(root, 'scratch files');
   const env = roomGitEnvironment(process.env);
+  // Keep personal hooks and commit signing out of disposable repositories.
+  env.GIT_CONFIG_GLOBAL = join(parent, 'unused.gitconfig');
+  env.GIT_CONFIG_NOSYSTEM = '1';
   const git = async (...args: string[]) => {
     await exec('git', ['-C', root, ...args], { env, windowsHide: true });
   };
