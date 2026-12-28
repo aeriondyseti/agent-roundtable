@@ -64,21 +64,25 @@ test('the room is unknown until the TUI is connected and knows the pairing sessi
   assert.equal(roomAtLeave({ connection: { state: 'connected' }, session: undefined }), 'unknown');
   assert.equal(roomAtLeave({ connection: { state: 'connecting' }, session: open }), 'unknown');
   assert.equal(roomAtLeave({ connection: { state: 'connected' }, session: open }), 'open');
+  assert.equal(roomAtLeave({ connection: { state: 'connected' }, session: { ...open, endRequestedAt: '2026-12-28T10:00:00.000Z' } }), 'closing');
   assert.equal(roomAtLeave({ connection: { state: 'connected' }, session: { ...open, endedAt: '2026-12-28T10:00:00.000Z', endedBy: 'human' } }), 'closed');
 });
 
 test('each parting line has its own wording, and none claims that the service or an agent is running', () => {
   const lines = {
     open: partingLine({ demo: false, room: 'open' }),
+    closing: partingLine({ demo: false, room: 'closing' }),
     closed: partingLine({ demo: false, room: 'closed' }),
     unknown: partingLine({ demo: false, room: 'unknown' }),
     demo: partingLine({ demo: true, room: 'open' }),
   };
   assert.match(lines.open, /does not end the room.*`roundtable tui`.*`roundtable end`/);
   assert.match(lines.closed, /The room is closed/);
+  assert.match(lines.closing, /The room was closing/);
+  assert.doesNotMatch(lines.closing, /roundtable end|does not end/);
   assert.equal(lines.unknown, 'You left the TUI. To come back, run `roundtable tui`.');
   assert.equal(lines.demo, 'You left the demo. To open it again, run `roundtable tui --demo`.');
-  assert.equal(new Set(Object.values(lines)).size, 4);
+  assert.equal(new Set(Object.values(lines)).size, 5);
   for (const line of Object.values(lines)) {
     assert.doesNotMatch(line, /running|still|agents?/i);
     assert.ok(!line.includes('\n'));

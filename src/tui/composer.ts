@@ -124,9 +124,11 @@ export function addressee(input: string, participantNames: readonly string[]): {
 }
 
 /**
- * The command a mistyped name most likely meant, or null when none is near. A command the typed text starts wins;
- * otherwise the smallest edit distance up to `maxDistance` (config: tuiCommandHintDistance), in catalogue order on a
- * tie. The distance must also be smaller than what was typed, so one or two letters never match by accident.
+ * The command a mistyped name most likely meant, or null when none is near. A command the typed text starts wins.
+ * Otherwise it is the command with the same first letter and the fewest typing slips, up to `maxDistance` (config:
+ * tuiCommandHintDistance), in catalogue order on a tie. A slip is a letter added, dropped or changed, or two
+ * neighbours swapped. The first letter must match so that another word (`/send`, `/read`) isn't answered with
+ * `/end`, and the slips must be fewer than the letters typed.
  */
 export function nearestCommand(typed: string, maxDistance: number): ComposerCommand | null {
   if (typed === '') return null;
@@ -134,7 +136,8 @@ export function nearestCommand(typed: string, maxDistance: number): ComposerComm
   if (started !== undefined) return started;
   let best: { name: ComposerCommand; d: number } | null = null;
   for (const c of COMMANDS) {
-    const d = editDistance(typed, c);
+    if (c[0] !== typed[0]) continue;
+    const d = typingSlips(typed, c);
     if (d <= maxDistance && d < typed.length && (best === null || d < best.d)) best = { name: c, d };
   }
   return best?.name ?? null;
@@ -150,6 +153,19 @@ export function suggest(name: string, participantNames: readonly string[]): stri
     if (d <= 2 && (!best || d < best.d)) best = { name: p, d };
   }
   return best?.name ?? null;
+}
+
+/** Edit distance where swapping two neighbouring letters counts once (optimal string alignment). */
+function typingSlips(a: string, b: string): number {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => Array.from({ length: b.length + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)));
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      const same = a[i - 1] === b[j - 1];
+      d[i]![j] = Math.min(d[i - 1]![j]! + 1, d[i]![j - 1]! + 1, d[i - 1]![j - 1]! + (same ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i]![j] = Math.min(d[i]![j]!, d[i - 2]![j - 2]! + 1);
+    }
+  }
+  return d[a.length]![b.length]!;
 }
 
 function editDistance(a: string, b: string): number {

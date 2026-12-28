@@ -37,5 +37,6 @@ export async function runTui(source: RoomSource, humanName: string, { keyboardQu
     kittyKeyboard: { mode: protocol ? 'enabled' : 'disabled', flags: ['disambiguateEscapeCodes'] },
   });
   await instance.waitUntilExit();
-  if (left !== undefined) process.stdout.write(`${partingLine({ demo, room: left })}\n`);
+  // The app fills the terminal's height, so Ink leaves the cursor at the end of the last row: start a new one.
+  if (left !== undefined) process.stdout.write(`\n${partingLine({ demo, room: left })}\n`);
 }

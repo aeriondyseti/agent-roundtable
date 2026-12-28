@@ -102,7 +102,11 @@ test('a mistyped command names the nearest one; an unrelated word names none', (
   assert.equal(message('/frobnicate', 2), 'Unknown command "/frobnicate". Type /help for commands.');
   // One or two letters never match by distance alone, and the distance is the caller's.
   assert.equal(nearestCommand('zz', 2), null);
-  assert.equal(nearestCommand('exti', 1), null);
+  assert.equal(nearestCommand('exti', 1), 'exit', 'two neighbours swapped is one slip');
+  assert.equal(nearestCommand('pxxse', 1), null);
+  assert.equal(nearestCommand('pxxse', 2), 'pause');
+  // Another word is not a typing slip: real CLI commands and common words name nothing that starts differently.
+  for (const word of ['send', 'read', 'add', 'find', 'wait', 'init', 'the', 'use']) assert.equal(nearestCommand(word, 2), null, word);
   assert.equal(nearestCommand('', 2), null);
   // A command the typed text starts wins over a closer edit.
   assert.equal(nearestCommand('re', 2), 'rename');

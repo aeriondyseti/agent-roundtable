@@ -4,12 +4,13 @@
 import type { RoomView } from './state.js';
 
 /** What the TUI knew about the room at the moment the human left. */
-export type RoomAtLeave = 'open' | 'closed' | 'unknown';
+export type RoomAtLeave = 'open' | 'closing' | 'closed' | 'unknown';
 
 /** Unknown unless the TUI was connected and had been told the pairing session's state. */
 export function roomAtLeave(view: Pick<RoomView, 'connection' | 'session'>): RoomAtLeave {
   if (view.connection.state !== 'connected' || view.session === undefined) return 'unknown';
-  return view.session.endedAt === null ? 'open' : 'closed';
+  if (view.session.endedAt !== null) return 'closed';
+  return view.session.endRequestedAt === null ? 'open' : 'closing';
 }
 
 export function partingLine(leaving: { demo: boolean; room: RoomAtLeave }): string {
@@ -17,6 +18,8 @@ export function partingLine(leaving: { demo: boolean; room: RoomAtLeave }): stri
   switch (leaving.room) {
     case 'open':
       return 'You left the TUI. Leaving does not end the room. To come back, run `roundtable tui`. To close the room, run `roundtable end`.';
+    case 'closing':
+      return 'You left the TUI. The room was closing. To see it, run `roundtable tui`.';
     case 'closed':
       return 'You left the TUI. The room is closed. To reopen it, run `roundtable reopen`, or `roundtable tui` and then /reopen.';
     case 'unknown':
