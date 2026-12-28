@@ -15,7 +15,10 @@ npm link            # optional: puts `roundtable` on your PATH (otherwise use: n
 
 ## 2. Open the room (you, in its own pane)
 
-In the repository whose agents you want to connect:
+Run the TUI from the project folder, a linked worktree, or a scratch folder in the project.
+For a repository container with a bare `.git` directory, all three locations use the same room at the
+container root. A nested independent checkout uses its own room. To select a different room explicitly,
+set `ROUNDTABLE_ROOT` to its existing directory. Automatic discovery refuses Git storage directories.
 
 ```powershell
 roundtable tui            # starts the room service automatically if it isn't running

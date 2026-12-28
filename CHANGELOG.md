@@ -12,6 +12,11 @@ scheme is semver; versions follow semver from the next release.
 
 ## [Unreleased]
 
+### Added
+
+- Open the same room from a repository container, its scratch folders, or any linked worktree. A nested
+  repository keeps its own room (014.02).
+
 ## [1.1.0] - 2026-12-28
 
 ### Added
