@@ -10,16 +10,17 @@ The room depends on harness behaviour that no harness documents as stable: Claud
 `codex queue` and its argv, and now agy's undocumented `agentapi send-message` (ADR-0023). Each harness updates
 often: Claude Code was qualified at 2.1.283 and is at 2.1.332 now; Codex was qualified at 0.157.1. Nothing re-checks
 the room's assumptions after an update; the qualification evidence is scattered across `scripts/acceptance/`,
-`scripts/probes/`, git history (for example `git show v0.9.0:probes/4.1-acceptance.md`) and 008.01's attachments. ADR-0023 makes it urgent for
-agy: the agy adapter refuses any agy build it was not qualified on, so the first agy update after 1.5.20 stops agy
-delivery until someone requalifies it, and there is no repeatable way to do that.
+`scripts/probes/`, git history (for example `git show v0.9.0:probes/4.1-acceptance.md`) and 008.01's probes (now in
+`attachments/probes/`). agy matters most: its transport is undocumented, and the room accepts any agy build (ADR-0023),
+so a build that changed the transport is found only when a delivery goes wrong. agy was checked live on 1.5.20 and on
+1.6.0, and has updated itself since; there is no repeatable way to check a new build.
 
 ## 2. The narrowest behaviour that relieves it
 
 One documented command requalifies one harness at a time against throwaway fixtures, and writes a report that says,
 per check, pass, fail, unsupported or not tested, compared with the last qualified baseline (the harness versions it
-was qualified on). It does not change any harness's config, and it does not change the room's qualified agy versions:
-that stays Kevin's edit of a tunable, on the report's word.
+was qualified on). It does not change any harness's config, and it gates nothing: the room keeps no list of
+qualified builds (ADR-0023), so the report is evidence for Kevin.
 
 ## 3. Out of scope
 
@@ -29,7 +30,8 @@ to how the room delivers.
 
 ## 4. Decisions it touches or supersedes
 
-ADR-0023 (the agy version check: this is how a build gets qualified); ADR-0013, ADR-0014 and ADR-0015 (the delivery,
+ADR-0023 (the room accepts any agy build, and the qualified builds are recorded as evidence: this is how that evidence
+is produced); ADR-0013, ADR-0014 and ADR-0015 (the delivery,
 guard and hold behaviour the checks assert). No conflict with a rule in force.
 
 ## 5. New invariants
@@ -43,6 +45,21 @@ Kevin runs the command; it prints the report and writes it beside the last basel
 pass. A failed check names the adapter or invariant it affects and the next diagnostic step. Every session and
 process the run created is listed and cleaned up, and the report says so; a run that cannot clean up says what it
 left. Nothing secret is written: tokens and keys are redacted before anything is logged.
+
+## Amendments
+
+### 2026-12-28: the agy version check is gone (Kevin's word)
+
+008.05 removed the agy version check and the `ROUNDTABLE_AGY_QUALIFIED_VERSIONS` tunable on Kevin's ruling of
+2026-12-17 (ADR-0023, Changes). Kevin, 2026-12-28: make the amendments this needs.
+
+- Changed: answer 1 no longer says the adapter refuses an unqualified agy build; the problem for agy is that a changed
+  transport is found only when a delivery goes wrong.
+- Changed: answer 2 no longer leaves a qualified-versions tunable for Kevin to edit; the report is evidence and gates
+  nothing.
+- Changed: answer 4 cites ADR-0023 as it reads now.
+- Changed: 008.01's probes and the agy 1.5.20 survey are in this milestone's `attachments/`, moved when milestone 008
+  finished.
 
 ## The idea, as raised
 
