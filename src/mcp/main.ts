@@ -31,7 +31,7 @@ export async function runMcpServer(): Promise<void> {
   const registry = defaultRegistryDeps(resolveClaudeConfigDir(config.claudeConfigDir), config.claudeProcStartTimeoutMs);
   const processInfo = windowsProcessInfo();
   const server = createRoomMcpServer({
-    connect: async () => RoomClient.connect(await root(), { client: 'mcp', autoStart: true }),
+    connect: async () => RoomClient.connect(await root(), { client: 'mcp', autoStart: true, pinnedRoot: true }),
     identify: async (meta) => {
       // Identity-sensitive tools identify before opening IPC. They report the same discovery error.
       await root();

@@ -164,6 +164,7 @@ In a repository container, the container folder, its scratch folders, and its li
 storage directories, including standalone bare repositories.
 
 The MCP server keeps the first room root it resolves, even when reconnecting to the service.
+It refuses to reconnect if a junction or symbolic link redirects that path to a different room.
 If discovery fails at startup, initialization and tool listing still work. Room tools retry discovery
 on each call and return `no_room` before identifying the caller or starting a service if discovery still fails.
 
