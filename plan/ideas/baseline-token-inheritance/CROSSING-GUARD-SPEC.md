@@ -8,7 +8,7 @@ contract (`src/contracts/crossing.ts`, Astra, sprint/7.1) and this spec agree. S
 - Kevin, 2026-09-28: "Once inference has begun on a message, recalling it falls within the realm of message-history
   editing, which is out of scope. Let's stick with 'if native harness has accepted = too late to recall'."
 - IDEAS.md, "Crossed-reply guard".
-- The Claude ⇄ Astra design exchange of 2026-09-28, including Astra's amendments and spec cross-review of f65545e.
+- The Claude ⇄ Astra design exchange of 2026-09-28, including Astra's amendments and spec cross-review of a719b45.
 
 ## 1. Problem
 

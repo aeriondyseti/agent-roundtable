@@ -8,7 +8,7 @@ trigger: agents are seen re-reviewing or re-baselining history they already cove
 
 Was task 007.07, started and on hold since 2026-09-28. At grooming on 2026-11-30 Kevin moved it here: fable's wording
 (`sprint/7.7`) was re-applied on the trunk then, and Astra's token fix (`sprint/7.7-token`) waits here. Both
-branches stay; neither is merged. The original two branches, both cut from v0.8.1 (`8fb35f7`):
+branches stay; neither is merged. The original two branches, both cut from v0.8.1 (`388e524`):
 
 - `sprint/7.7` (4c01ce7, fable): the baseline result, the `roundtable_inbox` description and the room skill tell an agent
   to keep the snapshot token a baseline returns, since the skip lives only in that token.
@@ -41,10 +41,10 @@ Taken from the branches' own records, for Kevin to confirm. The first line, the 
 
 ### sprint/7.7-token
 
-Base 8fb35f7, reviewed f9a669f, reviewer: Astra's lean gate (two read-only reviewers, one batched verifier).
+Base 388e524, reviewed f9a669f, reviewer: Astra's lean gate (two read-only reviewers, one batched verifier).
 **Result: complete for that branch; the integration gate stays open** until `sprint/7.7`'s text is updated and the
-combined suite passes. Its record says `npm test` passed 484 tests on that branch. Full record:
-`git show f9a669f:reviews/7.7-token.md`.
+combined suite passes. Its record says `npm test` passed 484 tests on that branch. The full record,
+`reviews/7.7-token.md`, was on that branch; the branch is not in this repository.
 
 | Id | Confidence | Finding | Disposition |
 | --- | --- | --- | --- |

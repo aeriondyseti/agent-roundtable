@@ -17,5 +17,5 @@ T, H, J, M and I do nothing either. `/quit` works, as does switching to a Latin 
 Kevin types only English (2026-12-18).
 
 Suggested fix: ask for the protocol's alternate keys too, and use the US-layout key when the letter isn't Latin. Commit
-239f577 did that. It broke WezTerm with `enable_kitty_keyboard=true`, which then sends Shift+punctuation and modified
+d4c880c did that. It broke WezTerm with `enable_kitty_keyboard=true`, which then sends Shift+punctuation and modified
 Backspace in the alternate form, so the decoder must also read the shifted character and the named keys.
