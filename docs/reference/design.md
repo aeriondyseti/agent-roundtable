@@ -176,6 +176,10 @@ ADR-0009 to ADR-0012 and ADR-0019 were retired at grooming on 2026-11-30, and th
 Layouts:
 - Two layouts, the top bar and the left panel, over one shared metric model (`bars.ts`, `accountWindows`,
   `workspaceSegments`), so the values can't diverge between them.
+- In a project with several worktrees, an agent's row also says where it works (`worktree-label.ts`, shared by both
+  layouts): the worktree's folder, the project folder, outside the project, or unknown. It compares Git's own path
+  for the session's folder with the project's worktree list, which the TUI reads at the start and again when an
+  agent's folder, branch or commit changes. An ordinary checkout shows no label.
 - The viewer's choice lives in `tui.json` in the room's `.roundtable/` folder (a UI preference, not harness config). A
   narrow terminal falls back automatically without changing the preference.
 - The top bar is two labelled grids, AGENTS and BUDGETS, with measured columns. Like pieces line up: values, reset

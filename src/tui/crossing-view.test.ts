@@ -77,18 +77,18 @@ test('inboxCell: a count only when something is uncovered, known, and live', () 
 });
 
 test('the agent grid shows the count in its own aligned column', () => {
-  const rows = agentGrid([agent('astra', { inbox: inbox(3) }), agent('claude')], { width: 100, stale: false, maxRows: 6 })!.map(lineText);
+  const rows = agentGrid([agent('astra', { inbox: inbox(3) }), agent('claude')], { width: 100, stale: false, project: null, maxRows: 6 })!.map(lineText);
   const a = rows.find((r) => r.includes('astra'))!, c = rows.find((r) => r.includes('claude'))!;
   assert.match(a, /idle\s+3 not covered\s+ctx/);
   assert.equal(a.indexOf('ctx'), c.indexOf('ctx'), 'ctx column stays aligned');
 });
 
 test('the fallback chip carries the count', () => {
-  assert.match(lineText(participantChip(agent('astra', { inbox: inbox(2) }), { stale: false, mono: false })), /idle · 2 not covered ctx/);
+  assert.match(lineText(participantChip(agent('astra', { inbox: inbox(2) }), { stale: false, project: null, mono: false })), /idle · 2 not covered ctx/);
 });
 
 test('the side panel names the snapshot time, and says covered when it is', () => {
-  const lines = (p: ParticipantState) => sidePanelLines([p], [], { width: 34, height: 20, stale: false, mono: false, humanName: 'Kevin' }).map(lineText);
+  const lines = (p: ParticipantState) => sidePanelLines([p], [], { width: 34, height: 20, stale: false, project: null, mono: false, humanName: 'Kevin' }).map(lineText);
   assert.ok(lines(agent('astra', { inbox: inbox(4) })).some((l) => /4 not covered · as of 10:02/.test(l)));
   assert.ok(lines(agent('astra', { inbox: inbox(0) })).some((l) => /inbox covered · as of 10:02/.test(l)));
   assert.ok(!lines(agent('astra')).some((l) => /inbox|not covered/.test(l)), 'no inbox info → nothing, not "covered"');
@@ -133,13 +133,13 @@ test('⤫ survives a long sender name at a narrow width', () => {
 
 test('the side panel shows the inbox row even when the agent has a model/branch row', () => {
   const p = agent('astra', { inbox: inbox(3), workspace: { model: 'gpt-5', cwd: null, git: null } as ParticipantState['workspace'] });
-  const lines = sidePanelLines([p], [], { width: 30, height: 30, stale: false, mono: false, humanName: 'Kevin' }).map(lineText);
+  const lines = sidePanelLines([p], [], { width: 30, height: 30, stale: false, project: null, mono: false, humanName: 'Kevin' }).map(lineText);
   assert.ok(lines.some((l) => /3 not covered · as of 10:02/.test(l)), lines.join('\n'));
   assert.ok(lines.some((l) => /gpt-5/.test(l)));
 });
 
 test('with no inbox counts the agent grid keeps its pre-M7 spacing', () => {
-  const rows = agentGrid([agent('astra'), agent('claude', { inbox: inbox(0) })], { width: 100, stale: false, maxRows: 6 })!.map(lineText);
+  const rows = agentGrid([agent('astra'), agent('claude', { inbox: inbox(0) })], { width: 100, stale: false, project: null, maxRows: 6 })!.map(lineText);
   for (const r of rows.filter((x) => /astra|claude/.test(x))) assert.match(r, /idle {2}ctx/, 'no empty inbox column (one GAP only)');
 });
 test('an agent+human message whose only agent delivery is withdrawn is not "wholly withdrawn"', () => {

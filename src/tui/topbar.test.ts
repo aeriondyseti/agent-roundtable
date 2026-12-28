@@ -23,15 +23,15 @@ const acct = (over: Partial<AccountUsage> = {}): AccountUsage => ({
 
 test('participant chips wrap within the width, at most maxLines, with an honest "+N more"', () => {
   const many = ['astra', 'claude', 'fx_one', 'fx_two', 'fx_three', 'fx_four', 'fx_five'].map((n) => agent(n));
-  const lines = participantLines(many, { width: 60, stale: false, mono: false, maxLines: 2 });
+  const lines = participantLines(many, { width: 60, stale: false, project: null, mono: false, maxLines: 2 });
   assert.equal(lines.length, 2);
   for (const l of lines) assert.ok(lineCols(l) <= 60, barText(l));
   const text = lines.map(barText).join('\n');
   const shown = (text.match(/[●○◌⚠] /g) ?? []).length;
   const more = Number(/\+(\d+) more · \/who/.exec(text)?.[1]);
   assert.equal(shown + more, many.length, 'every participant is either shown or counted');
-  assert.match(participantLines([], { width: 60, stale: false, mono: false, maxLines: 2 }).map(barText).join(''), /No agents yet/);
-  const stale = participantLines([agent('astra', { activity: 'busy' })], { width: 60, stale: true, mono: false, maxLines: 2 }).map(barText).join('');
+  assert.match(participantLines([], { width: 60, stale: false, project: null, mono: false, maxLines: 2 }).map(barText).join(''), /No agents yet/);
+  const stale = participantLines([agent('astra', { activity: 'busy' })], { width: 60, stale: true, project: null, mono: false, maxLines: 2 }).map(barText).join('');
   assert.match(stale, /◌ astra last known: busy/, 'disconnected: greyed "last known", no liveness claim');
 });
 

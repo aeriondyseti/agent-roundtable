@@ -62,11 +62,11 @@ test('/where reads when asked, and an unknown worktree list is shown as unknown 
       return { ...location, worktrees: { status: 'unknown', reason: 'Git timed out.' } };
     },
   });
-  assert.equal(reads, 0);
+  const before = reads; // the rows read the location too (014.06)
   await t.type('/where');
   await t.type(K.enter);
   await waitFor(t.frame, /Worktrees: unknown\. Git timed out\./);
-  assert.equal(reads, 1);
+  assert.equal(reads, before + 1);
 });
 
 test('a long /where is paged', async () => {
@@ -128,4 +128,49 @@ test('/where is listed for /help and completion, and the demo has a sample', () 
   assert.equal(commandSuggestions('/wh')[0]?.name, 'who', '/wh and Enter still opens /who');
   const lines = roomLocationLines(demoLocation());
   assert.ok(lines.some((l) => /detached at/.test(l)) && lines.some((l) => /outside room root/.test(l)));
+});
+
+test('014.06: the rows read the worktrees at the start, and again when an agent turns up in another folder', async () => {
+  let reads = 0;
+  const at = (name: string, cwd: string) => ({
+    name, harness: 'claude' as const, sessionId: name, liveness: 'online' as const, livenessCheckedAt: null, activity: 'idle' as const, pending: 0, usage: null,
+    workspace: { model: null, cwd, cwdSource: null, git: null, observedAt: null },
+  });
+  const src = new FakeRoomSource({ participants: [at('scout', 'X:\\proj\\scratch')] });
+  const ui = render(<App source={src} humanName="Kevin" width={110} height={24} readLocation={async () => { reads++; return location; }} />);
+  const frame = () => plain(ui.lastFrame());
+  await waitFor(frame, /scout .*project folder/);
+  await tick(120);
+  const before = reads; // once before the room loads and once after
+  src.emit({ type: 'participant.updated', participant: at('rover', 'C:\\away') });
+  // Git did not answer for that folder, so it is not called outside (it could be another route into the project).
+  await waitFor(frame, /rover .*worktree \?/);
+  await tick(120);
+  assert.equal(reads, before + 1);
+});
+
+test('014.06: a worktree list Git could not give this time never replaces one it gave before', async () => {
+  let reads = 0;
+  const at = (name: string, cwd: string) => ({
+    name, harness: 'claude' as const, sessionId: name, liveness: 'online' as const, livenessCheckedAt: null, activity: 'idle' as const, pending: 0, usage: null,
+    workspace: { model: null, cwd, cwdSource: null, git: null, observedAt: null },
+  });
+  const src = new FakeRoomSource({ participants: [at('scout', 'X:\\proj\\scratch')] });
+  let failing = false;
+  const readLocation = async (): Promise<RoomLocation> => {
+    reads++;
+    return failing ? { ...location, worktrees: { status: 'unknown', reason: 'Git timed out.' } } : location;
+  };
+  const ui = render(<App source={src} humanName="Kevin" width={110} height={24} readLocation={readLocation} />);
+  const frame = () => plain(ui.lastFrame());
+  await waitFor(frame, /scout .*project folder/);
+  await tick(120);
+  const before = reads;
+  failing = true;
+  src.emit({ type: 'participant.updated', participant: at('rover', 'X:\\proj\\main') });
+  await waitFor(frame, /rover /);
+  await tick(120);
+  assert.equal(reads, before + 1);
+  assert.match(frame(), /scout .*project folder/);
+  assert.match(frame(), /rover .*in main/);
 });

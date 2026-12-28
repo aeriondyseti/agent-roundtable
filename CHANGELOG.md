@@ -24,6 +24,8 @@ scheme is semver; versions follow semver from the next release.
   (014.01).
 - `/where` in the TUI shows what `roundtable where` prints: the room root, the folder the TUI was started in, the
   project's worktrees and the room's data (014.05).
+- In a project with several worktrees, each agent's row in the top bar and the left panel says which worktree it
+  works in, or that it is in the project folder or outside the project (014.06).
 - Open the same room from a repository container, its scratch folders, or any linked worktree. A nested
   repository keeps its own room (014.02).
 
