@@ -44,7 +44,7 @@ Taken from the branches' own records, for Kevin to confirm. The first line, the 
 Base 388e524, reviewed f9a669f, reviewer: Astra's lean gate (two read-only reviewers, one batched verifier).
 **Result: complete for that branch; the integration gate stays open** until `sprint/7.7`'s text is updated and the
 combined suite passes. Its record says `npm test` passed 484 tests on that branch. The full record,
-`reviews/7.7-token.md`, was on that branch; the branch is not in this repository.
+a file named 7.7-token.md under reviews, was on that branch; the branch is not in this repository.
 
 | Id | Confidence | Finding | Disposition |
 | --- | --- | --- | --- |
