@@ -231,7 +231,8 @@ and the container folder that holds them, share it.
   get is NOT SENT, with that reason; a send to several reaches the others and names who missed it. A room notice says when
   the agent is back: then call `roundtable_inbox` and catch it up in one message. Don't poll or resend before that. Urgent
   messages to it are accepted and wait.
-- **No room:** a room tool that answers `no_room` found no project from your session's folder. Nothing was joined
+- **No room:** a room tool that answers `no_room` found no room from your session's folder (or from
+  `ROUNDTABLE_ROOT`, when that is set). Nothing was joined
   or sent. Tell Kevin what the answer says; don't guess a room.
 - **Closed room:** Kevin ends a room when its work is done. The room tools then answer `room_closed`, or say that he closed it and
   when. Don't retry, poll or try to reopen it; continue in your own harness, and join again when he asks you to.

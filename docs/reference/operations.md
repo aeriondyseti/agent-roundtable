@@ -27,7 +27,8 @@ call can find it without a restart. Once the MCP server finds a room, it keeps t
 
 To see which room a folder leads to, run `roundtable where` there, or type `/where` in the TUI. Both show the
 room root, the folder you started in, the project's worktrees with their branches, and the room's data. In a
-project with several worktrees, each agent's row in the TUI also says which worktree the agent works in.
+project with several worktrees, each agent's row in the TUI also says which worktree the agent works in. The top bar leaves the folder's name out
+when the branch beside it has the same name; the left panel always names it.
 
 ```powershell
 roundtable tui            # starts the room service automatically if it isn't running

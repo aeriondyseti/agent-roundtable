@@ -16,7 +16,8 @@
 // Claude refuses the workspace, the run says so and fails; it never changes a trust setting. It uses a little of
 // each harness's quota. It removes only the sessions and folders it made (`--keep` leaves them, and says where).
 import { execFile } from 'node:child_process';
-import { rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -30,7 +31,9 @@ const codexOnly = process.argv.includes('--codex-only');
 const option = (name) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : null);
 // Where the first fixture starts: the main worktree (the default), the container folder, or its scratch folder.
 const claudeIn = option('--claude-in') ?? 'main';
-const kept = option('--container');
+const keptArg = option('--container');
+// Git and the room report real paths, so a path typed in another case or through a link is resolved first.
+const kept = keptArg === null ? null : await realpath(resolve(keptArg));
 if (!['container', 'scratch', 'main'].includes(claudeIn)) throw new Error('--claude-in takes container, scratch or main');
 // A pinned root would hide broken discovery: nothing in this run, or started by it, may carry one.
 delete process.env.ROUNDTABLE_ROOT;
@@ -45,6 +48,8 @@ const cli = async (cwd, ...args) => JSON.parse((await run(process.execPath, [dis
 
 // Only a container this script made is reused: its folders carry the fixture's own names.
 if (kept !== null && !(basename(resolve(kept)) === 'vpfix-project' && basename(dirname(resolve(kept))).startsWith('vpfix-container-'))) throw new Error('--container takes the vpfix-project folder that a run with --keep printed');
+// A container that holds a room belongs to a run that is still going, or one that was interrupted: leave it alone.
+if (kept !== null && ['.roundtable', 'session.toml'].some((name) => existsSync(join(kept, name)))) throw new Error(`${kept} already holds a room; this run would end it. Use a container that a finished --keep run left.`);
 const project = kept !== null
   ? { root: resolve(kept), main: join(resolve(kept), 'main'), task: join(resolve(kept), 'task'), scratch: join(resolve(kept), 'scratch files'), cleanup: async () => {} }
   : await createProjectFixture(process.env.VP_FIXTURE_BASE ?? tmpdir());
@@ -57,25 +62,36 @@ const check = (name, ok, detail) => {
 };
 const first = codexOnly ? 'fxcodexa' : 'fxclaude';
 let client; let claude; let codex; let failure = null;
+// What is being started right now. A start that throws may leave a session, a thread or the service behind.
+let starting = null;
 try {
   // 1. Every folder of the project names the container as the room root, with no service started.
   for (const [label, cwd] of [['container', project.root], ['scratch', project.scratch], ['main', project.main], ['task', project.task]]) {
     const where = await cli(cwd, 'where');
     check(`where from ${label}`, resolve(where.root) === resolve(project.root), where.root);
   }
+  // The fixtures join whatever room their folder leads to. If that isn't this container, starting them could put
+  // them in someone's real room.
+  if (checks.some((c) => !c.ok)) throw new Error('a folder of the container leads to another room; no fixture was started');
+  starting = 'room service';
   client = await RoomClient.connect(project.root, { client: 'tui' });
+  starting = null;
   const roster = async () => (await client.request('who', {})).participants;
   const whoIs = async (name, sessionId) => (await roster()).some((p) => p.name === name && p.sessionId === sessionId);
 
   // 2. Each fixture joins by itself from its own worktree.
   const firstCwd = { container: project.root, scratch: project.scratch, main: project.main }[claudeIn];
   stage(`starting the ${codexOnly ? 'first Codex' : 'Claude'} fixture in the ${claudeIn} folder (waits up to 120 s for its join)`);
+  starting = `${codexOnly ? 'first Codex' : 'Claude'} fixture (${first})`;
   claude = codexOnly
     ? await startCodex({ name: first, root: project.root, cwd: firstCwd, pinRoot: false, dist })
     : await startClaude({ name: first, root: project.root, cwd: firstCwd, pinRoot: false, dist, whoIs });
   check(`${codexOnly ? 'first Codex' : 'Claude'} fixture joined from the ${claudeIn} folder`, await whoIs(first, claude.sessionId), claude.sessionId);
+  starting = null;
   stage('starting the Codex fixture in task (waits up to 90 s for its join)');
+  starting = 'Codex fixture (fxcodex)';
   codex = await startCodex({ name: 'fxcodex', root: project.root, cwd: project.task, pinRoot: false, dist });
+  starting = null;
   check('Codex fixture joined from task', await whoIs('fxcodex', codex.sessionId), codex.sessionId);
 
   // 3. One roster, read from the container folder by a separate process.
@@ -106,14 +122,20 @@ try {
   if (/trust/i.test(String(error.message) + String(error.stderr ?? ''))) stage('Claude refused the workspace. This run changes no trust setting: see plan/chores/project-room-live-check.md, or use --codex-only.');
 } finally {
   const left = [];
+  const refused = /Workspace not trusted/.test(String(failure?.message ?? '')); // Claude started nothing then
+  if (starting !== null && !refused) left.push(`the ${starting} failed while starting, so it may still be running: check for it by hand`);
   await claude?.stop().catch((e) => left.push(`first fixture: ${e.message}`));
   await codex?.stop().catch((e) => left.push(`Codex fixture: ${e.message}`));
-  if (client) await client.request('shutdown', { caller: { kind: 'human' } }).catch((e) => left.push(`room service: ${e.message}`));
+  let serviceUp = false;
+  if (client) await client.request('shutdown', { caller: { kind: 'human' } }).catch((e) => { serviceUp = true; left.push(`room service: ${e.message}`); });
   client?.close();
   await sleep(1000); // the service lets go of its files
-  if (leaveFolder) {
-    // The folder stays for a later run; the room this run made in it does not.
-    for (const name of ['.roundtable', 'session.toml', `.mcp-${first}.json`]) await rm(join(project.root, name), { recursive: true, force: true }).catch((e) => left.push(`${name}: ${e.message}`));
+  if (leaveFolder && serviceUp) {
+    left.push(`the room's files in ${project.root}, because its service may still be running`);
+  } else if (leaveFolder) {
+    // The folder stays for a later run; the room this run made in it does not. The service may hold its database
+    // for a moment after it answers, so the removal retries.
+    for (const name of ['.roundtable', 'session.toml', `.mcp-${first}.json`]) await rm(join(project.root, name), { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }).catch((e) => left.push(`${name}: ${e.message}`));
     stage(`left the container for a later run: ${project.root}`);
   } else {
     await project.cleanup().catch((e) => left.push(`${project.root}: ${e.message}`));
