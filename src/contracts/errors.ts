@@ -4,6 +4,7 @@ import type { ErrorInfo } from './domain.js';
 
 export const ERROR_HINTS = {
   bad_request: 'Check the request parameters against the tool or command help.',
+  no_room: 'Start the session in a project folder or set ROUNDTABLE_ROOT to an existing room directory.',
   unknown_recipient: 'Run `roundtable who` (or roundtable_who) to list participant names.',
   no_recipients: 'Address at least one participant, e.g. to="astra", or use "all".',
   identity_unresolved: 'Register this session with `roundtable join --as <name>` (or roundtable_join), or pass --as <name>.',

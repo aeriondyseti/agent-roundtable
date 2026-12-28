@@ -20,6 +20,11 @@ For a repository container with a bare `.git` directory, all three locations use
 container root. A nested independent checkout uses its own room. To select a different room explicitly,
 set `ROUNDTABLE_ROOT` to its existing directory. Automatic discovery refuses Git storage directories.
 
+If an agent starts outside a project or inside Git storage, its MCP server still lists the room tools.
+Each tool returns `no_room` with the reason and a next step. Start the session in the project folder
+or set `ROUNDTABLE_ROOT` before starting the session. If the folder becomes a project, the next tool
+call can find it without a restart. Once the MCP server finds a room, it keeps that room until it exits.
+
 ```powershell
 roundtable tui            # starts the room service automatically if it isn't running
 roundtable tui --demo     # a sample room, to try the interface first
