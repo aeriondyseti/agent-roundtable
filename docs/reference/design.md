@@ -50,7 +50,7 @@ In:
   for Codex and agy, plus the install recipe in `operations.md`.
 
 Out:
-- launching agents, and background agents (an open task, not yet built);
+- launching a session from the room (approved in ADR-0026, still to be built) and hosting background agents;
 - steering, hard stop and approval relay;
 - recalling a message the harness has already accepted;
 - web UI, plugin distribution, file claims.
@@ -154,7 +154,9 @@ Key design choices:
    variables.
 
 Runtime data lives under `<room>/.roundtable/` and the registry in `<room>/session.toml`, both git-ignored. The room root
-is the checkout that owns the repository's common git directory, or `ROUNDTABLE_ROOT`.
+is the project directory containing the common `.git` directory, or the explicit `ROUNDTABLE_ROOT`.
+Linked worktrees already resolve to the same room. Starting Roundtable directly in a bare repository container
+still requires the explicit override.
 
 ## The TUI's usage bars and top bar
 

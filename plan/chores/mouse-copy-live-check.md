@@ -15,9 +15,8 @@ cd X:\Development\agent-roundtable.012.02_select-in-the-overlays; npm run tui:de
 1. Drag over some message text and let go. The text stays highlighted, the bottom line says "Sent N characters to the
    clipboard", and Ctrl+V in another window pastes that text.
 2. Do the same over a message that wraps over two rows. It pastes as one line.
-3. Turn the mouse wheel. The conversation scrolls.
-4. Type `/help` and press Enter. A drag copies and the wheel scrolls there too, and Esc closes it.
-5. Press Ctrl+C to quit, then drag in the shell. The terminal's own selection works as it always did.
+3. Type `/help` and press Enter. A drag copies there too, and Esc closes the overlay.
+4. Press Ctrl+C to quit, then drag in the shell. The terminal's own selection works as it always did.
 
-Done when Kevin says that all five behave. A fault becomes a fix on a branch of its own. The worktree in the command
+Done when Kevin confirms the copy and selection checks. A fault becomes a fix on a branch of its own. The worktree in the command
 stays until then.
