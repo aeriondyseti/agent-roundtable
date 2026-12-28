@@ -12,6 +12,8 @@ scheme is semver; versions follow semver from the next release.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-28
+
 ### Added
 
 - `roundtable where` shows the room root, the invoking folder, the data paths, and the project’s worktrees.
@@ -616,7 +618,8 @@ Task 0.1.
 
 - The repository skeleton, the shared contract types and `room --version`.
 
-[Unreleased]: https://github.com/aeriondyseti/agent-roundtable/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/aeriondyseti/agent-roundtable/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/aeriondyseti/agent-roundtable/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/aeriondyseti/agent-roundtable/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/aeriondyseti/agent-roundtable/compare/v0.9.0...v1.0.0
 [0.9.0]: https://github.com/aeriondyseti/agent-roundtable/compare/v0.8.1...v0.9.0
