@@ -1,11 +1,10 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AccountUsage, AccountUsageProvider } from '../../contracts/account.js';
 import { bucketsFromCcstatusline, CCSTATUSLINE_SOURCE, ccstatuslineAccountKey, ccstatuslineCacheProvider, firstAvailable, isDefaultClaudeProfile } from './ccstatusline-cache.js';
-import { claudeUsageApiProvider, type UsageFetch } from './usage-api.js';
 import { AccountMonitor } from '../../core/service/accounts.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'vp-ccsl-'));
@@ -73,77 +72,6 @@ test('firstAvailable: first FRESH ok wins; an old ok never blocks a fresher sour
   assert.deepEqual([none.status, none.reason], ['unavailable', 'cache down']);
 });
 
-test('usage endpoint: throttled per interval, single-flight in-process, one reservation across instances; 429 honours Retry-After; errors reused', async () => {
-  const home = join(dir, 'claude');
-  mkdirSync(home, { recursive: true });
-  writeFileSync(join(home, '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'tok' } }));
-  let calls = 0;
-  let status = 200;
-  let release: (() => void) | null = null;
-  const fetch: UsageFetch = async () => {
-    calls++;
-    if (release === null) await new Promise<void>((r) => { release = r; setTimeout(r, 20); });
-    return status === 429 ? { status, body: '', retryAfterSec: 120 } : { status, body: JSON.stringify({ five_hour: { utilization: 5 }, seven_day: { utilization: 20 } }) };
-  };
-  let now = T0.getTime();
-  const cachePath = join(dir, 'throttle-cache.json');
-  const make = () => claudeUsageApiProvider({ claudeConfigDir: home, fetch, now: () => new Date(now), throttle: { cachePath, minIntervalMs: 300_000, rateLimitBackoffMs: 300_000, errorRetryMs: 60_000 } });
-  const p = make();
-  const [a, b] = await Promise.all([p.sample(), p.sample()]);
-  assert.deepEqual([a.status, b.status, calls], ['ok', 'ok', 1], 'concurrent samples share one call');
-  now += 60_000;
-  assert.equal((await make().sample()).status, 'ok', 'another instance reuses the shared cache');
-  assert.equal(calls, 1);
-  // A held reservation from another process makes this one serve the cache instead of calling.
-  now += 300_000;
-  writeFileSync(`${cachePath}.lock`, String(now));
-  assert.equal((await make().sample()).status, 'ok');
-  assert.equal(calls, 1, 'reservation held elsewhere: no call');
-  rmSync(`${cachePath}.lock`);
-  status = 429;
-  assert.match((await p.sample()).reason ?? '', /rate-limiting; next try after/);
-  assert.equal(calls, 2);
-  now += 60_000;
-  await p.sample();
-  assert.equal(calls, 2, 'inside Retry-After: no call');
-  now += 90_000;
-  status = 500;
-  assert.match((await p.sample()).reason ?? '', /HTTP 500/);
-  now += 30_000;
-  await p.sample();
-  assert.equal(calls, 3, 'errors are reused for errorRetryMs');
-});
-
-test('usage endpoint reservation: an empty (mid-write) lock is held while recent; old ones are taken over; release never removes a lock another service took over', async () => {
-  const home = join(dir, 'claude-lock');
-  mkdirSync(home, { recursive: true });
-  writeFileSync(join(home, '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'tok' } }));
-  const cachePath = join(dir, 'lock-cache.json');
-  const lock = `${cachePath}.lock`;
-  let calls = 0;
-  let during: (() => void) | null = null;
-  const fetch: UsageFetch = async () => {
-    calls++;
-    during?.();
-    return { status: 200, body: JSON.stringify({ five_hour: { utilization: 5 }, seven_day: { utilization: 20 } }) };
-  };
-  const make = () => claudeUsageApiProvider({ claudeConfigDir: home, fetch, now: () => T0, throttle: { cachePath, minIntervalMs: 300_000, rateLimitBackoffMs: 300_000, errorRetryMs: 60_000, lockMs: 30_000 } });
-  writeFileSync(lock, ''); // another service created the lock but hasn't written it yet
-  assert.equal((await make().sample()).status, 'unavailable');
-  assert.equal(calls, 0, 'an empty lock with a recent mtime is held, not read as abandoned');
-  const past = new Date(Date.now() - 120_000);
-  utimesSync(lock, past, past);
-  // Another service takes the lock over while our fetch runs: our release must leave its lock alone.
-  during = () => writeFileSync(lock, JSON.stringify({ at: T0.getTime(), nonce: 'someone-else' }));
-  assert.equal((await make().sample()).status, 'ok');
-  assert.equal(calls, 1, 'an abandoned empty lock is taken over');
-  assert.match(readFileSync(lock, 'utf8'), /someone-else/, 'release only unlinks our own nonce');
-  rmSync(lock);
-  during = null;
-  const p = make();
-  await p.sample();
-  assert.equal(calls, 1, 'cache reused');
-});
 test('through AccountMonitor: a fresh tap replacing an old full cache shows Fable as n/a (not retained); login change invalidates; read failure keeps stale', async () => {
   const path = join(dir, 'mon-usage.json');
   const tapBuckets = [{ id: 'claude', windows: [{ kind: 'five_hour', durationMinutes: 300, usedPercent: 9, resetsAt: null }, { kind: 'seven_day', durationMinutes: 10_080, usedPercent: 25, resetsAt: null }] }];

@@ -147,15 +147,7 @@ The top bar has two labelled sections: **AGENTS**, one aligned row per agent (st
      [ccstatusline](https://github.com/sirmalloc/ccstatusline), it already fetches plan usage (5h, weekly and
      model-specific limits such as Fable) and caches the numbers in `~/.cache/ccstatusline/usage.json`. The room just
      reads that file. When no Claude session is rendering a statusline, the file ages and is shown `(stale)`.
-  2. **Usage endpoint (opt-in):** set `ROUNDTABLE_CLAUDE_USAGE_API=on`.
-     - The room service reads your Claude Code login token from `<claude config>/.credentials.json` per request,
-       holds it only in memory, sends it only to `api.anthropic.com/api/oauth/usage`, and never stores, logs or
-       refreshes it.
-     - Calls are throttled like ccstatusline: roughly one every 5 minutes per profile, coordinated between room
-       services through a shared cache and a short reservation file (best effort, not a strict guarantee). After a 429
-       it backs off for Retry-After (else 5 minutes).
-     - It's an undocumented endpoint, so it may change.
-  3. **Statusline tap (no credentials):** wrap any statusline command, e.g.
+  2. **Statusline tap (no credentials):** wrap any statusline command, e.g.
      `"command": "node <agent-roundtable-checkout>/dist/cli/main.js statusline-tap -- npx ccstatusline"`. It stores only each
      limit's percentage and reset time, and has no model-specific limits.
 
@@ -218,3 +210,7 @@ npm test
 ```
 
 Tests cover native transport fixtures, persistence, independent process recovery, identity, CLI/MCP and TUI behavior. Live probes use explicitly owned disposable sessions; never substitute a working agent's ID. See [design](docs/reference/design.md), [agent rules and commands](AGENTS.md), and [operations](docs/reference/operations.md).
+
+## License
+
+[MIT](LICENSE).

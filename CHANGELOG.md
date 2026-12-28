@@ -12,6 +12,16 @@ scheme is semver; versions follow semver from the next release.
 
 ## [Unreleased]
 
+### Added
+
+- An MIT license (`LICENSE`).
+
+### Removed
+
+- The opt-in Claude usage-endpoint provider (`ROUNDTABLE_CLAUDE_USAGE_API`, `ROUNDTABLE_CLAUDE_USAGE_TIMEOUT_MS`). It
+  read Claude Code's login token to call an endpoint that isn't a documented API. Claude plan usage now comes only
+  from ccstatusline's cache and the statusline tap, and no part of the room reads a credentials file.
+
 ## [1.2.0] - 2026-12-28
 
 ### Added

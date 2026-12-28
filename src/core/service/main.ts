@@ -8,7 +8,6 @@ import { NativeWorkspaceProvider, workspaceOptionsFrom } from '../../observer/wo
 import { claudeActivityParser } from '../../observer/claude-activity.js';
 import { codexActivityParser } from '../../observer/codex-activity.js';
 import { claudeAccountUsageProvider } from '../../adapters/claude/rate-limits.js';
-import { claudeUsageApiProvider, sharedUsageCachePath } from '../../adapters/claude/usage-api.js';
 import { ccstatuslineCacheProvider, firstAvailable, isDefaultClaudeProfile } from '../../adapters/claude/ccstatusline-cache.js';
 import { claudeProfileKey } from '../../adapters/claude/rate-limits.js';
 import { resolveClaudeConfigDir } from '../../adapters/claude/registry.js';
@@ -16,15 +15,13 @@ import { CodexAccountProvider, codexAccountOptionsFrom } from '../../observer/co
 const root=process.argv[2];
 /**
  * Claude plan usage, cheapest source first: ccstatusline's own cache (zero extra endpoint calls, no credentials; Kevin's
- * statusline already refreshes it) → our throttled usage-endpoint call (opt-in ROUNDTABLE_CLAUDE_USAGE_API=on) → the
- * statusline tap (no model-specific limits).
+ * statusline already refreshes it) → the statusline tap (no model-specific limits). Neither reads credentials.
  */
-const claudeProvider=(claudeConfigDir:string,usageApi:string,timeoutMs:number,freshMs:number)=>{
+const claudeProvider=(claudeConfigDir:string,freshMs:number)=>{
   const key=claudeProfileKey(claudeConfigDir);
   return firstAvailable(`claude:${key}`,[
     // ccstatusline's cache is global (the default Claude login), so only the default profile may use it.
     ...(isDefaultClaudeProfile(claudeConfigDir)?[ccstatuslineCacheProvider({profileKey:key})]:[]),
-    ...(usageApi==='on'?[claudeUsageApiProvider({claudeConfigDir,timeoutMs,throttle:{cachePath:sharedUsageCachePath(claudeConfigDir)}})]:[]),
     claudeAccountUsageProvider({claudeConfigDir}),
   ],{freshMs});
 };
@@ -40,7 +37,7 @@ try {
   const running=await startServer(canonical,{adapters:defaultAdapters(canonical),onClosed:(cleanupError)=>{if(cleanupError)console.error(`roundtable service: shutdown cleanup failed: ${(cleanupError as Error).message??String(cleanupError)}`);process.exit(cleanupError?1:process.exitCode??0);},
     monitor:{observer:new UsageObserver(usage),intervalMs:config.participantRefreshMs,workspace:new NativeWorkspaceProvider(workspaceOptionsFrom(config)),stopGraceMs:config.monitorStopGraceMs},
     activity:{reader:activity,intervalMs:config.activityPollMs},
-    accounts:{providers:[claudeProvider(resolveClaudeConfigDir(config.claudeConfigDir),config.claudeUsageApi,config.claudeUsageTimeoutMs,config.accountsStaleMs),new CodexAccountProvider(codexAccountOptionsFrom(config,canonical))],intervalMs:config.accountsPollMs,staleAfterMs:config.accountsStaleMs,stopGraceMs:config.monitorStopGraceMs}});
+    accounts:{providers:[claudeProvider(resolveClaudeConfigDir(config.claudeConfigDir),config.accountsStaleMs),new CodexAccountProvider(codexAccountOptionsFrom(config,canonical))],intervalMs:config.accountsPollMs,staleAfterMs:config.accountsStaleMs,stopGraceMs:config.monitorStopGraceMs}});
   for(const signal of ['SIGTERM','SIGINT'] as const)process.on(signal,()=>{void running.close().then(()=>{process.exitCode=0;});});
 }catch(error){
   // A competing auto-start won the OS bind. Its clients will find that service during readiness probes.
