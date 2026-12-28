@@ -8,11 +8,11 @@ worktree per task), as `AGENTS.md` (Git) describes. The move changes absolute pa
 (`scripts/rename-local-checkout.ps1`): stop the room service and close the TUI first, then re-register the room MCP
 server in each harness, redo the global `npm link`, and re-establish Codex project trust for the new path.
 
-Check first: the room root is the checkout that owns the repository's common git directory
-(`src/core/registry/root.ts`). With a bare `.git\` in the container, that resolves to the container folder itself,
-so `session.toml` and `.roundtable/` would land beside `main\` rather than in it. The same applies to every other repo
-that runs a room once it moves. Decide where those files should live (setting `ROUNDTABLE_ROOT`, or a code change in a
-task) before moving any repo whose room is in use.
+Where the room's files go is settled (ADR-0026): the room root of a container is the container folder itself
+(`src/core/registry/root.ts`), so `session.toml` and `.roundtable/` stay beside `main\`, not in it. This checkout's
+folder becomes the container folder, so its room keeps its path, its identity and its history. The same holds for
+every other repo that runs a room once it moves.
 
-Done when the checkout is `X:\Development\agent-roundtable\main\`, the room opens from it with its history, and both
+Done when the checkout is `X:\Development\agent-roundtable\main\`, the room opens from it and from the container
+folder with its history, and both
 harnesses reach the room's MCP tools.

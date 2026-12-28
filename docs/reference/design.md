@@ -20,9 +20,9 @@ agent at once, watches the conversation and delivery state in a polished TUI, an
 In:
 - **Harnesses:** Claude Code, Codex and agy (Antigravity CLI; ADR-0023), including several
   instances of each. Agents attach from sessions that are already running.
-- **Registration:** agents self-register with `roundtable join` (CLI) or `roundtable_join` (MCP) into the repo-root
+- **Registration:** agents self-register with `roundtable join` (CLI) or `roundtable_join` (MCP) into the room-root
   `session.toml`. Each `[participants.<name>]` holds **only** `harness` and `session_id`.
-- **One room service per repo:** SQLite ledger, local named-pipe IPC, single owner, auto-started detached by any
+- **One room service per project** (a repository with all its worktrees, ADR-0026)**:** SQLite ledger, local named-pipe IPC, single owner, auto-started detached by any
   client. Linked worktrees share their repository's room.
 - **Native delivery:** Claude through the session's messaging pipe; Codex through `codex queue` with an argument
   array; agy through `agy agentapi send-message` with an argument array, through the session's own language server.
@@ -82,7 +82,7 @@ not a public surface on its own.
  Kevin ── roundtable tui (Ink) ─┐
  agents ─ MCP server ───────────┼── named-pipe IPC ──► room service (single owner, detached)
  agents ─ roundtable CLI ───────┘                          │  SQLite ledger (.roundtable/room.db)
-                                                           │  registry ◄── session.toml (repo root)
+                                                           │  registry ◄── session.toml (room root)
                                                            ├── dispatcher (per-recipient serialized)
                                                            │     ├── Claude adapter → cc-msg named pipe
                                                            │     ├── Codex adapter  → `codex queue` (argv)

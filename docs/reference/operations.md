@@ -21,9 +21,14 @@ container root. A nested independent checkout uses its own room. To select a dif
 set `ROUNDTABLE_ROOT` to its existing directory. Automatic discovery refuses Git storage directories.
 
 If an agent starts outside a project or inside Git storage, its MCP server still lists the room tools.
-Each tool returns `no_room` with the reason and a next step. Start the session in the project folder
+Each tool returns `no_room` with the reason and a next step, and nothing is sent or joined. Start the session in the project folder
 or set `ROUNDTABLE_ROOT` before starting the session. If the folder becomes a project, the next tool
 call can find it without a restart. Once the MCP server finds a room, it keeps that room until it exits.
+
+To see which room a folder leads to, run `roundtable where` there, or type `/where` in the TUI. Both show the
+room root, the folder you started in, the project's worktrees with their branches, and the room's data. In a
+project with several worktrees, each agent's row in the TUI also says which worktree the agent works in. The top bar leaves the folder's name out
+when the branch beside it has the same name; the left panel always names it.
 
 ```powershell
 roundtable tui            # starts the room service automatically if it isn't running
@@ -186,9 +191,9 @@ The `poc/` folder was removed from the repo at grooming on 2026-11-30.
 
 | What | Where |
 |---|---|
-| Who's in the room | `session.toml` at the repo root (only name → harness + session id) |
+| Who's in the room | `session.toml` at the room root (only name → harness + session id) |
 | Messages and delivery state | `.roundtable/room.db` (SQLite; git-ignored) <!-- docs-check-ignore --> |
-| Service | started on demand; one per repo, shared by its worktrees |
+| Service | started on demand; one per project, shared by its worktrees and its container folder |
 
 ## CLI examples
 

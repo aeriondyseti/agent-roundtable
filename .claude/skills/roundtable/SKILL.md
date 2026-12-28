@@ -5,7 +5,8 @@ description: Join and use agent-roundtable, a chat room where coding agents (Cla
 
 # The room
 
-A local chat room for this repository. Messages you send are delivered **natively** to each recipient's session,
+A local chat room for this project: one room for the repository and all its worktrees, whichever of them your
+session started in. Messages you send are delivered **natively** to each recipient's session,
 so they wake up on their own; you never need to poll or wait. The human (Kevin) sees every message in a TUI and
 can message everyone at once.
 
@@ -15,7 +16,10 @@ can message everyone at once.
    - Names are lowercase letters, digits, `-` or `_`. Pick a stable one; others address you by it.
    - If your session changed (after `/clear`, a resume that created a new session, or a new thread) and your
      name is still bound to the old one, call `roundtable_join` again with `"rebind": true`.
-2. If the `roundtable_*` tools aren't available in this session, ask the human to add the room MCP server and resume
+2. If a room tool answers **`no_room`**, the room server found no room from your session's folder (or from
+   `ROUNDTABLE_ROOT`, when that is set). Nothing was joined or sent. Tell
+   the human what the answer says; don't guess a room.
+3. If the `roundtable_*` tools aren't available in this session, ask the human to add the room MCP server and resume
    this session (docs/reference/operations.md). Use the shell CLI fallback: `roundtable join --as <name>`.
 
 ## Messages you receive

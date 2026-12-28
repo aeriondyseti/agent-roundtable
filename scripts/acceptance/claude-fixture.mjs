@@ -78,13 +78,18 @@ export function makeRoot(label) {
 
 export async function gitInit(root) { await run('git', ['init', '-q', root]); }
 
-/** Start one fixture. `dist` = absolute path to dist/cli/main.js. Resolves once the fixture has joined the room. */
-export async function start({ name, root, dist, model = 'haiku', joinTimeoutMs = 120_000, whoIs }) {
+/**
+ * Start one fixture. `dist` = absolute path to dist/cli/main.js. Resolves once the fixture has joined the room.
+ * `cwd` is the folder the session starts in (the room root unless given). `pinRoot: false` leaves ROUNDTABLE_ROOT
+ * unset for the session and its MCP server, so the room is found from `cwd` (the project-room scenario: a pinned root
+ * would hide broken discovery).
+ */
+export async function start({ name, root, dist, model = 'haiku', joinTimeoutMs = 120_000, whoIs, cwd = root, pinRoot = true }) {
   if (!name.startsWith('fx')) throw new Error('fixture names must start with "fx" (safety: never a real participant)');
   const mcpPath = join(root, `.mcp-${name}.json`);
   // ROUNDTABLE_ROOT pins the scratch room: the root is a plain (non-git) directory, because `claude --bg` requires a
   // trusted workspace inside git repos and we never edit Kevin's trust settings.
-  writeFileSync(mcpPath, JSON.stringify({ mcpServers: { roundtable: { command: process.execPath, args: [dist, 'mcp'], env: { ROUNDTABLE_ROOT: root } } } }));
+  writeFileSync(mcpPath, JSON.stringify({ mcpServers: { roundtable: { command: process.execPath, args: [dist, 'mcp'], env: pinRoot ? { ROUNDTABLE_ROOT: root } : {} } } }));
   const display = `${FIXTURE_PREFIX}${name}-${Date.now().toString(36)}`; // unique: a leftover fixture never matches
   const args = ['--bg', '-n', display, '--model', model, '--strict-mcp-config', '--mcp-config', mcpPath,
     '--setting-sources', 'project', '--permission-mode', 'dontAsk', '--append-system-prompt', RULES(name),
@@ -92,7 +97,9 @@ export async function start({ name, root, dist, model = 'haiku', joinTimeoutMs =
     '--name', display, // a flag after --allowedTools so its variadic list does not swallow the prompt
     `Join the room now as "${name}".`];
   const started = Date.now();
-  const { stdout } = await run('claude', args, { cwd: root, windowsHide: true, shell: false });
+  const env = { ...process.env };
+  if (!pinRoot) delete env.ROUNDTABLE_ROOT; // never inherited from the shell that runs the scenario
+  const { stdout } = await run('claude', args, { cwd, env, windowsHide: true, shell: false });
   const shortId = stdout.trim().split(/\s+/).find((w) => /^[0-9a-f]{6,}$/i.test(w)) ?? null;
   // Registry record for our display name (Claude writes it once the session is up).
   let record = null;

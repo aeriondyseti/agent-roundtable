@@ -29,6 +29,8 @@ scheme is semver; versions follow semver from the next release.
 - Open the same room from a repository container, its scratch folders, or any linked worktree. A nested
   repository keeps its own room (014.02).
 
+- The README, the operations guide and the room skill describe one room for a whole project (014.07).
+
 ### Fixed
 
 - The MCP server stays available outside a project and inside Git storage. Tools explain how to find a room

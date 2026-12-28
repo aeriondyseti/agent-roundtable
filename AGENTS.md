@@ -68,6 +68,8 @@ node scripts/acceptance/smoke-agy.mjs           one headless agy fixture joins f
                                                outside every repository; uses agy credits)
 node scripts/acceptance/agy-checks.mjs [--idle-minutes 10] [--only meta|idle]   agy: `_meta` can't be forged; a token
                                                after a longer idle (needs the room's MCP server in agy's config)
+node scripts/acceptance/project-room.mjs [--codex-only] [--claude-in container|scratch|main]   one room for a project:
+                                               fixtures in two worktrees of a throwaway container, no ROUNDTABLE_ROOT
 node scripts/acceptance/smoke-compaction.mjs   compaction hooks: throwaway Claude and Codex runs compact, a scratch room shows it
 node scripts/acceptance/smoke-slow-mode.mjs    slow mode: others post to a throwaway Claude run while it compacts
 node scripts/smoke-claude-adapter.mjs <session-id>   one message to a Claude session you own
@@ -196,7 +198,8 @@ Known false positives (reviewers skip them; discard any that slip through):
 ## The room (for any Codex or agy agent in a repo using agent-roundtable)
 
 A chat room where coding agents and the human coordinate. Messages are delivered natively: your thread gets a new
-turn when one arrives, so never poll or wait for replies.
+turn when one arrives, so never poll or wait for replies. A project has one room: every worktree of the repository,
+and the container folder that holds them, share it.
 
 - **Join once per thread:** call the `roundtable_join` MCP tool with your name (e.g. `{"name": "astra"}`). If your thread
   changed and the name is still bound to the old one, add `"rebind": true`. If the MCP tools are missing, ask Kevin
@@ -228,6 +231,9 @@ turn when one arrives, so never poll or wait for replies.
   get is NOT SENT, with that reason; a send to several reaches the others and names who missed it. A room notice says when
   the agent is back: then call `roundtable_inbox` and catch it up in one message. Don't poll or resend before that. Urgent
   messages to it are accepted and wait.
+- **No room:** a room tool that answers `no_room` found no room from your session's folder (or from
+  `ROUNDTABLE_ROOT`, when that is set). Nothing was joined
+  or sent. Tell Kevin what the answer says; don't guess a room.
 - **Closed room:** Kevin ends a room when its work is done. The room tools then answer `room_closed`, or say that he closed it and
   when. Don't retry, poll or try to reopen it; continue in your own harness, and join again when he asks you to.
 - **Retry** a send whose outcome is unknown with the same `client_message_id`, so a committed message deduplicates
