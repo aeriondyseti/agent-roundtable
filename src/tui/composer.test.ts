@@ -2,7 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   EMPTY_HISTORY,
+  COMMAND_CATALOGUE,
   addressee,
+  commandSuggestions,
   backspace,
   completeMention,
   del,
@@ -11,6 +13,7 @@ import {
   historyUp,
   insert,
   left,
+  nearestCommand,
   parseComposer,
   parseRetryArgs,
   right,
@@ -19,27 +22,27 @@ import {
 const names = ['astra', 'claude', 'codex_reviewer'];
 
 test('plain text goes to everyone; leading @names address; @all is explicit broadcast', () => {
-  assert.deepEqual(parseComposer('hello team', names), { kind: 'message', to: null, body: 'hello team' });
-  assert.deepEqual(parseComposer('@astra @claude please sync', names), { kind: 'message', to: ['astra', 'claude'], body: 'please sync' });
-  assert.deepEqual(parseComposer('@all heads up', names), { kind: 'message', to: null, body: 'heads up' });
-  assert.deepEqual(parseComposer('ping @astra later', names), { kind: 'message', to: null, body: 'ping @astra later' }, 'mid-text mentions are just text');
-  assert.deepEqual(parseComposer('@astra\nline one\nline two', names), { kind: 'message', to: ['astra'], body: 'line one\nline two' });
+  assert.deepEqual(parseComposer('hello team', names, 2), { kind: 'message', to: null, body: 'hello team' });
+  assert.deepEqual(parseComposer('@astra @claude please sync', names, 2), { kind: 'message', to: ['astra', 'claude'], body: 'please sync' });
+  assert.deepEqual(parseComposer('@all heads up', names, 2), { kind: 'message', to: null, body: 'heads up' });
+  assert.deepEqual(parseComposer('ping @astra later', names, 2), { kind: 'message', to: null, body: 'ping @astra later' }, 'mid-text mentions are just text');
+  assert.deepEqual(parseComposer('@astra\nline one\nline two', names, 2), { kind: 'message', to: ['astra'], body: 'line one\nline two' });
 });
 
 test('addressing mistakes are errors with a helpful suggestion', () => {
-  const typo = parseComposer('@astr hi', names);
+  const typo = parseComposer('@astr hi', names, 2);
   assert.equal(typo.kind, 'error');
   assert.match(typo.kind === 'error' ? typo.message : '', /Did you mean @astra\?/);
-  assert.match((parseComposer('@zzzz hi', names) as { message: string }).message, /\/who lists participants/);
-  assert.equal(parseComposer('@astra', names).kind, 'error');
-  assert.equal(parseComposer('@all @astra hi', names).kind, 'error');
-  assert.equal(parseComposer('   ', names).kind, 'empty');
+  assert.match((parseComposer('@zzzz hi', names, 2) as { message: string }).message, /\/who lists participants/);
+  assert.equal(parseComposer('@astra', names, 2).kind, 'error');
+  assert.equal(parseComposer('@all @astra hi', names, 2).kind, 'error');
+  assert.equal(parseComposer('   ', names, 2).kind, 'empty');
 });
 
 test('commands parse with arguments; unknown commands are errors', () => {
-  assert.deepEqual(parseComposer('/pause wrap up please', names), { kind: 'command', command: 'pause', args: 'wrap up please' });
-  assert.deepEqual(parseComposer('/RESUME', names), { kind: 'command', command: 'resume', args: '' });
-  assert.equal(parseComposer('/frobnicate', names).kind, 'error');
+  assert.deepEqual(parseComposer('/pause wrap up please', names, 2), { kind: 'command', command: 'pause', args: 'wrap up please' });
+  assert.deepEqual(parseComposer('/RESUME', names, 2), { kind: 'command', command: 'resume', args: '' });
+  assert.equal(parseComposer('/frobnicate', names, 2).kind, 'error');
   assert.deepEqual(parseRetryArgs('#12 @astra'), { seq: 12, recipient: 'astra' });
   assert.deepEqual(parseRetryArgs('7'), { seq: 7, recipient: null });
   assert.ok('error' in parseRetryArgs('twelve'));
@@ -83,4 +86,28 @@ test('history recalls sent drafts and restores the unsent one', () => {
   assert.equal(down2.text, 'typing…', 'the unsent draft comes back');
   h = historyPush(h, 'first');
   assert.deepEqual(h.entries, ['second', 'first'], 'duplicates move to the newest position');
+});
+
+test('/exit is a command of its own, listed for /help and completion', () => {
+  assert.deepEqual(parseComposer('/exit', names, 2), { kind: 'command', command: 'exit', args: '' });
+  assert.ok(COMMAND_CATALOGUE.some((c) => c.name === 'exit'));
+  assert.deepEqual(commandSuggestions('/ex').map((c) => c.name), ['exit']);
+});
+
+test('a mistyped command names the nearest one; an unrelated word names none', () => {
+  const message = (input: string, distance: number) => (parseComposer(input, names, distance) as { message: string }).message;
+  assert.equal(message('/exti', 2), 'Unknown command "/exti". Did you mean /exit?');
+  assert.equal(message('/paus', 2), 'Unknown command "/paus". Did you mean /pause?');
+  assert.equal(message('/qiut', 2), 'Unknown command "/qiut". Did you mean /quit?');
+  assert.equal(message('/frobnicate', 2), 'Unknown command "/frobnicate". Type /help for commands.');
+  // One or two letters never match by distance alone, and the distance is the caller's.
+  assert.equal(nearestCommand('zz', 2), null);
+  assert.equal(nearestCommand('exti', 1), 'exit', 'two neighbours swapped is one slip');
+  assert.equal(nearestCommand('pxxse', 1), null);
+  assert.equal(nearestCommand('pxxse', 2), 'pause');
+  // Another word is not a typing slip: real CLI commands and common words name nothing that starts differently.
+  for (const word of ['send', 'read', 'add', 'find', 'wait', 'init', 'the', 'use']) assert.equal(nearestCommand(word, 2), null, word);
+  assert.equal(nearestCommand('', 2), null);
+  // A command the typed text starts wins over a closer edit.
+  assert.equal(nearestCommand('re', 2), 'rename');
 });
