@@ -65,6 +65,10 @@ Versions (semver, see `AGENTS.md`) are measured against these surfaces; breaking
   `roundtable_rename` and `roundtable_kick`, with their parameters and results (`src/mcp/server.ts`).
 - **The `roundtable` CLI:** its commands, flags, `--json` output and exit codes (2 input error, 3 service error, 4 agent send
   not sent, by the guard or because every agent it is for is compacting, or nothing withdrawn, ADR-0014) (`src/cli/commands.ts`).
+  `roundtable where` lists the project worktrees without starting or querying the service. Its `--json` result
+  has `root`, `cwd`, `dataDir`, `registry` and `worktrees`. The inventory has status `ok` with `entries`, or
+  `unknown` with a reason. Each entry has its path, whether it lies outside the room root (`outside`), and
+  either kind `branch` with a branch name or kind `detached` with a commit ID.
 - **The native envelope** an agent receives: the first-line room header and its fields (`src/core/dispatch/envelope.ts`).
 - **Stored data:** the `session.toml` registry format, and the room's `.roundtable/` data (the SQLite ledger schema,
   `settings.json`, `tui.json`), which a newer service must open or migrate.

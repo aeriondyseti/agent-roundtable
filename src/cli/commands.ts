@@ -2,6 +2,8 @@ import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { RoomClient } from '../ipc/client.js';
 import { resolveRoomRoot } from '../core/registry/root.js';
+import { readRoomLocation } from '../core/registry/location.js';
+import { roomLocationLines } from '../presentation/location.js';
 import { readRegistry, migrateLegacyRegistry } from '../core/registry/registry.js';
 import { loadConfig } from '../core/config.js';
 import { defaultRegistryDeps, resolveClaudeConfigDir } from '../adapters/claude/registry.js';
@@ -23,7 +25,7 @@ const JOIN_HANDOFF:Record<Harness,(env:NodeJS.ProcessEnv)=>unknown>={
   codex:()=>undefined,
   agy:env=>({address:env.ANTIGRAVITY_LS_ADDRESS,token:env.ANTIGRAVITY_CSRF_TOKEN,version:env.ANTIGRAVITY_LS_VERSION}),
 };
-export const COMMANDS = ['send','reply','read','inbox','withdraw','rename','kick','who','join','doctor','pause','resume','retry','shutdown','end','reopen','sessions','migrate'];
+export const COMMANDS = ['send','reply','read','inbox','withdraw','rename','kick','who','where','join','doctor','pause','resume','retry','shutdown','end','reopen','sessions','migrate'];
 export const COMMAND_HELP = `roundtable send [--as NAME] [--to NAME,NAME|all|human] [--reply-to ID|#N]
           [--snapshot TOKEN] [--urgent --reason TEXT] [--revises ATTEMPT]
           [--client-message-id KEY] [--file PATH | --stdin | TEXT...]
@@ -38,6 +40,7 @@ roundtable kick NAME [--reason TEXT] [--as NAME]   (an agent's call is its vote;
                                               --reason is required to open a proposal or for the human's kick,
                                               optional when agreeing to an open proposal)
 roundtable who
+roundtable where [--json]   Show room paths and project worktrees without starting a service
 roundtable join --as NAME [--rebind]
 roundtable doctor
 roundtable pause [--resend-stop] | resume | shutdown
@@ -79,7 +82,7 @@ const flags: Record<string, string[]> = {
   send:['as','to','reply-to','client-message-id','file','stdin','snapshot','urgent','reason','revises'],
   reply:['as','to','client-message-id','file','stdin','snapshot','urgent','reason','revises'],
   read:['after','limit','session'], sessions:[], end:['yes'], reopen:[], inbox:['as','snapshot','cursor','limit','baseline'], withdraw:['as','recipients'], rename:['as'], kick:['as','reason'], who:[],
-  join:['as','rebind'], doctor:[], pause:['resend-stop'], resume:[], retry:['confirm-uncertain'], shutdown:[], migrate:[],
+  where:[], join:['as','rebind'], doctor:[], pause:['resend-stop'], resume:[], retry:['confirm-uncertain'], shutdown:[], migrate:[],
 };
 const booleans = new Set(['json','stdin','rebind','resend-stop','confirm-uncertain','urgent','yes']);
 function parse(argv: string[], command: string) {
@@ -126,7 +129,18 @@ export async function runCommand(command: string, argv: string[], deps: CommandD
     const text=(key:string)=>typeof o[key]==='string'?o[key] as string:undefined;
     if(command!=='send'&&command!=='reply'&&p.length>(command==='retry'||command==='rename'?2:command==='read'||command==='withdraw'||command==='kick'?1:0))throw new RoomError('bad_request','Unexpected positional arguments.');
     const cwd=deps.cwd??process.cwd(), config=loadConfig(deps.env??process.env);
-    const root=await resolveRoomRoot(cwd,config.roomRoot??undefined);
+    const root=await resolveRoomRoot(cwd,config.roomRoot??undefined).catch((error: unknown) => {
+      if (command !== 'where' || error instanceof RoomError) throw error;
+      const reason = config.roomRoot !== null ? 'ROUNDTABLE_ROOT could not be resolved.'
+        : (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'Git or the project directory could not be found.'
+        : 'Git could not identify a repository in the working directory.';
+      throw new RoomError('bad_request', `No room here. ${reason}`, 'Run in a project folder or set ROUNDTABLE_ROOT to an existing directory.');
+    });
+    if (command === 'where') {
+      const location = await readRoomLocation(root, cwd, config);
+      out(json ? JSON.stringify(location) : roomLocationLines(location).join('\n'));
+      return 0;
+    }
     const identify=deps.identify??(name=>cliCaller(name,{
       env:deps.env??process.env,ownParentPid:process.ppid,processInfo:windowsProcessInfo(config.claudeProcStartTimeoutMs),
       claudeRegistry:defaultRegistryDeps(resolveClaudeConfigDir(config.claudeConfigDir,deps.env??process.env),config.claudeProcStartTimeoutMs),

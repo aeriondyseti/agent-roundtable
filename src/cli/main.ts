@@ -9,7 +9,7 @@ const USAGE = `roundtable ${VERSION} — local chat room for coding agents
 
 Usage: roundtable <command> [options]
 
-Commands: tui, mcp, send, reply, read, inbox, withdraw, who, join, doctor, pause, resume, retry, shutdown, migrate
+Commands: tui, mcp, send, reply, read, inbox, withdraw, who, where, join, doctor, pause, resume, retry, shutdown, migrate
 Run roundtable <command> --help for usage.
 
 Options:
