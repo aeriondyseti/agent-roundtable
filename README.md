@@ -54,6 +54,7 @@ For unattended operation, approve the room tools through the harness's permissio
 | Drag with the mouse | Highlight text in the conversation or an open overlay (`/help`, `/who`, `/where`, `/detail`, `/activity`, `/settings`); letting go copies it to the clipboard. A wrapped message copies as one line, and the left panel is never part of it. The terminal must accept the OSC 52 clipboard sequence, as Windows Terminal does by default |
 | Shift+drag | The terminal's own selection, anywhere on the screen (the key can differ by terminal) |
 | Mouse wheel | Scroll the conversation or the open overlay |
+| Agent rows | In a project with several worktrees, each agent's row says which one it works in (`in <folder>`, with `detached` or `outside` where that applies), `project folder` for the project's top folder or a scratch folder in it, or `outside the project`. A folder named like the branch shown is not repeated. `/who` has the full path |
 | `/who` | Show participants, observed status, usage freshness and the context size at which each agent compacts |
 | `/where` | Show where the room is: its root, the folder the TUI was started in, the project's worktrees with their branches, and the room's data. The same as `roundtable where` |
 | `/settings` | Edit the room's settings: the delivery hold, batching and the compaction warning |

@@ -1,5 +1,6 @@
 // Top bar (6.6): participants as compact chips across the top, replacing the left sidebar (Kevin: "the sidebar is a
 // lot of empty space"). Pure line model so layout is testable; the conversation gets the full terminal width.
+import { rowPlace, type ProjectView } from './worktree-label.js';
 import type { Harness, ParticipantState } from '../contracts/domain.js';
 import type { AccountUsage, UsageBucket, UsageWindow } from '../contracts/account.js';
 import type { GitInfo, WorkspaceInfo } from '../contracts/workspace.js';
@@ -60,7 +61,7 @@ export function inboxCell(p: ParticipantState, stale: boolean): Line {
  * name keeps its conversation colour, context is yellow, model and branch cyan, dirty count magenta. While disconnected
  * everything is greyed "last known" (invariant 3). `bars: false` shows the context as a number only (tight widths).
  */
-export function participantChip(p: ParticipantState, opts: { stale: boolean; mono: boolean; bars?: boolean }): Line {
+export function participantChip(p: ParticipantState, opts: { stale: boolean; project: ProjectView | null; mono: boolean; bars?: boolean }): Line {
   const live = opts.stale ? { glyph: '◌', color: 'gray' } : stateDot(p);
   const status = activityLabel(p);
   const chip: Line = [
@@ -72,17 +73,20 @@ export function participantChip(p: ParticipantState, opts: { stale: boolean; mon
   if (inbox.length) chip.push({ text: ' · ', dim: true }, ...inbox);
   if (!opts.stale) chip.push({ text: ' ' }, ...contextBar(p.usage, { stale: false, bar: opts.bars !== false }));
   // 6.7: model and git in compact form (full cwd/worktree/status live in /who). Unknown parts are simply omitted.
-  chip.push(...workspaceSegments(p, opts.stale));
+  chip.push(...workspaceSegments(p, opts.stale, opts.project));
   return chip;
 }
 
-/** ` · model · branch*N` (coloured by group; grey while disconnected), or nothing when unknown. */
-export function workspaceSegments(p: ParticipantState, stale: boolean): Line {
+/** ` · model · branch*N · place` (coloured by group; grey while disconnected), or nothing when unknown. */
+export function workspaceSegments(p: ParticipantState, stale: boolean, project: ProjectView | null): Line {
   const out: Line = [];
   const ws = p.workspace;
   if (ws?.model) out.push({ text: ' · ', dim: true }, { text: sanitize(shortModel(ws.model)), dim: true });
   const git = gitSegments(ws?.git ?? null, stale);
   if (git.length) out.push({ text: ' · ', dim: true }, ...git);
+  // 014.06: which worktree of the project the agent is in, when the row doesn't already say it.
+  const place = rowPlace(ws, project);
+  if (place !== null) out.push({ text: ' · ', dim: true }, { text: place, dim: true });
   return out;
 }
 
@@ -140,7 +144,7 @@ const GAP: Segment = { text: '   ' };
  * as "+N more · /who" (never silently dropped). Context bars are dropped (numbers kept) when that shows more chips or
  * avoids truncating one; a single chip still wider than a line is truncated with an ellipsis.
  */
-export function participantLines(participants: readonly ParticipantState[], opts: { width: number; stale: boolean; mono: boolean; maxLines: number }): Line[] {
+export function participantLines(participants: readonly ParticipantState[], opts: { width: number; stale: boolean; project: ProjectView | null; mono: boolean; maxLines: number }): Line[] {
   if (participants.length === 0) return [[{ text: 'No agents yet · they appear here when they join', dim: true }]];
   const withBars = packChips(participants.map((p) => participantChip(p, { ...opts, bars: true })), opts.width, opts.maxLines);
   if (withBars.hidden === 0 && !withBars.truncated) return withBars.lines;

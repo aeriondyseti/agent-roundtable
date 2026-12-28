@@ -293,9 +293,9 @@ test('6.18 review: the smallest viewport still announces — the help pager keep
     assert.ok(rows.some((r) => /↓ \d+ more lines? · PgDn/.test(r)), `${layout}: the pager's marker survives the smallest viewport:\n${rows.join('\n')}`);
     cleanup();
   }
-  const tiny = sidePanelLines(many, [account], { width: 32, height: 2, stale: false, mono: false, now: Date.now(), humanName: 'Kevin' }).map((l) => l.map((s) => s.text).join(''));
+  const tiny = sidePanelLines(many, [account], { width: 32, height: 2, stale: false, project: null, mono: false, now: Date.now(), humanName: 'Kevin' }).map((l) => l.map((s) => s.text).join(''));
   assert.deepEqual(tiny, ['AGENTS · 10 · /who', '+ budgets · /layout top'], 'a 2-row panel says what it cannot show');
-  const asking = sidePanelLines([...many.slice(0, 9), { ...agent('asks'), activity: 'waiting_permission' as const }], [account], { width: 40, height: 2, stale: false, mono: false, now: Date.now(), humanName: 'Kevin' }).map((l) => l.map((s) => s.text).join(''));
+  const asking = sidePanelLines([...many.slice(0, 9), { ...agent('asks'), activity: 'waiting_permission' as const }], [account], { width: 40, height: 2, stale: false, project: null, mono: false, now: Date.now(), humanName: 'Kevin' }).map((l) => l.map((s) => s.text).join(''));
   assert.equal(asking[0], 'AGENTS · 10 · 1 need attention · /who', 'the attention count survives the tiny summary');
   // Cramped enough to fold: 12 rows, 30 columns, a banner and an error line.
   const src = new FakeRoomSource({ participants: [agent('astra')] });

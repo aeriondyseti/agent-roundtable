@@ -63,3 +63,17 @@ export function placeLabel(place: AgentPlace | null, branch: string | null): str
     }
   }
 }
+
+/** What the rows need to place an agent: the room's location as last read, and how its paths compare. */
+export interface ProjectView {
+  location: RoomLocation;
+  rules: PathRules;
+}
+
+/** The place label for one agent's row; null when there is nothing to add (see placeLabel) or no project is known. */
+export function rowPlace(ws: WorkspaceInfo | null | undefined, project: ProjectView | null): string | null {
+  if (project === null) return null;
+  const git = ws?.git ?? null;
+  const branch = git !== null && git.status === 'ok' && !git.detached ? git.branch : null;
+  return placeLabel(agentPlace(ws, project.location, project.rules), branch);
+}

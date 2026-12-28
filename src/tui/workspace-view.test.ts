@@ -11,7 +11,7 @@ const ws = (over: Partial<WorkspaceInfo> = {}): WorkspaceInfo => ({ model: 'clau
 const agent = (over: Partial<ParticipantState> = {}): ParticipantState => ({ name: 'claude', harness: 'claude', sessionId: 's', liveness: 'online', livenessCheckedAt: null, activity: 'busy', pending: 0, usage: null, ...over });
 
 test('chip adds model and branch*dirty (unique count, never the overlapping sum); unknown parts are omitted', () => {
-  assert.match(lineText(participantChip(agent({ workspace: ws() }), { stale: false, mono: false })), /● claude busy ctx — · opus-5-5 · sprint\/6\.7\*3$/);
+  assert.match(lineText(participantChip(agent({ workspace: ws() }), { stale: false, project: null, mono: false })), /● claude busy ctx — · opus-5-5 · sprint\/6\.7\*3$/);
   assert.equal(gitLabel(git({ dirty: 0 })), 'sprint/6.7', 'clean: no star');
   assert.equal(gitLabel(git({ detached: true, branch: null, dirty: 0 })), '@a1b2c3d4e5f6');
   assert.equal(gitLabel(git({ detached: true, branch: null })), '@a1b2c3d4e5f6*3');
@@ -19,7 +19,7 @@ test('chip adds model and branch*dirty (unique count, never the overlapping sum)
   assert.equal(gitLabel(git({ status: 'unavailable' })), 'git ?');
   assert.equal(gitLabel(null), null);
   assert.equal(shortModel('gpt-6-astra'), 'gpt-6-astra');
-  assert.doesNotMatch(lineText(participantChip(agent(), { stale: false, mono: false })), /·/, 'no workspace → nothing added');
+  assert.doesNotMatch(lineText(participantChip(agent(), { stale: false, project: null, mono: false })), /·/, 'no workspace → nothing added');
 });
 
 test('/who detail says the cwd and its source, worktree, branch and counts in words; unknowns are stated', () => {

@@ -6,6 +6,8 @@ import { Box, Text, useApp, usePaste, useWindowSize } from 'ink';
 import { roomAtLeave, type RoomAtLeave } from './parting.js';
 import type { RoomLocation } from '../contracts/workspace.js';
 import { roomLocationLines } from '../presentation/location.js';
+import path from 'node:path';
+import type { ProjectView } from './worktree-label.js';
 import type { MessageWithDeliveries, ParticipantState } from '../contracts/domain.js';
 import { RoomError, toErrorInfo } from '../contracts/errors.js';
 import type { RoomEvent } from '../contracts/ipc.js';
@@ -224,12 +226,28 @@ function Room({
   // Top bar (6.10, Kevin's mockup): AGENTS and BUDGETS as aligned, labelled grids; when a grid can't fit the width it
   // falls back to the wrapping chips / metric lines. Compact (explicit, never automatic): one line per section.
   const [topBar, setTopBar] = useState<TopBarMode>(initialTopBar);
+  // 014.06: the project's worktrees, to say which one each agent is in. Read at the start and again whenever the set
+  // of folders the agents work in changes (a new worktree usually arrives with an agent in it). null = not read: the
+  // rows then say nothing about it. A failed read also leaves null; /where reports such a failure when asked.
+  const [project, setProject] = useState<ProjectView | null>(null);
+  const folders = [...new Set(view.participants.map((p) => p.workspace?.cwd ?? ''))].sort().join('\n');
+  useEffect(() => {
+    if (readLocation === undefined) return;
+    let current = true;
+    readLocation().then(
+      (location) => current && setProject({ location, rules: path }),
+      () => current && setProject(null),
+    );
+    return () => {
+      current = false;
+    };
+  }, [readLocation, folders]);
   const topLines = useMemo((): Line[] => {
     if (showLeft || closed !== null) return []; // a closed room has nobody to show
-    const chips = (maxLines: number) => participantLines(view.participants, { width: colsTotal, stale, mono: t.mono, maxLines });
+    const chips = (maxLines: number) => participantLines(view.participants, { width: colsTotal, stale, project, mono: t.mono, maxLines });
     const usage = () => accountLines(view.accounts, { width: colsTotal, mono: t.mono, now: clock, disconnected: stale });
     const grid = topBar === 'compact' ? null : [
-      ...(agentGrid(view.participants, { width: colsTotal, stale, maxRows: TOP_BAR_AGENT_ROWS }) ?? chips(TOP_BAR_PARTICIPANT_LINES)),
+      ...(agentGrid(view.participants, { width: colsTotal, stale, project, maxRows: TOP_BAR_AGENT_ROWS }) ?? chips(TOP_BAR_PARTICIPANT_LINES)),
       ...(budgetGrid(view.accounts, { width: colsTotal, now: clock, disconnected: stale }) ?? usage()),
     ];
     // Height guard (like the width guard): the full grid never squeezes the conversation below a readable height; on a
@@ -243,7 +261,7 @@ function Room({
     const lines = gridFits ? grid : [...chips(topBar === 'compact' ? 1 : TOP_BAR_PARTICIPANT_LINES), ...usage()];
     if (layout === 'left') lines.push(fitLine([{ text: `Left panel needs a terminal ${leftPanelMinCols(panelWidth, panelBreakpoint)}+ columns wide; showing the top bar until then.`, dim: true, italic: true }], colsTotal));
     return lines;
-  }, [showLeft, closed, layout, topBar, overlay, rows, draftWanted, feedbackLines.length, suggestionRowsWanted, view.connection.state, view.notice, view.loaded, view.participants, view.accounts, colsTotal, stale, t.mono, clock, panelBreakpoint, panelWidth]);
+  }, [project, showLeft, closed, layout, topBar, overlay, rows, draftWanted, feedbackLines.length, suggestionRowsWanted, view.connection.state, view.notice, view.loaded, view.participants, view.accounts, colsTotal, stale, t.mono, clock, panelBreakpoint, panelWidth]);
   const convWidth = colsTotal - (showLeft ? panelWidth + 1 : 0) - 1;
   const saveGen = useRef(0);
   const switchLayout = (next: TuiLayout): Feedback => {
@@ -815,7 +833,7 @@ function Room({
       ))}
       <Text dimColor>{'─'.repeat(colsTotal)}</Text>
       <Box flexDirection="row" height={viewportHeight}>
-        {showLeft && <SidePanel view={view} width={panelWidth} height={viewportHeight} stale={stale} now={clock} humanName={humanName} />}
+        {showLeft && <SidePanel view={view} width={panelWidth} height={viewportHeight} stale={stale} project={project} now={clock} humanName={humanName} />}
         <Box flexDirection="column" width={convWidth} paddingLeft={1} justifyContent={overlay ? 'flex-start' : 'flex-end'} overflow="hidden">
           {pagerLines ? (
             <Box flexDirection="column" flexShrink={0}>
@@ -877,11 +895,11 @@ function Room({
 }
 
 /** The left panel: the side-panel line model in a fixed-width column with a rule on its right. */
-function SidePanel({ view, width, height, stale, now, humanName }: { view: RoomView; width: number; height: number; stale: boolean; now: number; humanName: string }) {
+function SidePanel({ view, width, height, stale, project, now, humanName }: { view: RoomView; width: number; height: number; stale: boolean; project: ProjectView | null; now: number; humanName: string }) {
   const t = useTheme();
   const lines = useMemo(
-    () => sidePanelLines(view.participants, view.accounts, { width: width - 2, height, stale, mono: t.mono, now, humanName }),
-    [view.participants, view.accounts, width, height, stale, t.mono, now, humanName],
+    () => sidePanelLines(view.participants, view.accounts, { width: width - 2, height, stale, project, mono: t.mono, now, humanName }),
+    [view.participants, view.accounts, width, height, stale, project, t.mono, now, humanName],
   );
   return (
     <Box flexDirection="column" width={width} height={height} borderStyle="single" borderTop={false} borderBottom={false} borderLeft={false} paddingRight={1} flexShrink={0}>
