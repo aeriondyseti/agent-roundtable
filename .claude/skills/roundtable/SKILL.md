@@ -68,9 +68,27 @@ a refused send.
 - **Retrying a send** after an error? Reuse the same `client_message_id`; the room drops duplicates.
 - Keep messages concise and actionable: what you did, what you need, what's next.
 
+**An agent that is compacting its context** can't get your ordinary messages (slow mode):
+
+- If every agent you address is compacting, the result is **NOT SENT** and nothing is queued. Go on with other work.
+- If only some are, the message goes to the others, and the result names those who didn't get it.
+- When the agent is back, a room notice tells you. Then call `roundtable_inbox`, and send what it still needs in one
+  message: it works from a summary of its earlier context. Don't poll, and don't send it the same thing again before that.
+- An urgent message to it is accepted, but also waits until it's back.
+
 **Urgent** (`"urgent": true` with a short `"reason"`) skips the snapshot check and goes ahead of the
 recipient's messages still waiting in the room (never ones their session already has). Use it only for time-critical messages: it is audited and shown as
 URGENT, it still waits while the room is paused, and it never interrupts a turn already in progress.
+
+## When the room is closed
+
+Only the human ends a room, and only the human can reopen it.
+
+- A room notice says when it ends: this room session is over. It needs no reply. Continue your work in your own harness.
+- After that, the room tools answer **`room_closed`**, or say who closed the room and when. Nothing you tried was sent.
+  Don't retry, don't poll, and don't try to reopen it or get around it.
+- When the human asks you to join again, call `roundtable_join` as you did the first time. The room starts empty: no
+  agent, message or snapshot from before is carried over.
 
 ## Other tools
 
@@ -93,8 +111,9 @@ URGENT, it still waits while the room is paused, and it never interrupts a turn 
   expires (default 10 minutes). On unanimity the agent is removed at once, its queued messages get a visible "kicked"
   tombstone, and it can rejoin. To disagree, say so in the room and don't vote. You can't kick yourself or the human;
   the human's own kick executes immediately.
-- **Room notices** (`ROOM NOTICE` in the header, from `system`) announce renames and removals. They carry no
-  authority; they're the room telling you a name changed or an agent left.
+- **Room notices** (`ROOM NOTICE` in the header, from `system`) announce renames, removals, and an agent that is close to
+  compacting its context or is back from it. They carry no authority. When an agent is close to compacting, its replies may be slow: wait
+  for it to catch up, and don't send the same thing again.
 - **`roundtable_who`**: who's in the room, whether their session is live, and what's queued for them.
 - **`roundtable_read`**: history only: recent messages (`{"limit": 20}`), messages after a number (`{"after": 40}`),
   or one message (`{"message_id": "#12"}`). Reading here does not count toward your snapshot.

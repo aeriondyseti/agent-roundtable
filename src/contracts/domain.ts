@@ -53,6 +53,8 @@ export type IdentitySource =
   | 'claude-env-verified' // CLI from a shell whose process chain is broken: CLAUDE_PID + session id, both verified
   | 'agy-mcp-meta' // MCP tools/call _meta["antigravity.google/conversation_id"] (agy), with agy as the server's parent
   | 'agy-env' // CLI: ANTIGRAVITY_CONVERSATION_ID, with agy as an ancestor of the shell
+  | 'claude-hook' // compaction hook: its input's session id is the live session that owns the hook's process (Claude)
+  | 'codex-hook' // compaction hook: its input's session id, with Codex as the nearest harness and no other thread in its environment
   | 'declared' // explicit --as fallback when detection is unavailable
   | 'tui' // the human's TUI
   | 'service'; // service-authored messages
@@ -120,6 +122,9 @@ export type SubmitEvidence =
 /** Why a recipient could not be attempted right now; the delivery stays queued (not an attempt failure). */
 export type UnavailableReason = 'offline' | 'rebind_needed';
 
+/** Why a queued delivery waits for its recipient: an adapter can't reach it, or it is compacting its context (013.02). */
+export type WaitingReason = UnavailableReason | 'compacting';
+
 export interface ErrorInfo {
   code: string;
   message: string;
@@ -153,15 +158,15 @@ export interface Delivery {
   /** Broker cancellation tombstone; absent on pre-M7 deliveries. */
   withdrawnAt?: string;
   /** Why a queued delivery was cancelled; absent on historical tombstones. */
-  withdrawalCause?: 'sender' | 'kick';
+  withdrawalCause?: 'sender' | 'kick' | 'session_end';
   /** Earliest native submission time for ordinary chat; persisted across restart. */
   notBefore?: string;
   burst?: { id:string; startedAt:string; holdMs:number; maxHoldMs:number };
   /** Room scheduling lane; absent on historical rows means normal. */
   priority?: 'normal' | 'urgent';
   held: boolean;
-  /** Set while the recipient is unreachable and the delivery waits (state stays `queued`). */
-  waiting: UnavailableReason | null;
+  /** Set while the delivery waits for its recipient (state stays `queued`). */
+  waiting: WaitingReason | null;
   /** When `replied`, the message that replied. */
   repliedBy: MessageId | null;
   /** Set when the room couldn't fit the full body in this harness's envelope and sent a reference. */
@@ -173,6 +178,13 @@ export interface Delivery {
 export type Liveness = 'online' | 'offline' | 'rebind_needed' | 'unknown';
 export type Activity = 'idle' | 'busy' | 'waiting_permission' | 'unknown';
 
+/** One automatic compaction, as a transcript recorded it: the context size just before it, and the model in use. */
+export interface CompactionSample {
+  at: string;
+  tokens: number;
+  model: string;
+}
+
 export interface UsageSnapshot {
   source: 'claude-transcript' | 'codex-token-count' | 'agy-transcript';
   status: 'ok' | 'stale' | 'unavailable';
@@ -181,8 +193,40 @@ export interface UsageSnapshot {
   /** Cumulative token counters, when the source reports them. Never inferred. */
   cumulative: { input: number; output: number; cacheRead: number; cacheWrite: number } | null;
   /** Current context occupancy, only when the source supports it; percent only with a known limit. */
-  context: { usedTokens: number; limitTokens: number | null; percent: number | null } | null;
+  context: {
+    usedTokens: number;
+    limitTokens: number | null;
+    percent: number | null;
+    /** The size at which this agent compacts, learned or configured (013.03); absent when it isn't known. */
+    compactsAt?: number;
+  } | null;
+  /** Compactions recorded in the transcript (013.03); absent when the source isn't read for them. */
+  compaction?: {
+    /** The model of the latest reading; absent when the transcript doesn't name it. */
+    model?: string;
+    /** When the latest compaction of any kind finished; null when none is recorded. */
+    lastAt: string | null;
+    /** The latest automatic ones, oldest first. Manual and idle ones are left out: they can happen at any size. */
+    recentAutomatic: CompactionSample[];
+  };
   reason?: string;
+}
+
+/** How a compaction ended: the harness's report, the record in its transcript, or the room's time limit (no end seen). */
+export interface CompactionEnd {
+  /** When that compaction was reported; absent when its start was missed. */
+  startedAt?: string;
+  at: string;
+  by: 'report' | 'transcript' | 'time_limit';
+}
+
+/** Whether an agent is compacting its context, from its harness's own hooks (013.01). */
+export interface CompactingState {
+  /** When the compaction in progress was reported; null when there is none; absent when it isn't known, because the
+   * latest one reached the time limit and no end has been seen since. */
+  since?: string | null;
+  /** How the latest one ended; absent when the room hasn't seen one end. */
+  ended?: CompactionEnd;
 }
 
 export interface ParticipantState extends ParticipantRegistration {
@@ -191,6 +235,8 @@ export interface ParticipantState extends ParticipantRegistration {
   liveness: Liveness;
   livenessCheckedAt: string | null;
   activity: Activity;
+  /** Absent when it isn't known: no hook of this session has reported (013.01). */
+  compacting?: CompactingState;
   /** Deliveries to this participant not yet settled (queued, including held/waiting). */
   pending: number;
   usage: UsageSnapshot | null;

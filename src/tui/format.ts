@@ -19,8 +19,21 @@ export interface Segment {
    * background). Text on it has no background of its own. See bars.ts surfaceStyle for how themes render it.
    */
   surface?: { kind: 'fill' | 'track'; color?: string };
+  /** Set when the text is cut from a longer one, so a copy gives back the original (012.01; selection.ts). */
+  source?: SegmentSource;
 }
 export type Line = Segment[];
+
+/**
+ * The text a segment was cut from. A copy takes it from here, so what drawing changed (wraps, gutters, collapsed spaces,
+ * tabs) isn't copied. Segments cut from the same text share one `body`.
+ */
+export interface SegmentSource {
+  body: { readonly text: string };
+  range: SourceRange;
+}
+/** Where a segment's characters from `from` up to `to` (UTF-16 units of its drawn text) are in the source text. */
+export type SourceRange = (from: number, to: number) => [start: number, end: number];
 
 export interface FormatContext {
   width: number;
@@ -59,8 +72,10 @@ export interface DeliveryMark {
 export function deliveryMark(d: Pick<Delivery, 'state' | 'held' | 'waiting'> & Partial<Pick<Delivery, 'withdrawalCause'>>): DeliveryMark {
   // M8: a delivery cancelled by a kick is a tombstone like a withdrawal, but says why (invariant 3).
   if (d.state === 'withdrawn' && d.withdrawalCause === 'kick') return { glyph: '⊘', color: 'gray', label: 'kicked' };
+  if (d.state === 'withdrawn' && d.withdrawalCause === 'session_end') return { glyph: '⊘', color: 'gray', label: 'room closed' };
   if (d.state === 'queued' && d.held) return { glyph: '⏸', color: 'yellow', label: 'held' };
   if (d.state === 'queued' && d.waiting === 'offline') return { glyph: '⋯', color: 'yellow', label: 'offline' };
+  if (d.state === 'queued' && d.waiting === 'compacting') return { glyph: '⋯', color: 'yellow', label: 'compacting' };
   if (d.state === 'queued' && d.waiting === 'rebind_needed') return { glyph: '⚠', color: 'yellow', label: 'rebind needed' };
   switch (d.state) {
     case 'withdrawn':
@@ -94,6 +109,11 @@ export const DELIVERY_LEGEND: readonly DeliveryMark[] = [
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
+/** The characters a reader sees, each kept whole (joined emoji, combining marks). */
+export function splitGraphemes(text: string): string[] {
+  return Array.from(graphemes.segment(text), (s) => s.segment);
+}
+
 /** Terminal columns a string occupies. */
 export function cols(s: string): number {
   return stringWidth(s);
@@ -115,41 +135,99 @@ export function sanitize(text: string): string {
 
 /** Word-wrap to `width` columns, preserving blank lines and hard-splitting words longer than a line. */
 export function wrapText(text: string, width: number): string[] {
+  const clean = sanitize(text.replace(/\r\n?/g, '\n'));
+  return wrapRows(clean, 0, clean.length, width).map((r) => r.text);
+}
+
+/** `text` word-wrapped to `width` columns, `indent` included. A copy gives it back without the indent and the wraps. */
+export function wrapLines(text: string, opts: { width: number; indent: string; style: Omit<Segment, 'text'> }): Line[] {
+  const body = { text: sanitize(text.replace(/\r\n?/g, '\n')) };
+  return wrapRows(body.text, 0, body.text.length, opts.width - cols(opts.indent)).map((row) => [
+    { text: opts.indent },
+    { ...opts.style, text: row.text, source: { body, range: row.range } },
+  ]);
+}
+
+/** `wrapText` over one part of an already sanitized text; each row also knows where its characters are in that text. */
+function wrapRows(text: string, from: number, to: number, width: number): Array<{ text: string; range: SourceRange }> {
   const w = Math.max(1, width);
-  const out: string[] = [];
-  for (const raw of sanitize(text.replace(/\r\n?/g, '\n').replace(/\t/g, '  ')).split('\n')) {
+  const out: Array<{ text: string; range: SourceRange }> = [];
+  let at = from; // where the current line starts
+  for (const raw of text.slice(from, to).split('\n')) {
+    const lineAt = at;
+    at += raw.length + 1;
     if (raw.trim() === '') {
-      out.push(' ');
+      out.push({ text: ' ', range: () => [lineAt, lineAt + raw.length] });
       continue;
     }
     let line = '';
-    for (const word of raw.split(/( +)/)) {
-      if (word === '') continue;
-      if (/^ +$/.test(word)) {
+    let start = lineAt; // where the row's first character is
+    const add = (piece: string, index: number) => {
+      if (line === '') start = index;
+      line += piece;
+    };
+    const flush = () => {
+      const drawn = line.trimEnd();
+      out.push({ text: drawn, range: proseRange(text, start, drawn) });
+      line = '';
+    };
+    for (const { 0: word, index } of raw.matchAll(/[ \t]+|[^ \t]+/g)) {
+      if (isBlank(word[0])) {
         if (line !== '' && cols(line) + 1 <= w) line += ' ';
         continue;
       }
       if (cols(line) + cols(word) <= w) {
-        line += word;
+        add(word, lineAt + index);
         continue;
       }
       if (line.trimEnd() !== '' && cols(word) <= w) {
-        out.push(line.trimEnd());
-        line = word;
+        flush();
+        add(word, lineAt + index);
         continue;
       }
       // Hard-split a word longer than the line, by grapheme so nothing is cut mid-character.
-      for (const { segment } of graphemes.segment(word)) {
-        if (cols(line) + cols(segment) > w && line !== '') {
-          out.push(line.trimEnd());
-          line = '';
-        }
-        line += segment;
+      for (const { segment, index: i } of graphemes.segment(word)) {
+        if (cols(line) + cols(segment) > w && line !== '') flush();
+        add(segment, lineAt + index + i);
       }
     }
-    out.push(line.trimEnd());
+    flush();
   }
   return out;
+}
+
+const isBlank = (ch: string | undefined): boolean => ch === ' ' || ch === '\t';
+
+/** A wrapped row of prose that starts at `start`: every run of spaces and tabs was drawn as one space, or dropped. */
+function proseRange(text: string, start: number, drawn: string): SourceRange {
+  return (from, to) => {
+    let first = start;
+    let p = start;
+    for (let i = 0; i < to; i++) {
+      const space = drawn[i] === ' ';
+      if (!space) while (isBlank(text[p])) p++;
+      if (i === from) first = p;
+      if (i === to - 1) return [first, p + 1];
+      p++;
+      if (space) while (isBlank(text[p])) p++;
+    }
+    return [first, first];
+  };
+}
+
+/** A hard-wrapped row of code, `skip` drawn characters into the line at `lineAt`: only tabs changed, into two spaces. */
+function codeRange(text: string, lineAt: number, skip: number): SourceRange {
+  return (from, to) => {
+    let first = lineAt;
+    let drawn = 0;
+    for (let p = lineAt; p < text.length; p++) {
+      const width = text[p] === '\t' ? 2 : 1;
+      if (drawn <= skip + from) first = p;
+      drawn += width;
+      if (drawn >= skip + to) return [first, p + 1];
+    }
+    return [first, text.length];
+  };
 }
 
 export function formatTime(iso: string): string {
@@ -303,38 +381,54 @@ function closesFence(line: string, open: { ch: string; len: number }): boolean {
 export function bodyLines(body: string, width: number, style: Segment = { text: '' }): Line[] {
   const out: Line[] = [];
   const text = body.replace(/\r\n?/g, '\n');
-  let prose: string[] = [];
-  const flushProse = () => {
-    if (prose.length) for (const t of wrapText(prose.join('\n'), width - INDENT.length)) out.push([{ text: INDENT }, { ...style, text: t }]);
-    prose = [];
+  // Sanitizing replaces characters one for one, so a position in `text` is the same position in `clean`.
+  const clean = { text: sanitize(text) };
+  let proseFrom: number | null = null;
+  const flushProse = (to: number) => {
+    if (proseFrom !== null) for (const row of wrapRows(clean.text, proseFrom, to, width - INDENT.length)) out.push([{ text: INDENT }, { ...style, text: row.text, source: { body: clean, range: row.range } }]);
+    proseFrom = null;
   };
   let fence: { ch: string; len: number } | null = null;
+  let next = 0;
   for (const raw of text.split('\n')) {
+    const at = next;
+    next += raw.length + 1;
+    const wholeLine: SegmentSource = { body: clean, range: () => [at, at + raw.length] };
     const open: ReturnType<typeof openFence> = fence === null ? openFence(raw) : null;
     if (open) {
-      flushProse();
+      flushProse(at - 1);
       fence = open;
       // The whole info string is shown (wrapped, never dropped — invariant 9).
-      hardWrap(sanitize(open.info || 'code'), width - INDENT.length - 2).forEach((part, i) =>
-        out.push([{ text: INDENT }, { text: `${i === 0 ? '┌' : ' '} ${part}`, dim: true }]),
-      );
+      const infoAt = at + raw.trimEnd().length - open.info.length;
+      let drawn = 0;
+      hardWrap(sanitize(open.info || 'code'), width - INDENT.length - 2).forEach((part, i) => {
+        const partAt = infoAt + drawn;
+        // The ┌ stands for the fence's own characters; after it the info string is the message's, character by character.
+        const range: SourceRange = (from, to) => [i === 0 && from === 0 ? at : partAt + Math.max(0, from - 2), partAt + Math.max(0, to - 2)];
+        out.push([{ text: INDENT }, { text: `${i === 0 ? '┌' : ' '} ${part}`, dim: true, source: open.info ? { body: clean, range } : wholeLine }]);
+        drawn += part.length;
+      });
       continue;
     }
     if (fence !== null) {
       if (closesFence(raw, fence)) {
-        out.push([{ text: INDENT }, { text: '└', dim: true }]);
+        out.push([{ text: INDENT }, { text: '└', dim: true, source: wholeLine }]);
         fence = null;
         continue;
       }
+      let drawn = 0;
       for (const chunk of hardWrap(sanitize(raw.replace(/\t/g, '  ')), width - INDENT.length - 2)) {
-        out.push([{ text: INDENT }, { text: '│ ', dim: true }, { text: chunk }]);
+        const source = raw === '' ? wholeLine : { body: clean, range: codeRange(clean.text, at, drawn) };
+        out.push([{ text: INDENT }, { text: '│ ', dim: true }, { text: chunk, source }]);
+        drawn += chunk.length;
       }
       continue;
     }
-    prose.push(raw);
+    proseFrom ??= at;
   }
-  flushProse();
-  if (fence !== null) out.push([{ text: INDENT }, { text: '└', dim: true }]);
+  flushProse(text.length);
+  // Nothing in the message closes this block, so there is nothing to copy for its end.
+  if (fence !== null) out.push([{ text: INDENT }, { text: '└', dim: true, source: { body: clean, range: () => [text.length, text.length] } }]);
   return out;
 }
 
@@ -389,6 +483,13 @@ export function usageLabel(usage: UsageSnapshot | null): { text: string; color?:
   return color ? { text, color, dim: false } : { text, dim: true };
 }
 
+/** Where this agent compacts, for `/who`: the size, or that it isn't known. null when there is nothing to say. */
+export function compactionLabel(usage: UsageSnapshot | null): string | null {
+  if (!usage?.context || usage.status === 'unavailable') return null;
+  const at = usage.context.compactsAt;
+  return at === undefined ? 'compaction size unknown' : `compacts near ${compactTokens(at)}`;
+}
+
 /** Header summary: how many agents, and anything that needs the human's attention. */
 export function participantsSummary(participants: readonly ParticipantState[]): Array<{ text: string; color?: string }> {
   const parts: Array<{ text: string; color?: string }> = [{ text: participants.length === 1 ? '1 agent' : `${participants.length} agents` }];
@@ -401,12 +502,26 @@ export function participantsSummary(participants: readonly ParticipantState[]): 
   return parts;
 }
 
-/** All conversation lines, with a blank separator between messages. */
-export function conversationLines(items: readonly MessageWithDeliveries[], ctx: FormatContext): Line[] {
-  const out: Line[] = [];
+/**
+ * All conversation lines, with a blank separator between messages. `keys` names each line by its message and its place
+ * in it, so a highlight stays on its text when lines are added around it.
+ */
+export function conversationRows(items: readonly MessageWithDeliveries[], ctx: FormatContext): { lines: Line[]; keys: string[] } {
+  const lines: Line[] = [];
+  const keys: string[] = [];
   items.forEach((item, i) => {
-    if (i > 0) out.push([{ text: ' ' }]); // a space: Ink collapses empty Text to zero height
-    out.push(...messageLines(item, ctx));
+    if (i > 0) {
+      lines.push([{ text: ' ' }]); // a space: Ink collapses empty Text to zero height
+      keys.push(`${item.message.id}/before`);
+    }
+    messageLines(item, ctx).forEach((line, n) => {
+      lines.push(line);
+      keys.push(`${item.message.id}/${n}`);
+    });
   });
-  return out;
+  return { lines, keys };
+}
+
+export function conversationLines(items: readonly MessageWithDeliveries[], ctx: FormatContext): Line[] {
+  return conversationRows(items, ctx).lines;
 }

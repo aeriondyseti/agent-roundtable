@@ -11,6 +11,7 @@ import type {
 } from '../contracts/domain.js';
 import { HUMAN } from '../contracts/domain.js';
 import type { Method, Params, Result, RoomEvent } from '../contracts/ipc.js';
+import type { EndCheck, EndRoomOutcome, PairingSession } from '../contracts/session.js';
 import type { ActivityItem, ActivityPage, ActivityStreamId } from '../contracts/activity.js';
 import type { AccountUsage } from '../contracts/account.js';
 import type { DeliverySettings, RoomSettingsView } from '../contracts/settings.js';
@@ -23,6 +24,8 @@ export class FakeRoomSource implements RoomSource {
   private items: MessageWithDeliveries[] = [];
   private participants: ParticipantState[] = [];
   private room: RoomState = { paused: false, pausedAt: null, stopRequestId: null };
+  private session: PairingSession;
+  private lastSeq = 0;
   private eventListeners = new Set<Listener<RoomEvent>>();
   private statusListeners = new Set<Listener<ConnectionStatus>>();
   private current: ConnectionStatus = { state: 'connected' };
@@ -33,7 +36,7 @@ export class FakeRoomSource implements RoomSource {
 
   private accounts: AccountUsage[] | null = null;
   /** 7.6 room settings; tests may replace it (e.g. to mark a key as set by the environment). */
-  settings: RoomSettingsView = { defaults: { deliveryHoldMs: 500, batchHeld: true, batchMaxHoldMs: 2000 }, configured: { deliveryHoldMs: 500, batchHeld: true, batchMaxHoldMs: 2000 }, effective: { deliveryHoldMs: 500, batchHeld: true, batchMaxHoldMs: 2000 }, overridden: [] };
+  settings: RoomSettingsView = { defaults: { deliveryHoldMs: 500, batchHeld: true, batchMaxHoldMs: 2000, compactionWarningPercent: 90 }, configured: { deliveryHoldMs: 500, batchHeld: true, batchMaxHoldMs: 2000, compactionWarningPercent: 90 }, effective: { deliveryHoldMs: 500, batchHeld: true, batchMaxHoldMs: 2000, compactionWarningPercent: 90 }, overridden: [] };
 
   /** Subscription usage the fake `who` reports; `announce` also emits `account.updated` for each (as the service would). */
   setAccounts(accounts: AccountUsage[], announce = false): void {
@@ -60,6 +63,11 @@ export class FakeRoomSource implements RoomSource {
     this.roomLabel = options.roomLabel ?? 'demo room';
     this.participants = options.participants ?? [];
     this.clock = options.startAt ?? Date.parse('2026-09-28T09:00:00.000Z');
+    this.session = this.newSession(1);
+  }
+
+  private newSession(seq: number): PairingSession {
+    return { seq, id: `ps-${seq}`, startedAt: new Date(this.clock).toISOString(), endRequestedAt: null, endedAt: null, endedBy: null };
   }
 
   status(): ConnectionStatus {
@@ -92,7 +100,7 @@ export class FakeRoomSource implements RoomSource {
     const agents = this.participants.map((p) => p.name);
     const recipients = to === 'all' ? agents.filter((n) => n !== from) : to;
     this.clock += 45_000;
-    const seq = this.items.length + 1;
+    const seq = ++this.lastSeq;
     const message: RoomMessage = {
       id: `m${seq}`,
       seq,
@@ -145,7 +153,7 @@ export class FakeRoomSource implements RoomSource {
       case 'subscribe':
         return { subscribed: true, lastSeq: this.items.length };
       case 'who':
-        return { participants: this.participants.map((p) => ({ ...p })), room: { ...this.room }, ...(this.accounts ? { accounts: structuredClone(this.accounts) } : {}) };
+        return { participants: this.participants.map((p) => ({ ...p })), room: { ...this.room }, session: { ...this.session }, ...(this.accounts ? { accounts: structuredClone(this.accounts) } : {}) };
       case 'read': {
         const p = params as Params<'read'>;
         const after = p.afterSeq ?? null;
@@ -153,7 +161,30 @@ export class FakeRoomSource implements RoomSource {
         const matching = after === null ? this.items.slice(-limit) : this.items.filter((i) => i.message.seq > after).slice(0, limit);
         return { items: structuredClone(matching), lastSeq: this.items.length, hasMore: false };
       }
+      case 'end_check': {
+        const state = (p: ParticipantState) => (p.liveness === 'offline' ? 'settled' : p.compacting?.since ? 'compacting' : p.activity === 'idle' ? 'settled' : p.activity);
+        return { session: { ...this.session }, agents: this.participants.map((p) => ({ name: p.name, state: state(p) })), undelivered: this.participants.reduce((sum, p) => sum + p.pending, 0) } satisfies EndCheck;
+      }
+      case 'end_room': {
+        const now = new Date(this.clock).toISOString();
+        this.session = { ...this.session, endRequestedAt: now, endedAt: now, endedBy: 'human' };
+        const removed = this.participants.map((x) => x.name);
+        const cancelled = this.items.flatMap((i) => i.deliveries).filter((d) => d.state === 'queued').length;
+        this.items = [];
+        this.participants = [];
+        this.emit({ type: 'session.updated', session: { ...this.session } });
+        return { session: { ...this.session }, removed, cancelled, uncertain: 0, farewells: removed.map((name) => ({ name, state: 'submitted' })) } satisfies EndRoomOutcome;
+      }
+      case 'reopen_room': {
+        const opened = this.session.endedAt !== null;
+        if (opened) {
+          this.session = this.newSession(this.session.seq + 1);
+          this.emit({ type: 'session.updated', session: { ...this.session } });
+        }
+        return { session: { ...this.session }, opened };
+      }
       case 'send': {
+        if (this.session.endedAt !== null) throw new RoomError('room_closed', 'This room is closed.', 'Use /reopen.');
         const p = params as Params<'send'>;
         const from = p.caller.kind === 'human' ? HUMAN : (p.caller.declaredName ?? 'agent');
         const to = p.to === null || p.to.length === 0 || p.to.includes('all') ? 'all' : p.to;

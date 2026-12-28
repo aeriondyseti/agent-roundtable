@@ -124,6 +124,12 @@ export async function removeRegistryParticipant(root: string, name: string, expe
     return registry;
   });
 }
+/** The end of a room (ADR-0024): everyone leaves at once. Repeating it changes nothing. */
+export async function clearRegistry(root: string, options: RegistryOptions = {}): Promise<void> {
+  await locked(root, options, async () => {
+    if (Object.keys(await readRegistry(root)).length) await writeRegistry(root, Object.create(null) as Registry);
+  });
+}
 /** Explicit, backed-up migration; never interprets embedded send commands. */
 export async function migrateLegacyRegistry(root: string, options: RegistryOptions = {}): Promise<Registry> {
   return locked(root, options, async () => {

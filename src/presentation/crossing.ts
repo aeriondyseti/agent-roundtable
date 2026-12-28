@@ -71,10 +71,11 @@ export function inboxPageText(page: InboxReviewPage, surface: Surface = 'mcp'): 
   return lines.join('\n');
 }
 
-const NOT_SENT_HEAD: Record<Extract<GuardedSendOutcome, { status: 'not_sent' }>['reason'], string> = {
+const NOT_SENT_HEAD: Record<Extract<GuardedSendOutcome, { status: 'not_sent' }>['reason'], string | null> = {
   snapshot_required: 'NOT SENT: no snapshot was given. Nothing was queued.',
   snapshot_stale: 'NOT SENT: messages addressed to you arrived that your snapshot does not cover. Nothing was queued.',
   snapshot_invalid: 'NOT SENT: that snapshot is not valid for you here (another session or room, or malformed). Nothing was queued.',
+  recipients_compacting: null, // the room's guidance says it
 };
 
 /**
@@ -83,16 +84,26 @@ const NOT_SENT_HEAD: Record<Extract<GuardedSendOutcome, { status: 'not_sent' }>[
  */
 export function guardedSendText(outcome: GuardedSendOutcome, surface: Surface = 'mcp'): string {
   if (outcome.status === 'sent') {
-    if (outcome.guard !== 'urgent') return '';
+    const away = outcome.result.message.crossing?.compacting ?? [];
+    const missed = away.length
+      ? `NOT sent to ${away.join(', ')}: compacting, and nothing is queued for ${away.length === 1 ? 'that agent' : 'those agents'}. ` +
+        'The room sends you a notice when an agent is back; catch it up then.'
+      : '';
+    if (outcome.guard !== 'urgent') return missed;
     const over =
       outcome.newSinceSnapshot === null
         ? 'an unknown number of messages (no valid snapshot was given)'
         : `${outcome.newSinceSnapshot} message(s) not covered by your snapshot`;
     return `Sent URGENT over ${over}. Read your inbox (${HINT[surface].inbox}) before your next ordinary send.`;
   }
-  const lines = [NOT_SENT_HEAD[outcome.reason]];
+  const head = NOT_SENT_HEAD[outcome.reason];
+  const lines = head === null ? [] : [head];
   if (outcome.guidance.trim()) lines.push(outcome.guidance.trim());
   lines.push('', inboxPageText(outcome.inbox, surface), '');
+  if (outcome.reason === 'recipients_compacting') {
+    lines.push(`Next: go on with other work. After that notice, call ${HINT[surface].inbox} with this snapshot, then send again with the snapshot it returns and ${HINT[surface].revises(outcome.attemptId)}.`);
+    return lines.join('\n');
+  }
   lines.push(
     outcome.inbox.hasMore
       ? `Next: finish reading with ${HINT[surface].inbox}, then send again with the final snapshot and ${HINT[surface].revises(outcome.attemptId)}.`

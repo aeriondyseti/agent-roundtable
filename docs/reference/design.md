@@ -29,9 +29,23 @@ In:
   A full message envelope; oversized messages get a bounded preview plus a `roundtable read <id>` reference.
 - **Agent access:** MCP tools (preferred) and a CLI fallback, with per-call caller identity.
 - **Ink TUI in its own pane:** room messages, broadcast by default and `@name` to target; participant state, usage
-  and workspace; per-recipient delivery detail; `/pause` and `/resume`; the activity view of each agent's tool calls.
+  and workspace; per-recipient delivery detail; `/pause` and `/resume`; `/end` and `/reopen`; the activity view of each agent's tool calls.
 - **Read-only observers:** Claude JSONL `usage` and Codex `token_count`, subscription usage per account, workspace
-  (model, cwd, git), transcripts for the activity view.
+  (model, cwd, git), transcripts for the activity view, and the compactions that both transcripts record.
+- **Compaction warning:** one notice to the others when an agent nears the context size at which it compacts; the size
+  is learned from recorded compactions, never from the model's limit.
+- **Compacting state:** `roundtable compaction-hook`, run by the harness's own `PreCompact` and `PostCompact` hooks, reports
+  the start and the end. A missing end is settled by the transcript's record, or by a time limit (three minutes). A session
+  that has never reported is unknown.
+- **Slow mode:** while an agent compacts, an ordinary agent message to it is refused (`recipients_compacting`), or goes to
+  the other recipients only and names who missed it. The dispatcher holds everything else for that agent (Kevin's and urgent
+  messages, notices, what was queued before) by asking whether it is compacting, with no hold flag of its own, so pause and
+  restarts don't interfere. The end is saved together with the release and with one notice to the others. The wait is limited
+  to three minutes, because the longest of 107 Claude Code compactions measured in December 2026 took 161 seconds. If the agent joins
+  again from a new session meanwhile, its compaction is dropped and the notice says so; what waited for the old session then
+  needs a new message.
+- **Ending a room:** Kevin ends it and reopens it, from the TUI or the CLI. A closed room says so wherever somebody looks, and earlier
+  sessions stay readable (`sessions`, and `read` with a session's number).
 - **Onboarding:** a `/roundtable` skill for Claude (`.claude/skills/roundtable/SKILL.md`) and the Room section of `AGENTS.md`
   for Codex and agy, plus the install recipe in `operations.md`.
 
@@ -49,8 +63,8 @@ Versions (semver, see `AGENTS.md`) are measured against these surfaces; breaking
 
 - **The MCP tools** agents call: `roundtable_join`, `roundtable_send`, `roundtable_read`, `roundtable_who`, `roundtable_inbox`, `roundtable_withdraw`,
   `roundtable_rename` and `roundtable_kick`, with their parameters and results (`src/mcp/server.ts`).
-- **The `roundtable` CLI:** its commands, flags, `--json` output and exit codes (2 input error, 3 service error, 4 guard
-  refused or nothing withdrawn, ADR-0014) (`src/cli/commands.ts`).
+- **The `roundtable` CLI:** its commands, flags, `--json` output and exit codes (2 input error, 3 service error, 4 agent send
+  not sent, by the guard or because every agent it is for is compacting, or nothing withdrawn, ADR-0014) (`src/cli/commands.ts`).
 - **The native envelope** an agent receives: the first-line room header and its fields (`src/core/dispatch/envelope.ts`).
 - **Stored data:** the `session.toml` registry format, and the room's `.roundtable/` data (the SQLite ledger schema,
   `settings.json`, `tui.json`), which a newer service must open or migrate.
@@ -95,6 +109,29 @@ Key design choices:
      tombstone), and an independent `held` flag.
    - `submitted` records its evidence kind (Codex queue id, Claude pipe write, or agy `agentapi send-message` with
      the recipient conversation agy echoed).
+   - Every message belongs to one pairing session (ADR-0024), and its deliveries with it. At most one session is open.
+     Reads, replay, inbox coverage, snapshots, dedup and the dispatcher's queue see the open session only; message
+     order numbers keep rising across sessions.
+   - An end is refused (`agents_not_settled`) while an agent is seen working, waiting for an approval or compacting. The
+     service asks each adapter at that moment, for at most `endCheckMs` and outside the request queue, so that a compaction
+     reported meanwhile counts. Nothing is delivered until the end is decided, and an agent that joins meanwhile is
+     asked too. An agent that is offline, or that can't be read, doesn't hold the end: otherwise one unreadable session would
+     keep a room open for good. There is no way to force an end; a kick removes an agent that never settles. `end_check` gives
+     the same answer without ending anything, for the question that the TUI and the CLI ask first. An end that is already
+     decided isn't checked again.
+   - An end (`end_room`) is saved as an intent first, so a crash or a failure partway is finished later by repeating its
+     steps: send each agent one farewell, and nothing else, for at most `endFarewellMs`; wait for attempts under way;
+     clear the registry; then, in one transaction, cancel what is left (`session_end`), clear the operational rows and
+     close the session. What waited for another try after an uncertain one ends as `uncertain`: it may have arrived. An
+     agent that can't be reached in that time gets no farewell, and the outcome says so. An end names the
+     session it ends, and repeating it returns the first outcome. The saved compaction sizes are the only observations that
+     outlive a session.
+   - `who` and the `session.updated` event carry the latest session: its `endRequestedAt` says that the room is closing, its
+     `endedAt` that it is closed.
+   - The service that ended a room stops. One started in a closed room, by somebody who looks, runs no delivery and no
+     monitoring, and stops when no client has been connected for `closedRoomIdleMs`. `reopen_room` opens a new session
+     in it. The same service never reopens the room that it ended, so a TUI reconnects in between.
+   - Reading another session than the open one takes its number (`read` with `session`). Nothing else does.
 4. **Caller identity is derived, never trusted from input.**
    - Codex MCP: `params._meta.threadId` on each call.
    - Claude MCP: the parent pid's `~/.claude/sessions` entry, with `CLAUDE_CODE_SESSION_ID` as a cross-check.
@@ -152,6 +189,50 @@ The bar:
 
 Tests assert bars through the monochrome rendering, plus rendered colour and mono frames: `src/tui/topbar.test.ts`,
 `src/tui/topgrid.test.tsx`, `src/tui/layout.test.tsx`.
+
+## Compaction: what the harnesses report
+
+Probed on 2026-12-18 with Claude Code 2.1.353 and Codex 0.179.0. `scripts/acceptance/smoke-compaction.mjs` checks the hooks
+again, for example after a harness update.
+
+- Both harnesses run `PreCompact` before a compaction and `PostCompact` after it, automatic or manual. The transcript records
+  it only when it's over, moments before `PostCompact`, so either can show the end first, and only the first counts. A
+  cancelled compaction reports no end.
+- A subagent's compaction runs the same hooks with the parent's `session_id` and its own `agent_id`, so a report with an
+  `agent_id` is ignored.
+- A Codex hook process has no `CODEX_THREAD_ID`; the session comes from the hook's input, and the harness from the process's
+  ancestry.
+- A hook's output matters: in Claude Code, exit code 2 blocks the compaction and stdout becomes instructions for the summary;
+  in Codex, `continue: false` on stdout stops it. The command therefore always exits with 0 and prints nothing.
+- The size at which an agent compacts depends on the model and on settings, and differs between sessions of one model (368,000
+  and 968,000 tokens for Opus 5.5). The room takes the largest of the last three, and a session's own count before its model's.
+- Manual compactions say nothing about that size. Neither do those of an idle session, which Claude Code can compact far below
+  it; `compactionIdleMs` tells those apart.
+- agy 1.6.0 has no compaction hook.
+
+## The TUI's mouse
+
+With `ROUNDTABLE_TUI_MOUSE` on, the terminal reports presses, drags, releases and the wheel to the TUI, which then does
+the highlighting itself, because the terminal's own selection takes the TUI's wraps and the side panel with the text.
+Kevin chose this on 2026-12-18 over Windows Terminal's `copyOnSelect` setting, knowing that the terminal's own selection
+then needs Shift+drag in the TUI.
+
+- Reports arrive among the typed keys. `mouse.ts` takes them out, and `useKeys` is the only place keys are read, so no
+  key handler sees one. The exception is a report cut right after its first byte in a terminal without the Kitty keyboard
+  protocol: that byte is the Esc key's, and acts as it.
+- A selection is a range over the line model, not over the screen (`selection.ts`). Each row cut from a message knows
+  where its characters are in the message (`Segment.source`), so a copy is the message's own text: no wraps, gutters or
+  collapsed spaces. Control characters copy as the visible symbols they are drawn as.
+- While the button is down the view stays where it is, so a new message moves nothing under the mouse. A
+  wheel step ends the drag, so a release that got lost can't hold the view.
+- An overlay hands over the rows it has on screen (`overlay.ts`), and the same selection draws and copies them. During a
+  drag it is drawn as it was pressed, and the status line says that the view is held. Every line must be drawn as
+  exactly one row, or the rows under it aren't where the mouse is.
+- The copy goes to the terminal as an OSC 52 sequence, with no system command as a fallback, so it is never written
+  twice. A terminal doesn't confirm the write, so the status line says "sent".
+- The frame is as tall as the window, so window cells are frame cells and the alternate screen isn't needed.
+- The TUI turns mouse reports off on every way out, with raw mode on, because the Windows system console host drops the
+  sequence otherwise. Any terminal mode it turns on needs the same.
 
 ## What is built
 

@@ -23,10 +23,18 @@ const IDENTITY_SOURCES: Record<Harness, readonly IdentitySource[]> = {
   codex: ['codex-env', 'codex-mcp-meta'],
   agy: ['agy-env', 'agy-mcp-meta'],
 };
-export function nativeEvidence(value: unknown): NativeEvidence {
+/** A compaction hook's own evidence (013.01). It counts for a compaction report only, never for a call or a message. */
+const HOOK_SOURCES: Record<Harness, readonly IdentitySource[]> = {
+  claude: ['claude-hook'],
+  codex: ['codex-hook'],
+  agy: [], // agy has no compaction hook
+};
+export function nativeEvidence(value: unknown): NativeEvidence { return evidence(value, IDENTITY_SOURCES); }
+export function hookEvidence(value: unknown): NativeEvidence { return evidence(value, HOOK_SOURCES); }
+function evidence(value: unknown, accepted: Record<Harness, readonly IdentitySource[]>): NativeEvidence {
   const obj = record(value);
   if (!isHarness(obj.harness) || typeof obj.sessionId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(obj.sessionId)) throw new RoomError('bad_request','Native identity needs a supported harness and session UUID.');
-  if (!(IDENTITY_SOURCES[obj.harness] as readonly string[]).includes(String(obj.source))) throw new RoomError('bad_request','Identity source does not match the harness.');
+  if (!(accepted[obj.harness] as readonly string[]).includes(String(obj.source))) throw new RoomError('bad_request','Identity source does not match the harness.');
   return { harness:obj.harness,sessionId:obj.sessionId.toLowerCase(),source:obj.source as NativeEvidence['source'] };
 }
 export function requireHuman(caller: unknown, client: ClientKind): void {

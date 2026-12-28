@@ -81,6 +81,27 @@ export interface RoomConfig {
    * listed keeps `limitTokens: null` (no percentage). Override with ROUNDTABLE_CONTEXT_LIMITS="model=tokens,model=tokens".
    */
   contextLimits: Readonly<Record<string, number>>;
+  /**
+   * Context sizes at which a model compacts, by model id; they win over the sizes the room learns from transcripts.
+   * Set with ROUNDTABLE_COMPACTION_SIZES="model=tokens,model=tokens".
+   */
+  compactionSizes: Readonly<Record<string, number>>;
+  /**
+   * 013.03: an automatic compaction this long after the last context reading is one the harness made because the agent
+   * sat idle (Claude Code does after about 54 minutes), below its usual size, so the room doesn't learn from it.
+   */
+  compactionIdleMs: number;
+  /** 013.01: a reported compaction whose end nobody observes is settled after this long (the longest measured took 161 s). */
+  compactionLimitMs: number;
+  /** How long an end waits to learn what each agent is doing; one that can't be read in time counts as unknown (011.04).
+   * Longer than every adapter's own time limit, so that the adapter can still say what it knows. */
+  endCheckMs: number;
+  /** How long the end of a room waits for the farewell notices. An attempt that is under way is always waited for (011.02). */
+  endFarewellMs: number;
+  /** A service of a closed room stops after no client has been connected for this long (011.02). */
+  closedRoomIdleMs: number;
+  /** 013.01: `roundtable compaction-hook` gives up after this long, because the harness waits for it. */
+  compactionHookTimeoutMs: number;
   /** TUI: default layout, 'top' (top bar) or 'left' (side panel); a choice saved with /layout wins over it. */
   tuiLayout: string;
   /** TUI: left panel width in columns. */
@@ -89,6 +110,12 @@ export interface RoomConfig {
   tuiPanelBreakpoint: number;
   /** TUI: the most rows the composer grows to before it scrolls (always bounded by the terminal's free rows). */
   tuiComposerMaxRows: number;
+  /** TUI: the longest wait at startup for the terminal to say whether it has the Kitty keyboard protocol. */
+  tuiKeyboardQueryMs: number;
+  /** TUI: 'on' to copy text by highlighting it and scroll with the wheel; 'off' leaves the mouse to the terminal. */
+  tuiMouse: string;
+  /** TUI: rows one step of the mouse wheel scrolls. */
+  tuiWheelRows: number;
   /** TUI: messages loaded on first connect. */
   tuiHistoryLimit: number;
   /** TUI: max pages read when catching up after a reconnect (beyond it, a notice says history may be missing). */
@@ -168,10 +195,20 @@ export const DEFAULT_CONFIG: Readonly<RoomConfig> = Object.freeze({
   usageStaleMs: 15 * 60_000,
   // Source: Kevin, 2026-09-28 ("your context limit is 1M tokens") for this deployment's Claude model.
   contextLimits: Object.freeze({ 'claude-opus-5-5': 1_000_000 }),
+  compactionSizes: Object.freeze({}),
+  compactionIdleMs: 30 * 60_000,
+  compactionLimitMs: 3 * 60_000,
+  endCheckMs: 8_000,
+  endFarewellMs: 5_000,
+  closedRoomIdleMs: 5_000,
+  compactionHookTimeoutMs: 5_000,
   tuiLayout: 'top',
   tuiPanelWidth: 34,
   tuiPanelBreakpoint: 90,
   tuiComposerMaxRows: 12,
+  tuiKeyboardQueryMs: 500,
+  tuiMouse: 'on',
+  tuiWheelRows: 3,
   tuiHistoryLimit: 500,
   tuiCatchUpMaxPages: 50,
   tuiReconnectMinMs: 250,
@@ -232,10 +269,20 @@ const ENV_KEYS: Record<keyof RoomConfig, string> = {
   codexHome: 'ROUNDTABLE_CODEX_HOME',
   usageStaleMs: 'ROUNDTABLE_USAGE_STALE_MS',
   contextLimits: 'ROUNDTABLE_CONTEXT_LIMITS',
+  compactionSizes: 'ROUNDTABLE_COMPACTION_SIZES',
+  compactionIdleMs: 'ROUNDTABLE_COMPACTION_IDLE_MS',
+  compactionLimitMs: 'ROUNDTABLE_COMPACTION_LIMIT_MS',
+  endCheckMs: 'ROUNDTABLE_END_CHECK_MS',
+  endFarewellMs: 'ROUNDTABLE_END_FAREWELL_MS',
+  closedRoomIdleMs: 'ROUNDTABLE_CLOSED_ROOM_IDLE_MS',
+  compactionHookTimeoutMs: 'ROUNDTABLE_COMPACTION_HOOK_TIMEOUT_MS',
   tuiLayout: 'ROUNDTABLE_TUI_LAYOUT',
   tuiPanelWidth: 'ROUNDTABLE_TUI_PANEL_WIDTH',
   tuiPanelBreakpoint: 'ROUNDTABLE_TUI_PANEL_BREAKPOINT',
   tuiComposerMaxRows: 'ROUNDTABLE_TUI_COMPOSER_MAX_ROWS',
+  tuiKeyboardQueryMs: 'ROUNDTABLE_TUI_KEYBOARD_QUERY_MS',
+  tuiMouse: 'ROUNDTABLE_TUI_MOUSE',
+  tuiWheelRows: 'ROUNDTABLE_TUI_WHEEL_ROWS',
   tuiHistoryLimit: 'ROUNDTABLE_TUI_HISTORY_LIMIT',
   tuiCatchUpMaxPages: 'ROUNDTABLE_TUI_CATCH_UP_MAX_PAGES',
   tuiReconnectMinMs: 'ROUNDTABLE_TUI_RECONNECT_MIN_MS',

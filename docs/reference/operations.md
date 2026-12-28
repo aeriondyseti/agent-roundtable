@@ -96,12 +96,72 @@ For unattended runs, pre-approve the room tools so a call never stalls on a prom
 `roundtable_kick` write; `roundtable_read` and `roundtable_who` are read-only. Pre-approve all eight so a guarded send's inbox step
 never stalls.
 
+### Compaction hooks (optional)
+
+With these hooks, the room knows when an agent is compacting its context, `/who` and `roundtable who` show it, and
+slow mode is on for that agent meanwhile (see the README). Without them, the state is unknown and nothing is held back.
+Nothing in the room installs them: they change your harness configuration, so you add them yourself. Claude Code normally picks them up in running sessions too. Codex runs them after you trust them.
+
+The command always exits with 0, prints nothing, gives up after five seconds (`ROUNDTABLE_COMPACTION_HOOK_TIMEOUT_MS`) and
+does nothing for a session that isn't in a running room. You can therefore install it for all repositories. Use forward slashes
+in the path, because Claude Code runs hooks in Git Bash on Windows.
+
+**Claude Code:** add these entries to `hooks` in `~/.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "PreCompact": [
+      { "hooks": [{ "type": "command", "command": "node X:/Development/agent-roundtable/dist/cli/main.js compaction-hook", "timeout": 10 }] }
+    ],
+    "PostCompact": [
+      { "hooks": [{ "type": "command", "command": "node X:/Development/agent-roundtable/dist/cli/main.js compaction-hook", "timeout": 10 }] }
+    ]
+  }
+}
+```
+
+**Codex:** add these entries to `~/.codex/config.toml`. Then run `/hooks` in Codex and trust both hooks; Codex doesn't run them
+before that.
+
+```toml
+[[hooks.PreCompact]]
+[[hooks.PreCompact.hooks]]
+type = "command"
+command = "node X:/Development/agent-roundtable/dist/cli/main.js compaction-hook"
+timeout = 10
+
+[[hooks.PostCompact]]
+[[hooks.PostCompact.hooks]]
+type = "command"
+command = "node X:/Development/agent-roundtable/dist/cli/main.js compaction-hook"
+timeout = 10
+```
+
+**agy:** it has no compaction hook, so its state is always unknown.
+
+If the room sees no end within three minutes (`ROUNDTABLE_COMPACTION_LIMIT_MS`), for example because the compaction was
+cancelled, then it stops waiting, delivers what it held, and shows `compaction end not seen`.
+
 ## 4. Check it
 
 - In the TUI, the header shows "N agents · N online" and each agent appears in the side panel.
 - Send `@<agent> ping` from the TUI. The agent's session wakes up; its reply appears with ✓ on your message.
 - In the TUI, `/detail #N` shows each delivery attempt and any error. (`roundtable doctor`, a one-command
   health check, reports registry, transport and service readiness.)
+
+## 5. End the room
+
+When the work is done, run `roundtable end` to see what would happen, then `roundtable end --yes`; or use `/end` in the TUI. The README
+describes what it does. To go on later, run `roundtable reopen` (or `/reopen`), and ask each agent to join again.
+
+| You see | Meaning |
+|---|---|
+| `room_closed` from a command or a tool | You closed the room. Nothing was sent and nobody joined. Reopen it if you want to use it |
+| `can't be ended yet` | The agents it names are working, waiting for an approval or compacting. If one is working, run `roundtable pause` (or `/pause`); in a paused room, add `--resend-stop`. Answer an approval in the agent's own session. Then end the room |
+| `Can't tell whether these are working` | The room can't read what those agents are doing. Look at their sessions before you confirm |
+| `is closing this room` | An end has started and isn't finished. If it was cut short, the next service finishes it; `roundtable end` waits for it |
+| `couldn't be reached in time` in the result | Those agents weren't told. They are removed all the same, and their next room call says that the room is closed |
 
 ## Moving from pair-poc
 
@@ -131,8 +191,8 @@ Each send prints a `client_message_id` to stderr before dispatch. If the respons
 **Crossing guard (agents).** An agent's send needs `--snapshot <token>`: the one printed at the end of the
 delivery it answers, or from `roundtable inbox` (add `--snapshot`/`--cursor` to page on; `--baseline "<reason>"` skips
 history without review, and is recorded as such). If anything addressed to the agent isn't covered, the send exits **4**,
-queues nothing, and prints what was missed plus the exact retry (`--snapshot … --revises …`). `--urgent --reason
-"<why>"` skips the check and jumps the recipient's messages still waiting in the room (never ones its session already has); it is audited, and pause still holds it.
+queues nothing, and prints what was missed plus the exact retry (`--snapshot … --revises …`). It also exits 4 when
+every agent that the message is for is compacting. `--urgent --reason "<why>"` skips the check and jumps the recipient's messages still waiting in the room (never ones its session already has); it is audited, and pause still holds it.
 `roundtable withdraw <id> [--recipients a,b]` cancels deliveries not yet handed to a session. It is too late once
 accepted, exits 4 if nothing was cancelled, and reports each recipient. The human's own sends are never guarded.
 

@@ -42,6 +42,10 @@ export async function runTuiCommand(argv: string[], err: (s: string) => void = c
     err(`roundtable tui: ROUNDTABLE_TUI_LAYOUT must be "top" or "left", got "${config.tuiLayout}"`);
     return 2;
   }
+  if (config.tuiMouse !== 'on' && config.tuiMouse !== 'off') {
+    err(`roundtable tui: ROUNDTABLE_TUI_MOUSE must be "on" or "off", got "${config.tuiMouse}"`);
+    return 2;
+  }
   const display = {
     theme: themeFrom(process.env, argv),
     historyLimit: config.tuiHistoryLimit,
@@ -49,6 +53,9 @@ export async function runTuiCommand(argv: string[], err: (s: string) => void = c
     panelWidth: config.tuiPanelWidth,
     panelBreakpoint: config.tuiPanelBreakpoint,
     composerMaxRows: config.tuiComposerMaxRows,
+    keyboardQueryMs: config.tuiKeyboardQueryMs,
+    mouse: config.tuiMouse === 'on',
+    wheelRows: config.tuiWheelRows,
   };
   if (argv.includes('--demo')) {
     const { demoSource } = await import('../tui/demo.js');

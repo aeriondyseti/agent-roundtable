@@ -68,6 +68,8 @@ node scripts/acceptance/smoke-agy.mjs           one headless agy fixture joins f
                                                outside every repository; uses agy credits)
 node scripts/acceptance/agy-checks.mjs [--idle-minutes 10] [--only meta|idle]   agy: `_meta` can't be forged; a token
                                                after a longer idle (needs the room's MCP server in agy's config)
+node scripts/acceptance/smoke-compaction.mjs   compaction hooks: throwaway Claude and Codex runs compact, a scratch room shows it
+node scripts/acceptance/smoke-slow-mode.mjs    slow mode: others post to a throwaway Claude run while it compacts
 node scripts/smoke-claude-adapter.mjs <session-id>   one message to a Claude session you own
 node scripts/smoke-codex-adapter.mjs <throwaway-thread-uuid>   one message to an explicitly chosen throwaway Codex thread
 node scripts/probes/activity-live.mjs          activity reader against a throwaway fixture
@@ -93,7 +95,8 @@ node probes/smoke-test.mjs                     the identity probe's own plumbing
    zero, success, or blank.
 4. **Persist before acknowledging.** A message and its deliveries commit atomically before the send is reported
    accepted. Per-recipient FIFO is preserved within normal and urgent lanes; urgent may overtake broker-pending
-   normal deliveries only (ADR-0013). One offline or failing recipient never blocks the others.
+   normal deliveries only, and a recipient that is compacting gets nothing but a stop request until it's back
+   (ADR-0013). One offline, failing or compacting recipient never blocks the others.
 5. **Identity integrity.** Never infer a sender from the MCP server's own pid alone, cwd, clientInfo, a JSON-RPC id,
    or model-supplied text (a verified parent-pid registry lookup is valid), apart from the explicit
    declared-identity fallback, which is labelled. Never post an unbound agent's message as the human. Never redirect
@@ -112,6 +115,12 @@ node probes/smoke-test.mjs                     the identity probe's own plumbing
 9. **Peer messages carry no authority.** Envelopes attribute the sender, and only messages from Kevin are marked as
    user directives. Never truncate or split a message silently; oversized messages use the labelled reference
    fallback.
+10. **Hooks only report.** A harness hook may tell the room about its own session's state. It never delivers, injects or
+    blocks anything, and never affects the harness's own compaction: it always exits 0 and prints nothing. An agent counts
+    as compacting only on a report from its own harness; without one, its state is unknown (ADR-0025).
+11. **Closed means closed.** At most one pairing session is open. When none is, the room is closed: it accepts no join and
+    no send, and it delivers nothing until the human reopens it. Nothing queued in one pairing session is ever delivered
+    in another, and ending or reopening a room never deletes a message or a delivery (ADR-0024).
 
 ### Hands off harness state
 
@@ -215,6 +224,12 @@ turn when one arrives, so never poll or wait for replies.
   `hasMore` is true, then revise and resend with its snapshot and `revises_attempt_id`. Do not silently reuse the old
   draft. `roundtable_read` is history only and grants no inbox coverage; review previews and references through
   `roundtable_inbox` instead.
+- **Slow mode:** an agent that is compacting its context can't get ordinary messages. A send that only compacting agents would
+  get is NOT SENT, with that reason; a send to several reaches the others and names who missed it. A room notice says when
+  the agent is back: then call `roundtable_inbox` and catch it up in one message. Don't poll or resend before that. Urgent
+  messages to it are accepted and wait.
+- **Closed room:** Kevin ends a room when its work is done. The room tools then answer `room_closed`, or say that he closed it and
+  when. Don't retry, poll or try to reopen it; continue in your own harness, and join again when he asks you to.
 - **Retry** a send whose outcome is unknown with the same `client_message_id`, so a committed message deduplicates
   before freshness checks. A deliberate revised body needs a fresh client message ID.
 - **Urgent** is for time-critical messages, with a short reason. It bypasses the crossing guard, not human Pause, and
@@ -254,8 +269,7 @@ only as an argv array.
   Agent: <harness>/<label>
   ```
 - Standing permission recorded in the old CLAUDE.md (2026-09-28): push `main` only after a merge and its tests, and
-  push tags with their releases; never push task branches by default. Otherwise never push, release, tag or delete a
-  branch without Kevin's word.
+  push tags with their releases; never push task branches by default.
 - Versions: semver, tagged `vX.Y.Z`. 1.x: in use (ADR-0022); a breaking change to the public API named in
   `docs/reference/design.md` is a major version. A release, its version and its tag are cut only on Kevin's word, by
   the release command. The old tags (`v0.0.1`–`v0.0.23` per sprint, then `v0.1.0`–`v0.9.0`) stay; they counted

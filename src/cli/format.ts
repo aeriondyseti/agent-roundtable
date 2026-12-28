@@ -1,6 +1,9 @@
 import type {Delivery,MessageWithDeliveries} from '../contracts/domain.js';
 import type {Result} from '../contracts/ipc.js';
 import {deliveryDetail} from '../presentation/delivery.js';
+import {compactingText} from '../presentation/compacting.js';
+import {closedText} from '../presentation/session.js';
+import {loadConfig} from '../core/config.js';
 import {sanitize} from '../tui/format.js';
 
 const state=(d:Delivery)=>`${d.recipient}: ${deliveryDetail(d)}`;
@@ -19,7 +22,9 @@ export function formatResult(command:string,value:unknown):string {
   const r=value as Result<'read'>;text=r.items.length?r.items.map(message).join('\n\n'):'No messages.';
   if(r.hasMore)text+='\nMore history exists; use --after <message-number> to page forward.';
  }else if(command==='who'){
-  const r=value as Result<'who'>;text=`Room ${r.room.paused?'PAUSED (future deliveries held)':'active'} · ${r.participants.length} agents\n`+r.participants.map(p=>`${p.name} (${p.harness}) · ${p.liveness} / ${p.activity} · ${p.pending} queued\n  ${p.sessionId}`).join('\n');
+  const r=value as Result<'who'>;const closed=r.session?closedText(r.session,loadConfig().humanDisplayName):null;
+  if(closed&&r.session!.endedAt!==null)return sanitize(`${closed} (session ${r.session!.seq}). No agent is in it, and it takes no messages. Only the human can open it again: roundtable reopen`);
+  text=`${closed?`${closed}: it takes no messages any more.\n`:''}Room ${r.room.paused?'PAUSED (future deliveries held)':'active'} · ${r.participants.length} agents\n`+r.participants.map(p=>`${p.name} (${p.harness}) · ${p.liveness} / ${p.activity}${compactingText(p)?` · ${compactingText(p)}`:''} · ${p.pending} queued\n  ${p.sessionId}`).join('\n');
   text+='\nhuman: address the room operator as human.';
  }else if(command==='join'){
   const r=value as Result<'join'>;text=`${r.created?'Joined':r.rebound?'Rebound':'Already joined'} as ${r.registration.name} (${r.registration.harness}, ${r.registration.sessionId}).`;

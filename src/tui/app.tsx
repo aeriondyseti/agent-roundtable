@@ -2,9 +2,9 @@
 // Presentation only — all behavior lives in the service; this talks to a RoomSource.
 import React, { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { randomUUID } from 'node:crypto';
-import { Box, Text, useApp, useInput, usePaste, useWindowSize } from 'ink';
+import { Box, Text, useApp, usePaste, useWindowSize } from 'ink';
 import type { MessageWithDeliveries, ParticipantState } from '../contracts/domain.js';
-import { toErrorInfo } from '../contracts/errors.js';
+import { RoomError, toErrorInfo } from '../contracts/errors.js';
 import type { RoomEvent } from '../contracts/ipc.js';
 import {
   COMMANDS,
@@ -37,16 +37,20 @@ import {
   type Draft,
   type History,
 } from './composer.js';
-import { DELIVERY_LEGEND, colorFor, cols, conversationLines, deliveryMark, fitLine, lineText, participantsSummary, relativeTime, sanitize, usageLabel, type Line } from './format.js';
+import { DELIVERY_LEGEND, colorFor, cols, compactionLabel, conversationRows, deliveryMark, fitLine, lineText, participantsSummary, relativeTime, sanitize, usageLabel, wrapLines, type Line } from './format.js';
 import { detailLines } from './detail.js';
 import { ActivityPane } from './activity.js';
 import { SettingsPane } from './settings.js';
+import { pageOf, rowsOf, type DrawOverlay, type Rows } from './overlay.js';
+import { compactingText } from '../presentation/compacting.js';
 import { kickText, renameNoop, renameText } from '../presentation/lifecycle.js';
+import { closedText, endError, endPreviewText, endedText, notSettledError } from '../presentation/session.js';
 import { accountLines, activityLabel, livenessDot, participantLines, workspaceDetail } from './topbar.js';
 import { leftPanelFits, leftPanelMinCols, sidePanelLines, type TuiLayout } from './sidepanel.js';
 import { agentGrid, budgetGrid } from './topgrid.js';
 import { surfaceStyle } from './bars.js';
-import { bsIsCtrlBackspaceIn, classifyRawKey, useRawKey } from './raw-keys.js';
+import { bsIsCtrlBackspaceIn, classifyRawKey, KeyboardProtocolContext, useKeys, useMouse } from './raw-keys.js';
+import { useSelection } from './selection.js';
 import type { TopBarMode } from './prefs.js';
 import type { RoomSource } from './source.js';
 import { COLOR_THEME, ThemeContext, useTheme, type Theme } from './theme.js';
@@ -83,12 +87,21 @@ export interface AppProps {
    * "\ + Enter" for a newline, and Alt+Enter also adds a line.
    */
   windowsTerminal?: boolean;
+  /** The terminal reports Shift+Enter apart from Enter (run.tsx asks it). Without that it sends, so the hints leave it out. */
+  shiftEnter?: boolean;
+  /** Puts highlighted text on the clipboard (run.tsx). Absent = the TUI leaves the mouse to the terminal. */
+  copyText?: (text: string) => void;
+  /** Rows the wheel scrolls per step (config: tuiWheelRows). */
+  wheelRows?: number;
 }
 
 /** The conversation keeps at least this many rows however much the draft grows. */
 const MIN_VIEWPORT_ROWS = 3;
 /** Command suggestions shown at once (more are summarised as "+N more"). */
 const MAX_SUGGESTIONS = 6;
+/** Feedback that doesn't fit one row wraps onto this many, in a terminal at least this high; a shorter one cuts it. */
+const MAX_FEEDBACK_ROWS = 4;
+const FEEDBACK_WRAPS_FROM_ROWS = 18;
 /** Participant chips wrap over at most this many top-bar lines (then "+N more · /who"). */
 const TOP_BAR_PARTICIPANT_LINES = 2;
 /** Agent rows in the full top-bar grid (then "+N more · /who"). */
@@ -99,7 +112,7 @@ const MIN_CONVERSATION_ROWS = 10;
 const TOP_BAR_CLOCK_MS = 30_000;
 
 /** Errors that prove a send never reached the service (so "Not sent" is true). Anything else is an unknown outcome. */
-const DEFINITELY_NOT_SENT = new Set(['bad_request', 'unknown_recipient', 'no_recipients', 'message_too_large', 'dedup_conflict', 'identity_unresolved', 'identity_mismatch', 'not_registered', 'invalid_state', 'unsupported_version']);
+const DEFINITELY_NOT_SENT = new Set(['bad_request', 'unknown_recipient', 'no_recipients', 'message_too_large', 'dedup_conflict', 'identity_unresolved', 'identity_mismatch', 'not_registered', 'invalid_state', 'room_closed', 'unsupported_version']);
 
 type Feedback = { tone: 'ok' | 'info' | 'error'; text: string } | null;
 type Overlay = 'help' | 'who' | 'settings' | { detail: number } | { activity: string } | null;
@@ -107,7 +120,9 @@ type Overlay = 'help' | 'who' | 'settings' | { detail: number } | { activity: st
 export function App({ theme = COLOR_THEME, ...props }: AppProps) {
   return (
     <ThemeContext.Provider value={theme}>
-      <Room {...props} />
+      <KeyboardProtocolContext.Provider value={props.shiftEnter ?? false}>
+        <Room {...props} />
+      </KeyboardProtocolContext.Provider>
     </ThemeContext.Provider>
   );
 }
@@ -127,11 +142,12 @@ function Room({
   onTopBarChange,
   composerMaxRows = DEFAULT_CONFIG.tuiComposerMaxRows,
   windowsTerminal = bsIsCtrlBackspaceIn(),
+  shiftEnter = false,
+  copyText,
+  wheelRows = DEFAULT_CONFIG.tuiWheelRows,
 }: Omit<AppProps, 'theme'>) {
   const t = useTheme();
   const { exit } = useApp();
-  // Before useInput (registration order): the raw bytes of the key being handled (see raw-keys.ts).
-  const rawKey = useRawKey();
   const [view, dispatch] = useReducer(reduceView, INITIAL_VIEW, (v): RoomView => ({ ...v, connection: source.status() }));
   const lastSeqRef = useRef(0);
   lastSeqRef.current = view.lastSeq;
@@ -144,10 +160,18 @@ function Room({
   const [tabCycle, setTabCycle] = useState<{ base: Draft; n: number } | null>(null);
   const [feedback, setFeedback] = useState<Feedback>(null);
   const [overlay, setOverlay] = useState<Overlay>(null);
+  /** How far the pager overlays (/help, /who, /detail) are scrolled, in lines from the top. */
+  const [pagerOffset, setPagerOffset] = useState(0);
+  const showOverlay = (next: Overlay) => {
+    selection.clear();
+    setPagerOffset(0);
+    setOverlay(next);
+  };
   const [busy, setBusy] = useState(false);
-  const pendingConfirm = useRef<string | null>(null);
+  /** The act a second Enter confirms, and its question: it only counts while that question is what the feedback shows. */
+  const pendingConfirm = useRef<{ act: string; question: Feedback } | null>(null);
   // A send that failed ambiguously keeps its client_message_id, so resending the same text can't duplicate (inv. 2).
-  const clientId = useRef<{ text: string; id: string } | null>(null);
+  const clientId = useRef<{ text: string; id: string; unsure: boolean } | null>(null);
 
   const window = useWindowSize();
   const colsTotal = Math.max(20, width ?? window.columns);
@@ -164,7 +188,9 @@ function Room({
   // narrow for a readable conversation beside it; the preference itself is kept.
   const [layout, setLayout] = useState<TuiLayout>(initialLayout);
   const leftFits = leftPanelFits(colsTotal, panelWidth, panelBreakpoint);
-  const showLeft = layout === 'left' && leftFits;
+  /** "Kevin closed this room on …"; null unless it is closed. */
+  const closed = view.session !== undefined && view.session.endedAt !== null ? closedText(view.session, humanName) : null;
+  const showLeft = layout === 'left' && leftFits && closed === null;
   const stale = view.connection.state !== 'connected';
   // Command discovery: typing "/" (plus a partial name) lists matching commands above the composer.
   const suggestions = useMemo(() => (overlay ? [] : commandSuggestions(draft.text)), [draft.text, overlay]);
@@ -176,11 +202,12 @@ function Room({
   // Tabs are shown as two spaces (as in messages), so the measured width is the drawn width.
   const draftVisual = useMemo(() => visualRows(draft, colsTotal - 2 /* gutter */, cols, (g) => (g === '\t' ? '  ' : sanitize(g))), [draft, colsTotal]);
   const draftWanted = Math.min(composerMaxRows, draftVisual.rows.length);
+  const feedbackLines = useMemo(() => feedbackRows(feedback, colsTotal, rows), [feedback, colsTotal, rows]);
   // Top bar (6.10, Kevin's mockup): AGENTS and BUDGETS as aligned, labelled grids; when a grid can't fit the width it
   // falls back to the wrapping chips / metric lines. Compact (explicit, never automatic): one line per section.
   const [topBar, setTopBar] = useState<TopBarMode>(initialTopBar);
   const topLines = useMemo((): Line[] => {
-    if (showLeft) return [];
+    if (showLeft || closed !== null) return []; // a closed room has nobody to show
     const chips = (maxLines: number) => participantLines(view.participants, { width: colsTotal, stale, mono: t.mono, maxLines });
     const usage = () => accountLines(view.accounts, { width: colsTotal, mono: t.mono, now: clock, disconnected: stale });
     const grid = topBar === 'compact' ? null : [
@@ -193,12 +220,12 @@ function Room({
     // Every other row counts (6.13): header, banner, left-layout notice, rules, the composer as the draft needs it
     // (with feedback and suggestions) and the status bar.
     const persistent = (view.connection.state !== 'connected' || (view.notice !== null && view.loaded) ? 1 : 0) + (layout === 'left' ? 1 : 0);
-    const chrome = 1 /* header */ + persistent + 1 /* rule */ + 2 /* composer rule + To */ + draftWanted + (feedback ? 1 : 0) + suggestionRowsWanted + 1 /* status */;
+    const chrome = 1 /* header */ + persistent + 1 /* rule */ + 2 /* composer rule + To */ + draftWanted + feedbackLines.length + suggestionRowsWanted + 1 /* status */;
     const gridFits = grid !== null && !overlay && rows - grid.length - chrome >= MIN_CONVERSATION_ROWS;
     const lines = gridFits ? grid : [...chips(topBar === 'compact' ? 1 : TOP_BAR_PARTICIPANT_LINES), ...usage()];
     if (layout === 'left') lines.push(fitLine([{ text: `Left panel needs a terminal ${leftPanelMinCols(panelWidth, panelBreakpoint)}+ columns wide; showing the top bar until then.`, dim: true, italic: true }], colsTotal));
     return lines;
-  }, [showLeft, layout, topBar, overlay, rows, draftWanted, feedback, suggestionRowsWanted, view.connection.state, view.notice, view.loaded, view.participants, view.accounts, colsTotal, stale, t.mono, clock, panelBreakpoint, panelWidth]);
+  }, [showLeft, closed, layout, topBar, overlay, rows, draftWanted, feedbackLines.length, suggestionRowsWanted, view.connection.state, view.notice, view.loaded, view.participants, view.accounts, colsTotal, stale, t.mono, clock, panelBreakpoint, panelWidth]);
   const convWidth = colsTotal - (showLeft ? panelWidth + 1 : 0) - 1;
   const saveGen = useRef(0);
   const switchLayout = (next: TuiLayout): Feedback => {
@@ -240,12 +267,12 @@ function Room({
   //   essential chrome (header, banner, rules, To:, feedback, status) → one draft row → two conversation rows → the
   //   suggestion list (at least its highlighted row) → the conversation's minimum → the draft's growth → the rest.
   // If even that doesn't fit, the top bar gives up rows from its end and says so ("top bar trimmed"), never silently.
-  const essentialRows = 1 /* header */ + (banner ? 1 : 0) + 1 /* rule under the top bar */ + 2 /* composer rule + To: */ + (feedback ? 1 : 0) + 1 /* status */;
+  const essentialRows = 1 /* header */ + (banner ? 1 : 0) + 1 /* rule under the top bar */ + 2 /* composer rule + To: */ + feedbackLines.length + 1 /* status */;
   // The conversation always keeps 2 rows (a pager's content line plus its "↓ N more" marker; the side panel's summary).
   const needRows = 1 /* draft */ + 2 /* conversation */ + (suggestions.length ? 1 : 0);
   const topRoom = Math.max(0, rows - essentialRows - needRows);
   // Trimming keeps the left-layout notice (it explains why the panel isn't showing) and says what was hidden.
-  const leftNotice = layout === 'left' && !showLeft ? topLines.at(-1) : undefined;
+  const leftNotice = layout === 'left' && !showLeft && closed === null ? topLines.at(-1) : undefined;
   const topBody = leftNotice ? topLines.slice(0, -1) : topLines;
   const topShown: Line[] = (() => {
     if (topLines.length <= topRoom) return topLines;
@@ -266,18 +293,17 @@ function Room({
   spare -= conversationExtra;
   const draftRows = 1 + Math.min(Math.max(0, draftWanted - 1), Math.max(0, spare));
   spare -= draftRows - 1;
-  const composerHeight = 1 /* rule */ + 1 /* To: */ + draftRows + (feedback ? 1 : 0) + suggestionRows;
+  const composerHeight = 1 /* rule */ + 1 /* To: */ + draftRows + feedbackLines.length + suggestionRows;
   const viewportHeight = 2 + conversationExtra + Math.max(0, spare);
   const seqById = useMemo(() => new Map(view.items.map((i) => [i.message.id, i.message.seq] as const)), [view.items]);
-  const lines = useMemo(
+  const { lines, keys: lineKeys } = useMemo(
     // -1: the conversation box has one column of left padding.
-    () => conversationLines(view.items, { width: convWidth - 1, humanName, seqById }),
+    () => conversationRows(view.items, { width: convWidth - 1, humanName, seqById }),
     [view.items, convWidth, humanName, seqById],
   );
-  const scroll = useScroll(lines.length, view.items.length, viewportHeight);
+  const scroll = useScroll(lines.length, view.items.length, viewportHeight, view.session?.id);
 
-  // Delivery detail overlay: its own line model and scroll offset (lines from the top).
-  const [detailOffset, setDetailOffset] = useState(0);
+  // The pager overlays, as rows.
   const detailItem = overlay !== null && typeof overlay === 'object' && 'detail' in overlay ? view.items.find((i) => i.message.seq === overlay.detail) ?? null : null;
   const detailAll = useMemo(
     () =>
@@ -286,31 +312,93 @@ function Room({
         : null,
     [detailItem, convWidth, humanName, seqById, view.connection.state],
   );
-  const detail = useMemo(() => {
-    if (!detailAll) return null;
-    const room = Math.max(1, viewportHeight - 1); // keep a row for the "more" marker
-    const max = Math.max(0, detailAll.length - room);
-    const off = Math.min(detailOffset, max);
-    return { visible: detailAll.slice(off, off + room), below: Math.max(0, detailAll.length - off - room), max };
-  }, [detailAll, detailOffset, viewportHeight]);
-  // Help pages like /detail (same offset state; both reset when the overlay closes).
-  const help = useMemo(() => {
-    if (overlay !== 'help') return null;
-    const all = helpLines();
-    const room = Math.max(1, viewportHeight - 1);
-    const max = Math.max(0, all.length - room);
-    const off = Math.min(detailOffset, max);
-    return { visible: all.slice(off, off + room), below: Math.max(0, all.length - off - room), max };
-  }, [overlay, detailOffset, viewportHeight]);
-  const pager = detail ?? help;
-  const endLine = lines.length - scroll.offset;
-  const visible = lines.slice(Math.max(0, endLine - viewportHeight), endLine);
+  const helpAll = useMemo(() => rowsOf(helpLines(shiftEnter, copyText !== undefined)), [shiftEnter, copyText]);
+  /** A pager overlay's id and all its rows; null without one (the activity and settings panes have their own). */
+  const pagerRows = (): [id: string, rows: Rows] | null => {
+    if (overlay === null || overlay === 'settings') return null;
+    if (overlay === 'help') return ['help', helpAll];
+    if (overlay === 'who') return ['who', whoRows(view.participants, convWidth - 1, closed)];
+    if ('activity' in overlay) return null;
+    const rows = rowsOf(detailAll ?? wrapLines(`Message #${overlay.detail} is no longer loaded. Esc to close.`, { width: convWidth - 1, indent: '', style: { dim: true } }));
+    return [`detail/${overlay.detail}`, rows];
+  };
+  const paged = pagerRows();
+  const pager = paged && pageOf(paged[1], pagerOffset, viewportHeight);
+  const scrollPager = (by: number) => {
+    if (pager) setPagerOffset((at) => Math.min(pager.max, Math.max(0, Math.min(pager.max, at) + by)));
+  };
+  // The mouse (012.01): a drag over the conversation highlights its text, and letting go copies it.
+  const selection = useSelection(copyText ?? (() => {}));
+  const paneId = `conversation/${convWidth}`;
+  const endLine = selection.heldEnd(paneId, lineKeys) ?? lines.length - scroll.offset;
+  const firstLine = Math.max(0, endLine - viewportHeight);
+  // Mouse positions are cells of the window. The frame fills it from its first row (every frame is as tall as the window),
+  // except in a window shorter than the smallest frame, where the frame's top has scrolled out.
+  const viewportTop = 1 /* header */ + (banner ? 1 : 0) + topShown.length + 1 /* rule */ - (height === undefined ? Math.max(0, rows - window.rows) : 0);
+  const convLeft = showLeft ? panelWidth : 0;
+  // Only what is drawn can be selected: messages can be here already while the pane says loading, or that it failed.
+  const conversationShown = !overlay && view.loaded && view.items.length > 0;
+  // An overlay about a message or an agent of a session that is gone has nothing to show.
+  useEffect(() => {
+    if (closed !== null) setOverlay((open) => (typeof open === 'object' ? null : open));
+  }, [closed]);
+  const viewport = { top: viewportTop, left: convLeft, width: convWidth, height: viewportHeight };
+  // An overlay is selected from as it is drawn: what a copy takes is what is on screen. While the button is down it is
+  // drawn as it was pressed, so a list that changes (/who, /activity) moves nothing under the mouse.
+  const drawOverlay: DrawOverlay = (name, rows, below) => {
+    const id = `${name}/${convWidth}`;
+    // Every line must be one row as drawn, or the rows under it aren't where the mouse is: cut to the width, never empty.
+    const drawn = (line: Line): Line => (lineText(line) === '' ? [...line, { text: ' ' }] : line.some((s) => s.source) ? line : fitLine(line, convWidth - 1));
+    const { keys, lines, foot } = selection.held(id) ?? { keys: rows.keys, lines: rows.lines.map(drawn), foot: below };
+    const end = Math.min(lines.length, Math.max(1, viewportHeight - foot.length));
+    return selection.draw({ id, lines, keys, first: 0, end, top: viewportTop, left: convLeft + 1, foot, area: viewport });
+  };
+  const pagerLines = pager && drawOverlay(paged[0], pager.rows, pager.foot);
+  // The activity and settings panes call drawOverlay themselves, when they render.
+  const visible = overlay ? [] : selection.draw(
+    !conversationShown
+      ? null
+      : {
+          id: paneId,
+          lines,
+          keys: lineKeys,
+          first: firstLine,
+          end: endLine,
+          top: viewportTop + viewportHeight - (endLine - firstLine), // short conversations sit at the bottom
+          left: convLeft + 1,
+          foot: [],
+          area: viewport,
+        },
+  );
+  // Messages that arrived below a view held by a drag. Scrolled up, `scroll` counts them.
+  const belowHeld = scroll.offset > 0 ? scroll.unseen : lineKeys.slice(endLine).filter((k) => k.endsWith('/0')).length;
+  useMouse(
+    copyText
+      ? (event) => {
+          if (event.kind !== 'wheel') return selection.mouse(event);
+          selection.clear(); // a drag too, so one whose release got lost can't hold the view
+          if (pager) scrollPager(-event.direction * wheelRows);
+          else if (!overlay) scroll.line(event.direction * wheelRows); // the other overlays read the wheel themselves
+        }
+      : null,
+  );
 
   const edit = (next: Draft) => {
     setDraft(next);
     setTabCycle(null);
     if (feedback?.tone !== 'error' || next.text === '') setFeedback(null);
     pendingConfirm.current = null;
+  };
+
+  const ask = (act: string, question: NonNullable<Feedback>) => {
+    pendingConfirm.current = { act, question };
+    setFeedback(question);
+  };
+  /** Whether this Enter answers that question. Either way the question is spent. */
+  const confirmed = (act: string): boolean => {
+    const pending = pendingConfirm.current;
+    pendingConfirm.current = null;
+    return pending !== null && pending.act === act && pending.question === feedback;
   };
 
   const run = async (label: string, work: () => Promise<Feedback | void>) => {
@@ -335,7 +423,7 @@ function Room({
     }
     if (parsed.kind === 'message') {
       const text = input;
-      if (!clientId.current || clientId.current.text !== text) clientId.current = { text, id: randomUUID() };
+      if (!clientId.current || clientId.current.text !== text) clientId.current = { text, id: randomUUID(), unsure: false };
       const id = clientId.current.id;
       void (async () => {
         setBusy(true);
@@ -351,8 +439,12 @@ function Room({
         } catch (e) {
           const info = toErrorInfo(e);
           const notSent = DEFINITELY_NOT_SENT.has(info.code) || /^Not connected/.test(info.message);
+          const earlier = clientId.current?.id === id && clientId.current.unsure; // an earlier try may have been recorded
+          if (!notSent && clientId.current?.id === id) clientId.current.unsure = true;
           setFeedback(
-            notSent
+            info.code === 'room_closed' && earlier
+              ? { tone: 'error', text: `${info.message} Whether your earlier try was recorded before that is unknown.` }
+              : notSent
               ? { tone: 'error', text: `Not sent: ${info.message}${info.hint ? ` — ${info.hint}` : ''}` }
               : { tone: 'error', text: `Send outcome unknown (${info.message}). Press Enter to resend safely — the room drops duplicates; editing the text makes it a new message.` },
           );
@@ -372,15 +464,15 @@ function Room({
     switch (command) {
       case 'help':
         finish(null);
-        setOverlay('help');
+        showOverlay('help');
         return;
       case 'who':
         finish(null);
-        setOverlay('who');
+        showOverlay('who');
         return;
       case 'settings':
         finish(null);
-        setOverlay('settings');
+        showOverlay('settings');
         return;
       case 'rename': {
         const names = args.split(/\s+/).map((n) => n.replace(/^@/, '').toLowerCase()).filter(Boolean);
@@ -417,7 +509,7 @@ function Room({
           return;
         }
         finish(null);
-        setOverlay({ activity: name });
+        showOverlay({ activity: name });
         return;
       }
       case 'detail': {
@@ -431,7 +523,7 @@ function Room({
           return;
         }
         finish(null);
-        setOverlay({ detail: seq });
+        showOverlay({ detail: seq });
         return;
       }
       case 'quit':
@@ -469,16 +561,59 @@ function Room({
           return finish({ tone: 'ok', text: `Resumed. ${r.released} held deliver${r.released === 1 ? 'y' : 'ies'} released in order.` });
         });
         return;
+      case 'end': {
+        // It names the session the question was about, so a confirmation can't end a later one.
+        const end = (session: string, ended: string | null) => run('End failed', async () => {
+          try {
+            const outcome = await source.request('end_room', { caller: { kind: 'human' }, session });
+            return finish({ tone: 'ok', text: endedText(outcome, humanName).split('\n').join(' ') });
+          } catch (error) {
+            // Another end was under way: its service said that it is done, and then stopped. That much is known.
+            if (ended !== null && error instanceof RoomError && error.code === 'service_unavailable') return finish({ tone: 'ok', text: `${ended}. /end again shows what that did.` });
+            const { message, hint } = endError(error, '/end');
+            return { tone: 'error', text: `${message}${hint ? ` ${hint}` : ''}` };
+          }
+        });
+        const asked = /^end\/(.+)$/.exec(pendingConfirm.current?.act ?? '')?.[1];
+        if (asked !== undefined && confirmed(`end/${asked}`) && (view.session === undefined || view.session.id === asked)) {
+          void end(asked, null);
+          return;
+        }
+        // Asked now, not taken from the view: a count there can be older than the last message that was queued.
+        const asking = { act: 'ask to end', question: null };
+        pendingConfirm.current = asking;
+        void run('End failed', async () => {
+          const who = await source.request('who', {});
+          if (pendingConfirm.current !== asking) return; // the draft has changed meanwhile
+          if (who.session === undefined) throw new RoomError('unsupported_version', 'this room service is older than /end.', 'Use /restart, then try again.');
+          // Decided already: it can't be declined any more. This waits for it, or says how the room ended.
+          if (who.session.endRequestedAt !== null) {
+            pendingConfirm.current = null;
+            return end(who.session.id, who.session.endedAt === null ? null : closedText(who.session, humanName));
+          }
+          const check = await source.request('end_check', { caller: { kind: 'human' } });
+          if (pendingConfirm.current !== asking) return; // the draft has changed meanwhile
+          pendingConfirm.current = null;
+          const held = notSettledError(check.agents);
+          if (held) return { tone: 'error', text: `${held.message} ${held.hint}` };
+          ask(`end/${check.session.id}`, { tone: 'info', text: `End this room? Enter: yes. Esc: no. ${endPreviewText(check)}` });
+        });
+        return;
+      }
+      case 'reopen':
+        void run('Reopen failed', async () => {
+          const outcome = await source.request('reopen_room', { caller: { kind: 'human' } });
+          return finish(outcome.opened ? { tone: 'ok', text: 'The room is open again, and empty. Ask each agent to join.' } : { tone: 'info', text: 'The room is open already; nothing changed.' });
+        });
+        return;
       case 'restart': {
         // Graceful service restart (e.g. to load a new version): the service finishes in-flight requests, keeps every
         // queued delivery in the ledger, and never interrupts an agent; our reconnect then starts the new service.
         // Human-only by construction (the TUI connection is the human), and confirmed with a second Enter.
-        if (pendingConfirm.current !== 'restart') {
-          pendingConfirm.current = 'restart';
-          setFeedback({ tone: 'info', text: 'Restart the room service? Queued messages are kept and no agent is interrupted. Press Enter again to confirm.' });
+        if (!confirmed('restart')) {
+          ask('restart', { tone: 'info', text: 'Restart the room service? Queued messages are kept and no agent is interrupted. Press Enter again to confirm.' });
           return;
         }
-        pendingConfirm.current = null;
         void run('Restart failed', async () => {
           await source.request('shutdown', { caller: { kind: 'human' } });
           return finish({ tone: 'ok', text: 'Room service stopped; reconnecting will start the new one.' });
@@ -492,12 +627,10 @@ function Room({
           return;
         }
         const key = `${target.messageId}/${target.recipient}`;
-        if (target.state === 'uncertain' && pendingConfirm.current !== key) {
-          pendingConfirm.current = key;
-          setFeedback({ tone: 'error', text: `#${target.seq} → ${target.recipient} may already have been delivered. Press Enter again to retry anyway.` });
+        if (target.state === 'uncertain' && !confirmed(key)) {
+          ask(key, { tone: 'error', text: `#${target.seq} → ${target.recipient} may already have been delivered. Press Enter again to retry anyway.` });
           return;
         }
-        pendingConfirm.current = null;
         void run('Retry failed', async () => {
           await source.request('retry', { caller: { kind: 'human' }, messageId: target.messageId, recipient: target.recipient });
           return finish({ tone: 'ok', text: `Retrying #${target.seq} → ${target.recipient}.` });
@@ -508,30 +641,26 @@ function Room({
   };
 
   usePaste((text) => {
+    selection.clear();
     if (overlay) return;
     edit(insert(draft, text.replace(/\r\n?/g, '\n')));
   });
 
-  useInput((input, key) => {
-    // A key RELEASE (CSI-u event type 3, e.g. ESC[13;5:3u) is never an action: acting on press and release would
-    // insert, delete or submit twice (Astra's 6.13 cross-review).
-    if (key.eventType === 'release') return;
+  useKeys((input, key, rawKey) => {
+    selection.clear();
+    if (key.ctrl && input === 'c') return exit(); // from any overlay; Ink's own exit misses the CSI-u form (run.tsx)
     if (overlay !== null && typeof overlay === 'object' && 'activity' in overlay) return; // the activity pane owns its keys
     if (overlay === 'settings') return; // so does the settings pane
     if (overlay) {
       if (key.escape || key.return || input === 'q' || input === '?') {
-        setOverlay(null);
-        setDetailOffset(0);
+        showOverlay(null);
         return;
       }
-      if (pager) {
-        const page = Math.max(1, viewportHeight - 2);
-        const clamp = (n: number) => Math.min(pager.max, Math.max(0, n));
-        if (key.pageDown) setDetailOffset((o) => clamp(o + page));
-        else if (key.pageUp) setDetailOffset((o) => clamp(o - page));
-        else if (key.downArrow) setDetailOffset((o) => clamp(o + 1));
-        else if (key.upArrow) setDetailOffset((o) => clamp(o - 1));
-      }
+      const page = Math.max(1, viewportHeight - 2);
+      if (key.pageDown) scrollPager(page);
+      else if (key.pageUp) scrollPager(-page);
+      else if (key.downArrow) scrollPager(1);
+      else if (key.upArrow) scrollPager(-1);
       return;
     }
     if (loadFailed && input === 'r' && draft.text === '') {
@@ -547,8 +676,8 @@ function Room({
     if (key.ctrl && key.end) return scroll.toLive();
     if (key.end && draft.text === '') return scroll.toLive();
 
-    // Keys Ink can't tell apart by itself (Kevin's Windows Terminal: Ctrl+Enter = LF, Ctrl+Backspace = BS).
-    const raw = classifyRawKey(rawKey.current, { bsIsCtrlBackspace: windowsTerminal });
+    // Ctrl+Enter never sends, runs a command or confirms. Keys Ink can't tell apart by itself (Kevin's Windows Terminal: Ctrl+Enter = LF, Ctrl+Backspace = BS).
+    const raw = classifyRawKey(rawKey, { bsIsCtrlBackspace: windowsTerminal });
     if (raw === 'ctrl-enter') return edit(insert(draft, '\n'));
     if (raw === 'ctrl-backspace') return edit(deleteWordBackward(draft));
 
@@ -558,8 +687,9 @@ function Room({
       return;
     }
     if (key.return) {
-      // Ctrl+Enter inserts a newline and never sends, runs a command or confirms (checked before anything else).
-      if (key.ctrl) return edit(insert(draft, '\n'));
+      // Shift+Enter inserts a newline, as Ctrl+Enter does, and never sends, runs a command or confirms (checked before
+      // anything else). In a terminal without the Kitty keyboard protocol it arrives as a plain Enter.
+      if (key.shift) return edit(insert(draft, '\n'));
       // Alt+Enter: in Windows Terminal it's the terminal's fullscreen (never an app shortcut; ignored if it arrives);
       // elsewhere it adds a line. It never sends.
       if (key.meta) return windowsTerminal ? undefined : edit(insert(draft, '\n'));
@@ -628,11 +758,11 @@ function Room({
     if (key.end) return edit(end(draft));
     if (key.backspace) return edit(backspace(draft));
     if (key.delete) return edit(del(draft));
-    if (input === '?' && draft.text === '') return setOverlay('help');
+    if (input === '?' && draft.text === '') return showOverlay('help');
     if (key.ctrl && input === 'b') return setFeedback(switchLayout(layout === 'top' ? 'left' : 'top'));
     if (key.ctrl && input === 't') return setFeedback(switchTopBar(topBar === 'full' ? 'compact' : 'full'));
     if (key.ctrl || key.meta || input === '') return;
-    edit(insert(draft, input));
+    edit(insert(draft, input.replace(/\r\n?/g, '\n'))); // keys typed before the app started can arrive as one chunk
   });
 
   const to = addressee(draft.text, names);
@@ -648,40 +778,26 @@ function Room({
       <Box flexDirection="row" height={viewportHeight}>
         {showLeft && <SidePanel view={view} width={panelWidth} height={viewportHeight} stale={stale} now={clock} humanName={humanName} />}
         <Box flexDirection="column" width={convWidth} paddingLeft={1} justifyContent={overlay ? 'flex-start' : 'flex-end'} overflow="hidden">
-          {overlay === 'help' ? (
+          {pagerLines ? (
             <Box flexDirection="column" flexShrink={0}>
-              {help?.visible.map((line, i) => (
+              {pagerLines.map((line, i) => (
                 <LineView key={i} line={line} />
               ))}
-              {help && help.below > 0 && <Text color={t.color('cyan')}>↓ {help.below} more line{help.below === 1 ? '' : 's'} · PgDn</Text>}
             </Box>
-          ) : overlay === 'who' ? (
-            <WhoOverlay participants={view.participants} />
           ) : overlay === 'settings' ? (
             <SettingsPane
               source={source}
               width={convWidth - 1}
               height={viewportHeight}
+              wheelRows={wheelRows}
+              draw={drawOverlay}
               onClose={(result) => {
-                setOverlay(null);
+                showOverlay(null);
                 if (result) setFeedback(result);
               }}
             />
-          ) : overlay !== null && 'activity' in overlay ? (
-            <ActivityPane source={source} participant={overlay.activity} width={convWidth - 1} height={viewportHeight} onClose={() => setOverlay(null)} />
-          ) : overlay !== null ? (
-            detail === null ? (
-              <Text dimColor>Message #{overlay.detail} is no longer loaded. Esc to close.</Text>
-            ) : (
-              <Box flexDirection="column" flexShrink={0}>
-                {detail.visible.map((line, i) => (
-                  <LineView key={i} line={line} />
-                ))}
-                {detail.below > 0 && (
-                  <Text color={t.color('cyan')}>↓ {detail.below} more line{detail.below === 1 ? '' : 's'} · PgDn</Text>
-                )}
-              </Box>
-            )
+          ) : overlay !== null && typeof overlay === 'object' && 'activity' in overlay ? (
+            <ActivityPane source={source} participant={overlay.activity} width={convWidth - 1} height={viewportHeight} wheelRows={wheelRows} draw={drawOverlay} onClose={() => showOverlay(null)} />
           ) : loadFailed ? (
             <Box flexDirection="column">
               <Text color={t.color('red')} bold>Couldn't load the room.</Text>
@@ -689,6 +805,8 @@ function Room({
             </Box>
           ) : !view.loaded ? (
             <Text dimColor>Loading room…</Text>
+          ) : closed !== null ? (
+            <ClosedState closed={closed} session={view.session!.seq} />
           ) : view.items.length === 0 ? (
             <EmptyState participants={view.participants} />
           ) : (
@@ -702,17 +820,19 @@ function Room({
         rows={draftRows}
         visual={draftVisual}
         windowsTerminal={windowsTerminal}
+        shiftEnter={shiftEnter}
         to={to}
         paused={view.room.paused}
+        closed={closed !== null}
         busy={busy}
-        feedback={feedback}
+        feedback={feedbackLines}
         connected={view.connection.state === 'connected'}
         suggestions={suggestions}
         suggestIdx={suggestIdx}
         suggestionLimit={suggestionLimit}
         suggestionFolded={suggestionRows === 1 && suggestions.length > 1}
       />
-      <StatusBar offset={scroll.offset} unseen={scroll.unseen} width={colsTotal} />
+      <StatusBar offset={lines.length - endLine} unseen={belowHeld} copied={selection.copied} overlay={overlay === null ? null : selection.holding ? 'held' : 'open'} width={colsTotal} />
     </Box>
   );
 }
@@ -806,7 +926,7 @@ function useRoomSync(
           items.push(...(await source.request('read', { limit: historyLimit, includeDeliveries: true })).items);
         }
         if (alive) {
-          dispatch({ type: 'snapshot', items, participants: who.participants, room: who.room, ...(who.accounts ? { accounts: who.accounts } : {}) });
+          dispatch({ type: 'snapshot', items, participants: who.participants, room: who.room, ...(who.accounts ? { accounts: who.accounts } : {}), ...(who.session ? { session: who.session } : {}) });
           dispatch({ type: 'notice', notice: truncated ? 'Reconnected, but the catch-up was too long to load fully; newest messages may be missing — restart the TUI to reload.' : null });
         }
       } catch (err) {
@@ -848,13 +968,20 @@ interface Scroll {
   offset: number;
   unseen: number;
   page(direction: 1 | -1): void;
-  line(direction: 1 | -1): void;
+  /** Up by `rows`, or down when negative. */
+  line(rows: number): void;
   toTop(): void;
   toLive(): void;
 }
 
-function useScroll(lineCount: number, messageCount: number, viewportHeight: number): Scroll {
-  const [state, setState] = useState({ offset: 0, unseen: 0 });
+function useScroll(lineCount: number, messageCount: number, viewportHeight: number, session: string | undefined): Scroll {
+  // The position belongs to one session's conversation: another one starts live, wherever the last was scrolled to.
+  // Read that way instead of reset by an effect, which could run after a key that already scrolled the new one.
+  type Position = { session: string | undefined; offset: number; unseen: number };
+  const [stored, setStored] = useState<Position>({ session, offset: 0, unseen: 0 });
+  const current = (s: Position): Position => (s.session === session ? s : { session, offset: 0, unseen: 0 });
+  const state = current(stored);
+  const setState = (next: (s: Position) => Position) => setStored((s) => next(current(s)));
   const prev = useRef({ lineCount, messageCount });
   const maxOffset = Math.max(0, lineCount - viewportHeight);
 
@@ -864,23 +991,25 @@ function useScroll(lineCount: number, messageCount: number, viewportHeight: numb
     const addedMessages = messageCount - prev.current.messageCount;
     prev.current = { lineCount, messageCount };
     if (addedLines > 0) {
-      setState((s) => (s.offset > 0 ? { offset: s.offset + addedLines, unseen: s.unseen + Math.max(0, addedMessages) } : s));
+      setState((s) => (s.offset > 0 ? { ...s, offset: s.offset + addedLines, unseen: s.unseen + Math.max(0, addedMessages) } : s));
     }
   }, [lineCount, messageCount]);
 
-  const to = (offset: number) =>
+  const move = (from: (offset: number) => number) =>
     setState((s) => {
-      const next = Math.min(maxOffset, Math.max(0, offset));
-      return { offset: next, unseen: next === 0 ? 0 : s.unseen };
+      const next = Math.min(maxOffset, Math.max(0, from(Math.min(s.offset, maxOffset))));
+      return { ...s, offset: next, unseen: next === 0 ? 0 : s.unseen };
     });
+  // Relative to the latest state: several wheel steps can arrive before the next render.
+  const by = (delta: number) => move((offset) => offset + delta);
   const offset = Math.min(state.offset, maxOffset);
   return {
     offset,
     unseen: state.unseen,
-    page: (d) => to(offset + d * Math.max(1, viewportHeight - 1)),
-    line: (d) => to(offset + d),
-    toTop: () => to(maxOffset),
-    toLive: () => to(0),
+    page: (d) => by(d * Math.max(1, viewportHeight - 1)),
+    line: by,
+    toTop: () => move(() => maxOffset),
+    toLive: () => move(() => 0),
   };
 }
 
@@ -890,7 +1019,8 @@ function Header({ view, width }: { view: RoomView; width: number }) {
   const t = useTheme();
   const conn = connectionBadge(view.connection.state);
   // While disconnected the counts are stale, so only the total is shown.
-  const summary = view.connection.state === 'connected' ? participantsSummary(view.participants) : participantsSummary(view.participants).slice(0, 1);
+  const closed = view.session !== undefined && view.session.endedAt !== null;
+  const summary = closed ? [] : view.connection.state === 'connected' ? participantsSummary(view.participants) : participantsSummary(view.participants).slice(0, 1);
   return (
     <Box width={width} justifyContent="space-between">
       {/* The room label never shrinks or wraps (at narrow widths it did, making the header two rows and pushing every
@@ -899,6 +1029,7 @@ function Header({ view, width }: { view: RoomView; width: number }) {
       <Text wrap="truncate">
         <Text inverse bold> agent-roundtable </Text>
         {view.room.paused && <Text color={t.color('yellow')} inverse bold> ⏸ PAUSED </Text>}
+        {view.session !== undefined && view.session.endRequestedAt !== null && <Text color={t.color('red')} inverse bold>{view.session.endedAt === null ? ' CLOSING ' : ' CLOSED '}</Text>}
       </Text>
       </Box>
       <Text wrap="truncate">
@@ -954,6 +1085,16 @@ function Banner({ view, width }: { view: RoomView; width: number }) {
 export { activityLabel } from './topbar.js';
 
 /** First-run guidance when nobody has joined yet; a short prompt once agents are here but nothing's been said. */
+function ClosedState({ closed, session }: { closed: string; session: number }) {
+  return (
+    <Box flexDirection="column" flexShrink={0}>
+      <Text bold wrap="wrap">{closed}.</Text>
+      <Text wrap="wrap">Type /reopen to open it again. It starts empty, and agents have to join again.</Text>
+      <Text dimColor wrap="wrap">{`Its messages are kept: \`roundtable read --session ${session}\` shows them, and \`roundtable sessions\` lists every session.`}</Text>
+    </Box>
+  );
+}
+
 export function EmptyState({ participants }: { participants: readonly ParticipantState[] }) {
   const t = useTheme();
   if (participants.length === 0) {
@@ -990,16 +1131,29 @@ export function EmptyState({ participants }: { participants: readonly Participan
   );
 }
 
+function feedbackRows(feedback: Feedback, width: number, terminalRows: number): Line[] {
+  if (!feedback) return [];
+  const color = feedback.tone === 'error' ? 'red' : feedback.tone === 'ok' ? 'green' : 'cyan';
+  const mark = feedback.tone === 'error' ? '✗ ' : feedback.tone === 'ok' ? '✓ ' : '· ';
+  const all = terminalRows < FEEDBACK_WRAPS_FROM_ROWS ? [] : wrapLines(feedback.text, { width, indent: '  ', style: { color } });
+  if (all.length === 0) return [fitLine([{ text: `${mark}${feedback.text}`, color }], width)];
+  const shown = all.slice(0, MAX_FEEDBACK_ROWS).map((line, i) => (i === 0 ? [{ text: mark, color }, ...line.slice(1)] : line));
+  if (all.length > MAX_FEEDBACK_ROWS) shown[MAX_FEEDBACK_ROWS - 1] = fitLine([...shown[MAX_FEEDBACK_ROWS - 1]!, { text: ' …'.padEnd(width), color }], width);
+  return shown;
+}
+
 function Composer(props: {
   width: number;
   draft: Draft;
   rows: number;
   visual: { rows: VisualRow[]; cursorRow: number };
   windowsTerminal: boolean;
+  shiftEnter: boolean;
   to: { label: string; valid: boolean };
   paused: boolean;
+  closed: boolean;
   busy: boolean;
-  feedback: Feedback;
+  feedback: readonly Line[];
   connected: boolean;
   suggestions: readonly CommandInfo[];
   suggestIdx: number;
@@ -1017,7 +1171,7 @@ function Composer(props: {
   const start = Math.min(Math.max(0, props.visual.cursorRow - props.rows + 1), Math.max(0, all.length - props.rows));
   const lines = all.slice(start, start + props.rows);
   const gutter = (i: number) => (start + i === 0 ? '› ' : i === 0 && start > 0 ? '↑ ' : i === lines.length - 1 && start + lines.length < all.length ? '↓ ' : '  ');
-  const hints = props.suggestions.length > 0 ? 'Tab complete · ↑/↓ choose · Enter run · Esc clear' : `Enter send · ${props.windowsTerminal ? 'Ctrl+Enter' : '\\ + Enter'} newline · Tab @name · ? help`;
+  const hints = props.suggestions.length > 0 ? 'Tab complete · ↑/↓ choose · Enter run · Esc clear' : `Enter send · ${props.shiftEnter ? 'Shift+Enter' : props.windowsTerminal ? 'Ctrl+Enter' : '\\ + Enter'} newline · Tab @name · ? help`;
   // Keep the highlighted suggestion inside the visible window.
   const n = props.suggestions.length;
   const limit = props.suggestionLimit;
@@ -1046,6 +1200,7 @@ function Composer(props: {
           <Text color={t.color(to.valid ? accent : 'red')} bold>{toText}</Text>
           {!to.valid && <Text color={t.color('red')}> (unknown name)</Text>}
           {props.paused && <Text color={t.color('yellow')}> · room paused — deliveries held</Text>}
+          {props.closed && <Text color={t.color('red')}> · room closed — /reopen opens it</Text>}
           {props.busy && <Text dimColor> · sending…</Text>}
         </Text>
         {props.width >= hints.length + 30 && <Text dimColor>{hints}</Text>}
@@ -1056,15 +1211,10 @@ function Composer(props: {
           {l.before !== '' && <Text wrap="truncate">{l.before}</Text>}
           {l.cursor !== null && <Text inverse>{l.cursor}</Text>}
           {l.after !== '' && <Text wrap="truncate">{l.after}</Text>}
-          {draft.text === '' && start + i === 0 && <Text dimColor wrap="truncate">Message everyone, or @name someone…</Text>}
+          {draft.text === '' && start + i === 0 && <Text dimColor wrap="truncate">{props.closed ? 'The room is closed. Type /reopen to open it again.' : 'Message everyone, or @name someone…'}</Text>}
         </Box>
       ))}
-      {props.feedback && (
-        <Text wrap="truncate" color={t.color(props.feedback.tone === 'error' ? 'red' : props.feedback.tone === 'ok' ? 'green' : 'cyan')}>
-          {props.feedback.tone === 'error' ? '✗ ' : props.feedback.tone === 'ok' ? '✓ ' : '· '}
-          {props.feedback.text}
-        </Text>
-      )}
+      {props.feedback.map((line, i) => <LineView key={i} line={line} />)}
     </Box>
   );
 }
@@ -1073,17 +1223,24 @@ function Composer(props: {
  * The help as lines (6.10: a pager like /detail, so a growing command list never falls off a short terminal). The key
  * column is measured, so like items line up and no key runs into its description.
  */
-export function helpLines(): Line[] {
+export function helpLines(shiftEnter: boolean, mouse: boolean): Line[] {
   const keys: Array<[string, string]> = [
     ['Enter', 'send (to everyone unless you start with @names)'],
     ['@name …', 'address one or more agents; Tab completes names'],
-    ['Ctrl+Enter, or \\ at line end', 'new line (Ctrl+Enter in Windows Terminal; Alt+Enter elsewhere)'],
+    [`${shiftEnter ? 'Shift' : 'Ctrl'}+Enter, or \\ at line end`, shiftEnter ? 'new line' : 'new line (Ctrl+Enter in Windows Terminal; Alt+Enter elsewhere)'],
     ['Ctrl+← / Ctrl+→', 'move by word'],
     ['Ctrl+Backspace, Ctrl+W', 'delete the previous word'],
     ['↑ / ↓', 'previous / next message you sent'],
     ['Esc', 'clear the draft (never interrupts an agent)'],
     ['PgUp / PgDn, Shift+↑/↓', 'scroll the conversation (and this help)'],
     ['End (empty draft), Ctrl+End', 'back to live'],
+    ...(mouse
+      ? ([
+          ['Drag with the mouse', 'highlight text in the conversation or an open overlay; letting go copies it'],
+          ['Shift+drag', "the terminal's own selection, anywhere on the screen"],
+          ['Mouse wheel', 'scroll the conversation or the open overlay'],
+        ] as Array<[string, string]>)
+      : []),
     ['Ctrl+B', 'layout: top bar ⇄ left panel'],
     ['Ctrl+T', 'top bar: full grid ⇄ compact'],
     ['Ctrl+C', 'quit'],
@@ -1108,62 +1265,70 @@ export function helpLines(): Line[] {
     [{ text: 'Monochrome: set NO_COLOR=1 or run `roundtable tui --no-color`. Esc to close.', dim: true }],
   ];
 }
-function WhoOverlay({ participants }: { participants: ParticipantState[] }) {
-  const t = useTheme();
-  return (
-    <Box flexDirection="column" flexShrink={0}>
-      <Text bold>Participants ({participants.length})</Text>
-      {participants.length === 0 && <Text dimColor>No agents have joined yet. Agents join with `roundtable join --as &lt;name&gt;`.</Text>}
-      {participants.map((p) => {
-        const dot = livenessDot(p.liveness);
-        const status = activityLabel(p);
-        const label = usageLabel(p.usage);
-        const usage =
-          label.text === 'usage n/a'
-            ? `usage n/a${p.usage?.reason ? ` (${p.usage.reason})` : ''}`
-            : `${label.text.replace(/\?$/, '')} · ${p.usage?.status === 'stale' ? 'stale, ' : ''}updated ${relativeTime(p.usage?.observedAt ?? null)}`;
-        return (
-          <Box key={p.name} flexDirection="column" flexShrink={0}>
-            <Text wrap="truncate">
-              <Text color={t.color(dot.color)}>{dot.glyph} </Text>
-              <Text color={t.color(colorFor(p.name))} bold>{sanitize(p.name).padEnd(18)}</Text>
-              <Text dimColor>{p.harness.padEnd(8)}</Text>
-              <Text color={t.color(status.color)} dimColor={status.color === undefined}>{status.text.padEnd(26)}</Text>
-              <Text dimColor>{usage}</Text>
-            </Text>
-            {p.workspace !== undefined && (
-              <Text dimColor wrap="truncate">
-                {'    '}
-                {p.workspace?.model ? `${sanitize(p.workspace.model)} · ` : ''}
-                {workspaceDetail(p.workspace)}
-              </Text>
-            )}
-          </Box>
-        );
-      })}
-      <Text> </Text>
-      <Text dimColor>Esc to close</Text>
-    </Box>
-  );
+/** `/who`: a row or two per agent. The keys name the agent, because the ages in its rows change all the time. */
+function whoRows(participants: readonly ParticipantState[], width: number, closed: string | null): Rows {
+  const rows: Rows = { lines: [], keys: [] };
+  const add = (of: string, ...lines: Line[]) => {
+    lines.forEach((line, n) => rows.keys.push(`${of}/${n}`));
+    rows.lines.push(...lines);
+  };
+  add('title', [{ text: `Participants (${participants.length})`, bold: true }]);
+  if (participants.length === 0) add('none', ...wrapLines(closed !== null ? `${closed}. /reopen opens it again, empty.` : 'No agents have joined yet. Agents join with `roundtable join --as <name>`.', { width, indent: '', style: { dim: true } }));
+  for (const p of participants) {
+    const dot = livenessDot(p.liveness);
+    const status = activityLabel(p);
+    const label = usageLabel(p.usage);
+    const usage =
+      label.text === 'usage n/a'
+        ? `usage n/a${p.usage?.reason ? ` (${p.usage.reason})` : ''}`
+        : `${label.text.replace(/\?$/, '')} · ${p.usage?.status === 'stale' ? 'stale, ' : ''}updated ${relativeTime(p.usage?.observedAt ?? null)}`;
+    // On the second line, which has room for the start time in the narrowest pane. An unknown state alone isn't worth a row.
+    const compacting = compactingText(p);
+    const secondLine = p.workspace !== undefined || (p.compacting !== undefined && compacting !== null);
+    const details = [usage, compactionLabel(p.usage), secondLine ? null : compacting].filter((d) => d !== null).join(' · ');
+    add(`agent/${p.name}`, [
+      { text: `${dot.glyph} `, color: dot.color },
+      { text: sanitize(p.name).padEnd(18), color: colorFor(p.name), bold: true },
+      { text: p.harness.padEnd(8), dim: true },
+      { text: status.text.padEnd(26), color: status.color, dim: status.color === undefined },
+      { text: sanitize(details), dim: true },
+    ]);
+    if (secondLine) {
+      const workspace = p.workspace === undefined ? null : `${p.workspace?.model ? `${sanitize(p.workspace.model)} · ` : ''}${workspaceDetail(p.workspace)}`;
+      add(`second/${p.name}`, [{ text: `    ${[compacting, workspace].filter((d) => d !== null).join(' · ')}`, dim: true }]);
+    }
+  }
+  add('close', [{ text: ' ' }], [{ text: 'Esc to close', dim: true }]);
+  return rows;
 }
 
-function StatusBar({ offset, unseen, width }: { offset: number; unseen: number; width: number }) {
+function StatusBar({ offset, unseen, copied, overlay, width }: { offset: number; unseen: number; copied: number | null; overlay: 'open' | 'held' | null; width: number }) {
   const t = useTheme();
+  // What the overlay shows may be out of date by now, so nothing here says "live" (invariant 3).
+  if (overlay === 'held') return <Text color={t.color('cyan')} wrap="truncate">view held until you let go of the mouse</Text>;
+  // Only that it was sent: the terminal doesn't say whether the text reached the clipboard (invariant 3).
+  const note = copied === null ? '' : `Sent ${copied} character${copied === 1 ? '' : 's'} to the clipboard`;
   // While scrolled, the scroll state owns the line (it must never be clipped); hints only when there's room.
-  if (offset > 0) {
+  if (offset > 0 && overlay === null) {
+    const scrolled = `↑ scrolled${unseen > 0 ? ` · ${unseen} new below` : ''} · End to follow live`;
+    const both = width >= cols(scrolled) + cols(note) + 2; // else the note has the line until the highlight goes
     return (
-      <Box width={width}>
-        <Text color={t.color('cyan')} wrap="truncate">
-          ↑ scrolled{unseen > 0 ? ` · ${unseen} new below` : ''} · End to follow live
-        </Text>
+      <Box width={width} justifyContent="space-between">
+        {(note === '' || both) && <Text color={t.color('cyan')} wrap="truncate">{scrolled}</Text>}
+        {note !== '' && <Text color={t.color('green')} wrap="truncate">{note}</Text>}
       </Box>
     );
   }
   const hints = 'PgUp/PgDn scroll · /help · Ctrl+C quit';
   return (
     <Box width={width} justifyContent="space-between">
-      <Text dimColor>● live</Text>
-      {width >= hints.length + 10 && <Text dimColor>{hints}</Text>}
+      {/* About the conversation, which an overlay hides: the overlay may itself be scrolled away from what is newest. */}
+      <Text dimColor>{overlay === null ? '● live' : ' '}</Text>
+      {note !== '' ? (
+        <Text color={t.color('green')} wrap="truncate">{note}</Text>
+      ) : (
+        width >= hints.length + 10 && <Text dimColor>{hints}</Text>
+      )}
     </Box>
   );
 }

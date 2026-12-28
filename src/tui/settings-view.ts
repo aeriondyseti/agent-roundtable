@@ -3,21 +3,26 @@
 import type { DeliverySettings, DeliverySettingsPatch, RoomSettingsView } from '../contracts/settings.js';
 import { fitLine, type Line } from './format.js';
 
-export const SETTING_KEYS = ['deliveryHoldMs', 'batchHeld', 'batchMaxHoldMs'] as const satisfies ReadonlyArray<keyof DeliverySettings>;
+export const SETTING_KEYS = ['deliveryHoldMs', 'batchHeld', 'batchMaxHoldMs', 'compactionWarningPercent'] as const satisfies ReadonlyArray<keyof DeliverySettings>;
 type Key = (typeof SETTING_KEYS)[number];
 
 const LABEL: Record<Key, string> = {
   deliveryHoldMs: 'Hold before delivery',
   batchHeld: 'Batch held messages',
   batchMaxHoldMs: 'Longest batch hold',
+  compactionWarningPercent: 'Compaction warning',
 };
 const HELP: Record<Key, string> = {
   deliveryHoldMs: 'Ordinary messages wait this long, so a quick withdraw works. 0 = off.',
   batchHeld: 'Messages from one sender to one recipient during the hold arrive as one delivery (needs a hold above 0).',
   batchMaxHoldMs: 'Each batched message restarts the hold, but never beyond this from the first.',
+  compactionWarningPercent: 'Tell the others when an agent reaches this share of the size at which it compacts. 0 = off.',
 };
+/** Starts the chosen setting's row. */
+export const CHOSEN = '› ';
 export const MS_STEP = 100;
 export const MS_MAX = 60_000;
+export const PERCENT_STEP = 5;
 
 /**
  * A settings file the service could not use: delivery continues on the last good values (or the defaults), and a save
@@ -72,7 +77,8 @@ export function settingsKey(s: SettingsState, key: SettingsKey): SettingsState {
   if (key === 'reset') return set(s, k, null);
   if (k === 'batchHeld') return set(s, k, !pending(s, k));
   const cur = pending(s, k);
-  const next = Math.min(MS_MAX, Math.max(0, cur + (key === 'right' ? MS_STEP : -MS_STEP)));
+  const [step, max] = k === 'compactionWarningPercent' ? [PERCENT_STEP, 100] : [MS_STEP, MS_MAX];
+  const next = Math.min(max, Math.max(0, cur + (key === 'right' ? step : -step)));
   return set(s, k, next);
 }
 
@@ -92,7 +98,9 @@ export function ms(v: number): string {
 }
 
 function show(key: Key, v: DeliverySettings[Key]): string {
-  return key === 'batchHeld' ? (v ? 'on' : 'off') : ms(v as number);
+  if (key === 'batchHeld') return v ? 'on' : 'off';
+  if (key === 'compactionWarningPercent') return v === 0 ? 'off' : `${v}%`;
+  return ms(v as number);
 }
 
 /** Panel lines at `width`: one row per setting, its status, the selected row's help, and the key hints. */
@@ -121,9 +129,9 @@ export function settingsLines(s: SettingsState, width: number): Line[] {
     // A hold of 0 turns batching (and its cap) off in the service, so say so rather than show them as active.
     // The hold that will actually apply: the environment's when it overrides, otherwise the saved/draft value.
     const holdInForce = s.view.overridden.includes('deliveryHoldMs') ? s.view.effective.deliveryHoldMs : pending(s, 'deliveryHoldMs');
-    if (k !== 'deliveryHoldMs' && holdInForce === 0) status.push({ text: ' · no effect while the hold is off', dim: true, italic: true });
+    if ((k === 'batchHeld' || k === 'batchMaxHoldMs') && holdInForce === 0) status.push({ text: ' · no effect while the hold is off', dim: true, italic: true });
     out.push(fitLine([
-      { text: sel ? '› ' : '  ', color: 'cyan', bold: true },
+      { text: sel ? CHOSEN : '  ', color: 'cyan', bold: true },
       { text: LABEL[k].padEnd(labelW), bold: sel },
       { text: '  ' },
       { text: sel ? `‹ ${show(k, value)} ›` : `  ${show(k, value)}  `, color: sel ? 'cyan' : undefined, bold: sel },

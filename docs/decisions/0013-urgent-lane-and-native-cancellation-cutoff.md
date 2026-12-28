@@ -26,9 +26,17 @@ in-flight submission, accepted native message, or human Pause. The dispatcher re
 asynchronous probing and before claiming submission. The lane is persisted on each new delivery. No promise of
 immediate model processing or automatic interruption is made.
 
+An urgent message doesn't reach an agent that is compacting its context. It is accepted, waits until the compaction is over
+(or until the room stops waiting for its end), and then goes first. Kevin's own messages wait in the same way. Only a stop
+request is delivered during a compaction.
+
 ## More Information
 
 The old log gave this record no status line, author or sprint; it is converted as accepted (it shipped in v0.8.0
 and invariant 4 cites it). The task is inferred from the old roadmap, whose 7.2 Done-when asked for this ADR.
 
 Decision-makers, as first recorded: Kevin, Astra.
+
+## Changes
+
+- 2026-12-18: an urgent message, and one from Kevin, waits for an agent that is compacting; a stop request doesn't (Kevin's ruling).

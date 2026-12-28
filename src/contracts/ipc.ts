@@ -18,6 +18,7 @@ import type { AccountUsage } from './account.js';
 import type { DeliverySettingsPatch, RoomSettingsView } from './settings.js';
 import type { InboxRequest, InboxReviewPage, GuardedSendRequest, GuardedSendOutcome, WithdrawRequest, WithdrawOutcome } from './crossing.js';
 import type { KickOutcome, RenameOutcome } from './lifecycle.js';
+import type { EndCheck, EndRoomOutcome, PairingSession, SessionSummary } from './session.js';
 
 export const PROTOCOL_VERSION = 1;
 
@@ -101,13 +102,19 @@ export interface RequestMap {
       /** Fetch one message by id (used for oversized-message references). */
       messageId?: MessageId | null;
       includeDeliveries?: boolean;
+      /** The number of the pairing session to read, also an ended one; absent: the open one. Message numbers never repeat across them. */
+      session?: number;
     };
     result: { items: MessageWithDeliveries[]; lastSeq: number; hasMore: boolean };
   };
   who: {
     params: Record<string, never>;
-    /** `accounts` (6.6): subscription usage once per account; absent from older services. */
-    result: { participants: ParticipantState[]; room: RoomState; accounts?: AccountUsage[] };
+    /**
+     * `accounts` (6.6): subscription usage once per account; absent from older services. `session` (011.02): the latest
+     * pairing session, whose `endedAt` says whether and when the room was closed, and whose `endRequestedAt` without it
+     * says that the room is closing; absent from older services.
+     */
+    result: { participants: ParticipantState[]; room: RoomState; accounts?: AccountUsage[]; session?: PairingSession };
   };
   join: {
     params: {
@@ -158,6 +165,32 @@ export interface RequestMap {
     params: { caller: { kind: 'human' } };
     result: { stopping: true };
   };
+  /** What `end_room` would do now, and which agents hold it. Human only, for an open room. */
+  end_check: { params: { caller: { kind: 'human' } }; result: EndCheck };
+  end_room: {
+    /**
+     * Human-only (ADR-0024). Ends the pairing session with this id, the one the human was shown, and closes the room; the
+     * service then stops. Repeated for a session that has ended, it returns the first outcome, whatever came after. Any
+     * other id is refused.
+     */
+    params: { caller: { kind: 'human' }; session: string };
+    result: EndRoomOutcome;
+  };
+  /** Every pairing session of the room, oldest first. Anyone can ask, also in a closed room. */
+  sessions: { params: Record<string, never>; result: { sessions: SessionSummary[] } };
+  reopen_room: {
+    /** Human-only. Opens a new, empty pairing session; `opened` is false when one was open already. */
+    params: { caller: { kind: 'human' } };
+    result: { session: PairingSession; opened: boolean };
+  };
+  compaction_report: {
+    /**
+     * 013.01: a harness hook says that its session started or finished compacting (`cli` connections only). It only
+     * changes what the room shows; `recorded` is false when that session isn't in the room.
+     */
+    params: { native: NativeEvidence; phase: 'start' | 'end' };
+    result: { recorded: boolean };
+  };
   activity: {
     /**
      * Observed activity for one participant (6.1): read-only, presentation only. Exactly one of afterSeq/beforeSeq
@@ -188,6 +221,11 @@ export const METHODS = [
   'resume',
   'subscribe',
   'shutdown',
+  'end_check',
+  'end_room',
+  'reopen_room',
+  'sessions',
+  'compaction_report',
   'activity',
 ] as const satisfies readonly Method[];
 
@@ -214,6 +252,8 @@ export type RoomEvent =
   | { type: 'participant.updated'; participant: ParticipantState }
   | { type: 'participant.removed'; name: string }
   | { type: 'room.updated'; room: RoomState }
+  /** The room is closing, closed or open again: see the session's `endRequestedAt` and `endedAt`. The service stops once it is closed. */
+  | { type: 'session.updated'; session: PairingSession }
   | { type: 'service.stopping'; reason: string }
   /** New observed activity (6.1). `reset` means the stream changed (rebind/rotation): drop that participant's view. */
   | { type: 'activity.appended'; stream: ActivityStreamId; items: ActivityItem[]; reset: boolean }

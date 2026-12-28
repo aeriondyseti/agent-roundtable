@@ -51,16 +51,29 @@ export function parseClaudeRecord(value: unknown): ClaudeUsageRecord | null {
   if (input === null || output === null) return null;
   // A response that read nothing is not a real context reading (never report an observed-looking zero).
   if (input + cacheWrite + cacheRead === 0) return null;
+  const occupied = lastIterationTokens(usage['iterations']) ?? input + cacheWrite + cacheRead;
   return {
     messageId: message['id'],
     model: typeof message['model'] === 'string' ? message['model'] : null,
     sample: {
       at: typeof value['timestamp'] === 'string' ? value['timestamp'] : null,
       counters: { input, output, cacheRead, cacheWrite },
-      contextTokens: input + cacheWrite + cacheRead,
+      contextTokens: occupied,
       contextLimit: null, // not recorded in the transcript; never guessed (invariant 3)
     },
   };
+}
+
+/**
+ * A response that consulted another model on the way (an advisor) ran in several iterations, and its top-level usage is
+ * their sum: right for the counters, about twice the real context. The last `message` iteration is the context.
+ */
+function lastIterationTokens(value: unknown): number | null {
+  if (!Array.isArray(value) || value.length < 2) return null;
+  const last = value.filter((i): i is Record<string, unknown> => isRecord(i) && i['type'] === 'message').at(-1);
+  if (!last) return null;
+  const tokens = (num(last['input_tokens']) ?? 0) + (num(last['cache_creation_input_tokens']) ?? 0) + (num(last['cache_read_input_tokens']) ?? 0);
+  return tokens > 0 ? tokens : null;
 }
 
 // ---- Codex: event_msg/token_count carries cumulative totals + last-turn usage + context window --------------
@@ -94,6 +107,33 @@ export function parseCodexRecord(value: unknown): UsageSample | null {
     contextTokens: isRecord(last) ? num(last['input_tokens']) : null,
     contextLimit: window !== null && window > 0 ? window : null,
   };
+}
+
+// ---- compactions (013.03): both harnesses record one only once it has finished ----------------------------------
+
+/** Claude Code's `compact_boundary` record. `automatic` is false for `/compact`. A subagent's compaction isn't this session's. */
+export function parseClaudeCompaction(value: unknown): { at: string; automatic: boolean; preTokens?: number } | null {
+  if (!isRecord(value) || value['type'] !== 'system' || value['subtype'] !== 'compact_boundary') return null;
+  if (value['isSidechain'] === true || typeof value['timestamp'] !== 'string') return null;
+  const meta = value['compactMetadata'];
+  const preTokens = isRecord(meta) ? num(meta['preTokens']) : null;
+  return { at: value['timestamp'], automatic: isRecord(meta) && meta['trigger'] === 'auto', ...(preTokens ? { preTokens } : {}) };
+}
+
+/**
+ * The Codex records around a compaction. The `compacted` record doesn't say whether it was automatic. `/compact` runs
+ * as a turn of its own, so the observer counts the readings since `turn_started`: a compaction after one is automatic,
+ * and one that opens a turn could be either.
+ */
+export type CodexMark = { kind: 'turn_started' } | { kind: 'model'; model: string } | { kind: 'compacted'; at: string };
+export function parseCodexMark(value: unknown): CodexMark | null {
+  if (!isRecord(value)) return null;
+  const payload = value['payload'];
+  if (value['type'] === 'compacted') return typeof value['timestamp'] === 'string' ? { kind: 'compacted', at: value['timestamp'] } : null;
+  if (!isRecord(payload)) return null;
+  if (value['type'] === 'event_msg' && payload['type'] === 'task_started') return { kind: 'turn_started' };
+  if (value['type'] === 'turn_context' && typeof payload['model'] === 'string') return { kind: 'model', model: payload['model'] };
+  return null;
 }
 
 function num(value: unknown): number | null {

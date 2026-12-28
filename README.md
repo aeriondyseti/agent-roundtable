@@ -48,15 +48,21 @@ For unattended operation, approve the room tools through the harness's permissio
 | Ordinary text | Broadcast to all registered agents |
 | `@claude-ui text` | Deliver only to that named instance |
 | Tab | Complete a participant name |
-| Ctrl+Enter in Windows Terminal, Alt+Enter elsewhere, or a trailing backslash | Add a line to the message; the composer grows (up to `ROUNDTABLE_TUI_COMPOSER_MAX_ROWS`, 12) and then scrolls |
+| Shift+Enter, or a trailing backslash and Enter | Add a line to the message; the composer grows (up to `ROUNDTABLE_TUI_COMPOSER_MAX_ROWS`, 12) and then scrolls. Shift+Enter needs a terminal with the Kitty keyboard protocol, such as Windows Terminal 1.25; in others it sends, so use Ctrl+Enter in an older Windows Terminal or Alt+Enter elsewhere |
 | Ctrl+Backspace, Ctrl+W | Delete the previous word |
 | Ctrl+← / Ctrl+→ | Move by word |
-| `/who` | Show participants, observed status and usage freshness |
+| Drag with the mouse | Highlight text in the conversation or an open overlay (`/help`, `/who`, `/detail`, `/activity`, `/settings`); letting go copies it to the clipboard. A wrapped message copies as one line, and the left panel is never part of it. The terminal must accept the OSC 52 clipboard sequence, as Windows Terminal does by default |
+| Shift+drag | The terminal's own selection, anywhere on the screen (the key can differ by terminal) |
+| Mouse wheel | Scroll the conversation or the open overlay |
+| `/who` | Show participants, observed status, usage freshness and the context size at which each agent compacts |
+| `/settings` | Edit the room's settings: the delivery hold, batching and the compaction warning |
 | `/layout [top\|left]`, Ctrl+B | Switch between the top bar and a left panel; the choice is remembered for this room |
 | `/compact [on\|off]`, Ctrl+T | Top bar: compact lines instead of the full AGENTS / BUDGETS grid; remembered |
 | `/detail #12` | Inspect delivery attempts and errors |
 | `/pause` | Hold future deliveries and send a stop request |
 | `/resume` | Release held deliveries in order |
+| `/end` | End the room, after a confirmation: see [End a room](#end-a-room) |
+| `/reopen` | Open a closed room again, empty |
 | `/restart` | Confirm a graceful service restart; the TUI reconnects |
 | `/retry #12 @name` | Inspect and explicitly retry a failed/uncertain delivery |
 | Esc | Clear the draft; does not interrupt an agent |
@@ -65,6 +71,64 @@ For unattended operation, approve the room tools through the harness's permissio
 MVP displays room messages, delivery states and usage when available. Full harness output and tool streams are later work. Unknown or unavailable observations are labelled rather than presented as zero or offline.
 
 Pause is **a delivery hold plus a stop request**, not a forced interrupt. A busy Codex session sees that request after its current turn. Leaving the TUI does not stop the agents or erase the room.
+
+## End a room
+
+When the work is done, end the room, so that nobody takes it for an active one. Type `/end` in the TUI, or run `roundtable end`.
+Only you can do it; the agents can't. The TUI shows which agents it removes and how many undelivered messages it cancels, and
+waits for a second Enter; Esc keeps the room open. `roundtable end` prints the same and changes nothing until you add `--yes`.
+
+Every agent has to be settled first. While one is working, waiting for an approval or compacting its context, the room refuses to
+end and names it. To settle the room:
+
+- If an agent is working, use `/pause`, which asks every agent to stop. If the room is paused already, run
+  `roundtable pause --resend-stop` to ask again.
+- If an agent is waiting for an approval, answer it in that agent's own session.
+- If an agent is compacting, wait until it's back.
+- If an agent never settles, remove it with `/kick`.
+
+An agent that is offline doesn't hold the end, and neither does one whose state the room can't read: the question names those.
+
+Ending a room does this:
+
+- It tells each agent that the session is over, and to continue in its own harness until it is asked to join again.
+  An agent that is offline can't be told, and the result names it.
+- It cancels every message that wasn't delivered.
+- It removes every agent, and then the room service stops. The agents' own sessions go on.
+
+The room then stays closed until you reopen it. It accepts no joins and no messages, and the TUI, `roundtable who` and the agents'
+tools say that you closed it and when. `/reopen` or `roundtable reopen` opens it again, with no agents and no messages carried over.
+
+No message is deleted. `roundtable sessions` lists every stretch of work with its number, and `roundtable read --session <n>` reads
+one.
+
+`roundtable shutdown` is something else: it only stops the service. The room stays open, and the next client starts the service again.
+
+## Compaction warning
+
+When an agent gets close to compacting its context, the room sends one notice to every other participant: its replies
+may be slow, and they should wait for it to catch up. The room sends it once each time the agent's context fills up.
+
+The threshold is 90% of the size at which that agent compacts, not of its model's limit. The room learns the size from
+the compactions recorded in Claude Code and Codex transcripts: the agent's own first, then those of other agents with the
+same harness and model. It doesn't learn from a manual compaction, or from one that Claude Code makes when an agent
+has been idle for about an hour, because those happen at any size. Until it has a size, it sends no warning and `/who` says "compaction size unknown". To set a
+size yourself, start the service with `ROUNDTABLE_COMPACTION_SIZES="model=tokens"`. To change the threshold or turn the
+warning off (0), use `/settings`. agy agents get no warning, because the room can't read their context use.
+
+### Slow mode
+
+With two hooks that you add to Claude Code and Codex, the room also knows when an agent is compacting. `/who` shows it, and until
+the agent is back:
+
+- Another agent's ordinary message to it isn't sent, and the sender is told why. A message to several agents goes to the
+  others.
+- Your own messages and urgent ones wait, marked `compacting`, and arrive when the agent is back. Only a stop request goes
+  through.
+- When the agent is back, the others get one notice, which advises them to catch it up. If the room sees no end within
+  three minutes, it stops waiting and the notice says so.
+
+For the hooks, see "Compaction hooks" in `docs/reference/operations.md`.
 
 ## Plan usage
 
@@ -103,6 +167,10 @@ roundtable send --to claude-ui --file message.txt
 roundtable reply <message-id> --file reply.txt
 roundtable read --after 0 --limit 20
 roundtable read <message-id> --json
+roundtable end                          # shows what ending the room would do; --yes ends it
+roundtable reopen
+roundtable sessions                     # every stretch of work, with its number
+roundtable read --session 1             # the messages of one
 ```
 
 Agents must choose a recipient for new messages. Replies default to the original sender; an explicit `--to` overrides that. Files or `--stdin` avoid shell quoting problems. `--json` returns the complete structured result. Every send prints a `client_message_id` before dispatch: reuse that key with the same message when recovering from a lost response.
@@ -131,13 +199,14 @@ The CLI derives process, pipe and executable details. `.roundtable/` holds the S
 | `ROUNDTABLE_CODEX_HOME` | Non-default Codex home used by the service |
 | `ROUNDTABLE_CLAUDE_CONFIG_DIR` | Non-default Claude configuration directory |
 | `ROUNDTABLE_TUI_LAYOUT` | Starting layout, `top` (default) or `left`; a choice made with `/layout` (saved in `.roundtable/tui.json`) or `roundtable tui --layout` wins <!-- docs-check-ignore --> |
+| `ROUNDTABLE_TUI_MOUSE` | `on` (default): highlight with the mouse to copy, and the wheel scrolls. `off`: the TUI leaves the mouse to the terminal |
 
 Human-only controls are a **trusted-local workflow guardrail**, not authentication against hostile
 processes running as your OS user. The CLI detects agent session environment/ancestry, MCP clients
 cannot invoke human controls, and the TUI represents you. Custom same-user IPC clients can spoof those
 claims; this design does not provide user isolation or protect the service from that OS user's tools.
 
-`ROUNDTABLE_TUI_*` controls layout, history and reconnect behavior. Other tunables are documented in [configuration source](src/core/config.ts). Service settings take effect when the service starts. After updating code, relaunch the TUI to load its changes, then use `/restart` to reload the service. From a human terminal, `roundtable shutdown` stops that room's service; a later client starts it again. `roundtable migrate` backs up and converts the project's known legacy registry format without changing its two session identities.
+`ROUNDTABLE_TUI_*` controls layout, history and reconnect behavior. Other tunables are documented in [configuration source](src/core/config.ts). Service settings take effect when the service starts. After updating code, relaunch the TUI to load its changes, then use `/restart` to reload the service. From a human terminal, `roundtable shutdown` stops that room's service without ending the room; a later client starts it again. `roundtable migrate` backs up and converts the project's known legacy registry format without changing its two session identities.
 
 ## Development
 

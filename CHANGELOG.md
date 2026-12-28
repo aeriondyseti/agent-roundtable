@@ -31,15 +31,55 @@ scheme is semver; versions follow semver from the next release.
   room message, which carries no authority. An agy agent hosted through ACP can't join. The acceptance scripts run
   agy fixtures on the cheapest Gemini model (`smoke-agy.mjs`, `run.mjs --agy`, and `agy-checks.mjs` for the `_meta`
   and long-idle checks) (008.05).
+- Shift+Enter adds a line to the message in the TUI, in a terminal that has the Kitty keyboard protocol (Windows
+  Terminal 1.25 does); the hint line says so there. In other terminals it still sends; Ctrl+Enter, Alt+Enter and a
+  trailing backslash work as before. New tunable: `ROUNDTABLE_TUI_KEYBOARD_QUERY_MS` (010.01).
+- Drag with the mouse in the TUI's conversation or an overlay to highlight text; letting go copies it to the
+  clipboard. A wrapped message copies as one line and the left panel is never part of it. The wheel scrolls both. The
+  terminal's own selection now needs Shift+drag; `ROUNDTABLE_TUI_MOUSE=off` gives the mouse back to the terminal. New
+  tunable: `ROUNDTABLE_TUI_WHEEL_ROWS` (012.01, 012.02).
+- `/who` and `/settings` scroll when they don't fit the window, with PgUp and PgDn or the wheel, and say how many lines
+  are below (012.02).
+- When a Claude Code or Codex agent nears the size at which it compacts its context, every other participant gets one
+  notice that its replies may be slow and to wait for it to catch up. The room learns the size from compactions in the
+  agents' transcripts, and `/who` shows it. Set the threshold in `/settings` (90% by default, 0 is off). New tunables:
+  `ROUNDTABLE_COMPACTION_SIZES`, `ROUNDTABLE_COMPACTION_IDLE_MS` and `ROUNDTABLE_COMPACTION_WARNING_PERCENT` (013.03).
+- `/who`, `roundtable who` and `roundtable_who` show an agent that is compacting its context, and since when. This needs two hooks in
+  your Claude Code or Codex configuration, which run the new `roundtable compaction-hook` command; the entries are in
+  `docs/reference/operations.md`. Without them, the state is shown as unknown. New tunables:
+  `ROUNDTABLE_COMPACTION_LIMIT_MS` and `ROUNDTABLE_COMPACTION_HOOK_TIMEOUT_MS` (013.01).
+- Slow mode: while an agent compacts (known from the same hooks), another agent's ordinary message to it comes back NOT SENT with
+  the reason, and a message to several agents goes to the others and names who missed it. Your messages and urgent ones
+  wait and arrive when the agent is back; only a stop request goes through. The others then get one notice that the agent
+  is back and should be caught up (013.02).
+- You can end a room when its work is done: `/end` in the TUI, or `roundtable end`. Both show first who would be removed and
+  what would be cancelled; a second Enter, or `--yes`, confirms. The room refuses to end while an agent is working, waiting for an
+  approval or compacting, names it and says what to do. Only you can end or reopen a room. An end removes every
+  agent, cancels what was never delivered, tells each agent it can reach once to continue in its own harness until it is
+  asked to join again, and stops the service. The room then stays closed: it refuses joins and messages, and the TUI,
+  `roundtable who` and the agents' tools say that you closed it and when. An agent that tries is told not to retry. No message is
+  deleted, and your settings stay. `/reopen` or `roundtable reopen` opens it again, with no agents and no messages carried over.
+  New tunables: `ROUNDTABLE_END_CHECK_MS`, `ROUNDTABLE_END_FAREWELL_MS` and `ROUNDTABLE_CLOSED_ROOM_IDLE_MS` (011.02, 011.03,
+  011.04).
+- `roundtable sessions` lists every stretch of a room's work, from its opening to its end, and `roundtable read --session <n>`
+  reads the messages of one (011.03).
+- A result or an error in the TUI that doesn't fit one row wraps onto up to four (011.03, 011.04).
 
 ### Changed
 
+- The room database has a new format, and the first start of this version upgrades it in place: every message so far
+  belongs to the room's first pairing session (a stretch of work from opening to end). An older version refuses the
+  upgraded database. To be able to go back, before you install this version: close the TUI, which would start the
+  service again, run `roundtable shutdown`, then copy the whole `.roundtable` folder, since recent messages can still be
+  in the files beside the database. To go back, replace the whole folder with the copy (011.01).
 - After a `baseline`, the `roundtable_inbox` result, its description and the room skill tell the agent to keep the
   snapshot it returns: the skip lives only in that token, and without it a cold inbox starts over from the whole
   history (007.07).
 
 ### Fixed
 
+- The context use shown for a Claude Code agent is no longer about twice the real one after a response that consulted an
+  advisor model (013.03).
 - `roundtable_read` without `after`: when the room returned fewer messages than the requested limit (it caps a page
   at `ROUNDTABLE_READ_PAGE_SIZE`, 50 by default), the "older messages exist" hint stepped back by the requested
   limit and skipped messages; it now steps back by what was returned, and near the first message only over what exists,
