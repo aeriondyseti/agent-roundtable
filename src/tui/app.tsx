@@ -124,7 +124,9 @@ const TOP_BAR_CLOCK_MS = 30_000;
 const DEFINITELY_NOT_SENT = new Set(['bad_request', 'unknown_recipient', 'no_recipients', 'message_too_large', 'dedup_conflict', 'identity_unresolved', 'identity_mismatch', 'not_registered', 'invalid_state', 'room_closed', 'unsupported_version']);
 
 type Feedback = { tone: 'ok' | 'info' | 'error'; text: string } | null;
-type Overlay = 'help' | 'who' | 'settings' | { where: RoomLocation } | { detail: number } | { activity: string } | null;
+/** What /where has: still reading, the location as read, or why the read failed. */
+type WhereReading = { state: 'reading' } | { state: 'read'; location: RoomLocation } | { state: 'failed'; reason: string };
+type Overlay = 'help' | 'who' | 'settings' | { where: WhereReading } | { detail: number } | { activity: string } | null;
 
 export function App({ theme = COLOR_THEME, ...props }: AppProps) {
   return (
@@ -176,7 +178,7 @@ function Room({
   const [tabCycle, setTabCycle] = useState<{ base: Draft; n: number } | null>(null);
   const [feedback, setFeedback] = useState<Feedback>(null);
   const [overlay, setOverlay] = useState<Overlay>(null);
-  /** How far the pager overlays (/help, /who, /detail) are scrolled, in lines from the top. */
+  /** How far the pager overlays (/help, /who, /where, /detail) are scrolled, in lines from the top. */
   const [pagerOffset, setPagerOffset] = useState(0);
   const showOverlay = (next: Overlay) => {
     selection.clear();
@@ -355,9 +357,10 @@ function Room({
   const convLeft = showLeft ? panelWidth : 0;
   // Only what is drawn can be selected: messages can be here already while the pane says loading, or that it failed.
   const conversationShown = !overlay && view.loaded && view.items.length > 0;
-  // An overlay about a message or an agent of a session that is gone has nothing to show.
+  // An overlay about a message or an agent of a session that is gone has nothing to show. /where is about the
+  // project, so it stays.
   useEffect(() => {
-    if (closed !== null) setOverlay((open) => (typeof open === 'object' ? null : open));
+    if (closed !== null) setOverlay((open) => (open !== null && typeof open === 'object' && ('detail' in open || 'activity' in open) ? null : open));
   }, [closed]);
   const viewport = { top: viewportTop, left: convLeft, width: convWidth, height: viewportHeight };
   // An overlay is selected from as it is drawn: what a copy takes is what is on screen. While the button is down it is
@@ -497,8 +500,17 @@ function Room({
           return;
         }
         finish(null);
-        // Read when asked, so the worktrees are the ones there now. The overlay shows that reading until it is closed.
-        void run('Where failed', async () => showOverlay({ where: await readLocation() }));
+        {
+          // The overlay opens at once and says it is reading (Git can take a few seconds), so a late answer never
+          // opens over what is being typed. The answer lands only in the overlay that asked for it.
+          const asking: Overlay = { where: { state: 'reading' } };
+          showOverlay(asking);
+          const land = (where: WhereReading) => setOverlay((open) => (open === asking ? { where } : open));
+          readLocation().then(
+            (location) => land({ state: 'read', location }),
+            (e: unknown) => land({ state: 'failed', reason: toErrorInfo(e).message }),
+          );
+        }
         return;
       case 'rename': {
         const names = args.split(/\s+/).map((n) => n.replace(/^@/, '').toLowerCase()).filter(Boolean);
@@ -1292,18 +1304,22 @@ export function helpLines(shiftEnter: boolean, mouse: boolean): Line[] {
     [{ text: 'Monochrome: set NO_COLOR=1 or run `roundtable tui --no-color`. Esc to close.', dim: true }],
   ];
 }
-/** `/who`: a row or two per agent. The keys name the agent, because the ages in its rows change all the time. */
 /** /where: what `roundtable where` prints (the same lines), wrapped to the pane. */
-function whereRows(location: RoomLocation, width: number): Rows {
+function whereRows(where: WhereReading, width: number): Rows {
   const title: Line = [{ text: 'Where this room is', bold: true }];
+  const quiet = (text: string) => wrapLines(text, { width, indent: '', style: { dim: true } });
+  if (where.state === 'reading') return rowsOf([title, ...quiet('Reading… Esc to close.')]);
+  if (where.state === 'failed') return rowsOf([title, ...wrapLines(`Could not read it: ${where.reason}`, { width, indent: '', style: { color: 'red' } }), ...quiet('Esc to close.')]);
+  const { location } = where;
   // A worktree's line is indented under its heading; a wrapped one keeps that indent.
   const body = roomLocationLines(location).flatMap((line) => {
     const indent = /^ */.exec(line)![0];
     return wrapLines(line.slice(indent.length), { width, indent, style: {} });
   });
-  const foot = wrapLines('Read when you typed /where. Esc to close.', { width, indent: '', style: { dim: true } });
-  return rowsOf([title, ...body, ...foot]);
+  return rowsOf([title, ...body, ...quiet('Read when you typed /where. Esc to close.')]);
 }
+
+/** `/who`: a row or two per agent. The keys name the agent, because the ages in its rows change all the time. */
 
 function whoRows(participants: readonly ParticipantState[], width: number, closed: string | null): Rows {
   const rows: Rows = { lines: [], keys: [] };

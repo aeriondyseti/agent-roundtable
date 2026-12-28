@@ -84,12 +84,42 @@ test('/where says so when the read fails or the TUI was not told where the room 
   const failing = await setup({ readLocation: async () => { throw new Error('disk gone'); } });
   await failing.type('/where');
   await failing.type(K.enter);
-  await waitFor(failing.frame, /Where failed: disk gone/);
+  await waitFor(failing.frame, /Could not read it: disk gone/);
   cleanup();
   const untold = await setup();
   await untold.type('/where');
   await untold.type(K.enter);
   await waitFor(untold.frame, /This TUI was not told where the room is\./);
+});
+
+test('/where opens at once as reading, and a late answer never opens over what is typed next', async () => {
+  let answer: (location: RoomLocation) => void = () => {};
+  const t = await setup({ readLocation: () => new Promise((resolve) => { answer = resolve; }) });
+  await t.type('/where');
+  await t.type(K.enter);
+  await waitFor(t.frame, /Reading…/);
+  assert.doesNotMatch(t.frame(), /sending/);
+  await t.type(K.esc);
+  await t.type('hello wor');
+  answer(location);
+  await tick();
+  await t.type('ld');
+  assert.doesNotMatch(t.frame(), /Where this room is/);
+  assert.match(t.frame(), /hello world/);
+});
+
+test('ending the room leaves /where open', async () => {
+  const src = new FakeRoomSource({ participants: [] });
+  const ui = render(<App source={src} humanName="Kevin" width={110} height={24} readLocation={async () => location} />);
+  const frame = () => plain(ui.lastFrame());
+  await tick();
+  ui.stdin.write('/where');
+  await tick();
+  ui.stdin.write(K.enter);
+  await waitFor(frame, /Room root: X:\\proj/);
+  await src.request('end_room', { caller: { kind: 'human' } } as never);
+  await tick(120);
+  assert.match(frame(), /Room root: X:\\proj/);
 });
 
 test('/where is listed for /help and completion, and the demo has a sample', () => {
