@@ -116,6 +116,8 @@ export interface RoomConfig {
   tuiMouse: string;
   /** TUI: rows one step of the mouse wheel scrolls. */
   tuiWheelRows: number;
+  /** The most edits between a mistyped command and the command the TUI suggests for it. */
+  tuiCommandHintDistance: number;
   /** TUI: messages loaded on first connect. */
   tuiHistoryLimit: number;
   /** TUI: max pages read when catching up after a reconnect (beyond it, a notice says history may be missing). */
@@ -209,6 +211,7 @@ export const DEFAULT_CONFIG: Readonly<RoomConfig> = Object.freeze({
   tuiKeyboardQueryMs: 500,
   tuiMouse: 'on',
   tuiWheelRows: 3,
+  tuiCommandHintDistance: 2,
   tuiHistoryLimit: 500,
   tuiCatchUpMaxPages: 50,
   tuiReconnectMinMs: 250,
@@ -283,6 +286,7 @@ const ENV_KEYS: Record<keyof RoomConfig, string> = {
   tuiKeyboardQueryMs: 'ROUNDTABLE_TUI_KEYBOARD_QUERY_MS',
   tuiMouse: 'ROUNDTABLE_TUI_MOUSE',
   tuiWheelRows: 'ROUNDTABLE_TUI_WHEEL_ROWS',
+  tuiCommandHintDistance: 'ROUNDTABLE_TUI_COMMAND_HINT_DISTANCE',
   tuiHistoryLimit: 'ROUNDTABLE_TUI_HISTORY_LIMIT',
   tuiCatchUpMaxPages: 'ROUNDTABLE_TUI_CATCH_UP_MAX_PAGES',
   tuiReconnectMinMs: 'ROUNDTABLE_TUI_RECONNECT_MIN_MS',

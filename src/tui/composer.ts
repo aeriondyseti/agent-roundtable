@@ -3,7 +3,7 @@
 
 // ---- parsing --------------------------------------------------------------------------------------------
 
-export type ComposerCommand = 'pause' | 'resume' | 'retry' | 'detail' | 'who' | 'help' | 'quit' | 'restart' | 'activity' | 'layout' | 'compact' | 'settings' | 'rename' | 'kick' | 'end' | 'reopen';
+export type ComposerCommand = 'pause' | 'resume' | 'retry' | 'detail' | 'who' | 'help' | 'quit' | 'exit' | 'restart' | 'activity' | 'layout' | 'compact' | 'settings' | 'rename' | 'kick' | 'end' | 'reopen';
 
 export interface CommandInfo {
   name: ComposerCommand;
@@ -18,11 +18,12 @@ export const COMMAND_CATALOGUE: readonly CommandInfo[] = [
   { name: 'compact', args: '[on|off]', description: 'top bar: compact lines instead of the full grid (Ctrl+T toggles); remembered' },
   { name: 'detail', args: '[#N]', description: 'delivery detail: attempts, evidence, errors' },
   { name: 'end', args: '', description: 'end the room: remove every agent and close it until you reopen it (asks first)' },
+  { name: 'exit', args: '', description: 'leave the TUI (the same as /quit)' },
   { name: 'help', args: '', description: 'keys and commands' },
   { name: 'kick', args: '@agent reason', description: 'remove an agent at once (its queued messages get a tombstone; it can rejoin)' },
   { name: 'layout', args: '[top|left]', description: 'switch between the top bar and the left panel (Ctrl+B toggles); remembered' },
   { name: 'pause', args: '[message]', description: 'hold new deliveries and ask every agent to stop' },
-  { name: 'quit', args: '', description: 'leave the TUI (agents and the room keep running)' },
+  { name: 'quit', args: '', description: 'leave the TUI (this does not end the room)' },
   { name: 'rename', args: '@old @new', description: "change an agent's name without a restart (everyone is told)" },
   { name: 'reopen', args: '', description: 'open a closed room again, empty' },
   { name: 'restart', args: '', description: 'restart the room service (e.g. after an upgrade); keeps queued messages' },
@@ -68,7 +69,7 @@ const MENTION = /^@([a-z][a-z0-9_-]*)(?=\s|$)/i;
  * Leading `@name` tokens address the message; everything after them is the body. No mention = everyone.
  * `@all` (alone) is an explicit broadcast. Mentions later in the text are just text.
  */
-export function parseComposer(input: string, participantNames: readonly string[]): Parsed {
+export function parseComposer(input: string, participantNames: readonly string[], commandHintDistance: number): Parsed {
   const text = input.replace(/\r\n?/g, '\n');
   if (text.trim() === '') return { kind: 'empty' };
   const trimmedStart = text.trimStart();
@@ -77,7 +78,8 @@ export function parseComposer(input: string, participantNames: readonly string[]
     const m = /^\/([a-z]+)\b\s*([\s\S]*)$/i.exec(trimmedStart);
     const name = m?.[1]?.toLowerCase() ?? '';
     if ((COMMANDS as readonly string[]).includes(name)) return { kind: 'command', command: name as ComposerCommand, args: (m?.[2] ?? '').trim() };
-    return { kind: 'error', message: `Unknown command "/${name}". Type /help for commands.` };
+    const near = nearestCommand(name, commandHintDistance);
+    return { kind: 'error', message: `Unknown command "/${name}". ${near === null ? 'Type /help for commands.' : `Did you mean /${near}?`}` };
   }
 
   let rest = trimmedStart;
@@ -119,6 +121,23 @@ export function addressee(input: string, participantNames: readonly string[]): {
   if (names.length === 0 || (names.length === 1 && names[0] === 'all')) return { label: 'everyone', valid: true };
   const known = new Set(participantNames);
   return { label: names.join(', '), valid: names.every((n) => known.has(n)) };
+}
+
+/**
+ * The command a mistyped name most likely meant, or null when none is near. A command the typed text starts wins;
+ * otherwise the smallest edit distance up to `maxDistance` (config: tuiCommandHintDistance), in catalogue order on a
+ * tie. The distance must also be smaller than what was typed, so one or two letters never match by accident.
+ */
+export function nearestCommand(typed: string, maxDistance: number): ComposerCommand | null {
+  if (typed === '') return null;
+  const started = COMMANDS.find((c) => c.startsWith(typed));
+  if (started !== undefined) return started;
+  let best: { name: ComposerCommand; d: number } | null = null;
+  for (const c of COMMANDS) {
+    const d = editDistance(typed, c);
+    if (d <= maxDistance && d < typed.length && (best === null || d < best.d)) best = { name: c, d };
+  }
+  return best?.name ?? null;
 }
 
 /** Closest participant name (prefix match first, then small edit distance). */

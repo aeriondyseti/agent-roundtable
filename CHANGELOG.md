@@ -12,6 +12,14 @@ scheme is semver; versions follow semver from the next release.
 
 ## [Unreleased]
 
+### Added
+
+- `/exit` leaves the TUI, as `/quit` does (014.01).
+- A mistyped command names the nearest command, such as "Did you mean /exit?". `ROUNDTABLE_TUI_COMMAND_HINT_DISTANCE`
+  sets how many edits count as near (2) (014.01).
+- After you leave the TUI, the terminal shows one line that says leaving did not end the room and how to come back
+  (014.01).
+
 ## [1.1.0] - 2026-12-28
 
 ### Added

@@ -56,11 +56,12 @@ export async function runTuiCommand(argv: string[], err: (s: string) => void = c
     keyboardQueryMs: config.tuiKeyboardQueryMs,
     mouse: config.tuiMouse === 'on',
     wheelRows: config.tuiWheelRows,
+    commandHintDistance: config.tuiCommandHintDistance,
   };
   if (argv.includes('--demo')) {
     const { demoSource } = await import('../tui/demo.js');
     // The demo never writes preferences.
-    await runTui(demoSource(), config.humanDisplayName, { ...display, layout: startingLayout(flag ?? null, null, config.tuiLayout) });
+    await runTui(demoSource(), config.humanDisplayName, { ...display, demo: true, layout: startingLayout(flag ?? null, null, config.tuiLayout) });
     return 0;
   }
   let root: string;
@@ -82,7 +83,7 @@ export async function runTuiCommand(argv: string[], err: (s: string) => void = c
   const layout = startingLayout(flag ?? null, await readSavedLayout(prefs), config.tuiLayout);
   try {
     const topBar = (await readSavedTopBar(prefs)) ?? 'full';
-    await runTui(source, config.humanDisplayName, { ...display, layout, onLayoutChange: (next) => saveLayout(prefs, next), topBar, onTopBarChange: (next) => saveTopBar(prefs, next) });
+    await runTui(source, config.humanDisplayName, { ...display, demo: false, layout, onLayoutChange: (next) => saveLayout(prefs, next), topBar, onTopBarChange: (next) => saveTopBar(prefs, next) });
   } finally {
     source.close();
   }
