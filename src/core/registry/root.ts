@@ -22,7 +22,7 @@ export function roomGitEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   }));
 }
 
-/** Worktrees resolve to the checkout owning the common git directory. */
+/** The project that holds the common .git directory owns the room for all its worktrees. */
 export async function resolveRoomRoot(cwd = process.cwd(), override = process.env.ROUNDTABLE_ROOT): Promise<string> {
   if (override !== undefined) {
     if (!override.trim()) throw new RoomError('bad_request', 'ROUNDTABLE_ROOT is empty; specify an existing room directory.');
@@ -32,7 +32,11 @@ export async function resolveRoomRoot(cwd = process.cwd(), override = process.en
   }
   const env = roomGitEnvironment(process.env);
   const git = async (...args: string[]) => (await exec('git', ['-C', cwd, 'rev-parse', ...args], { windowsHide: true, env })).stdout.trim();
-  if (await git('--is-bare-repository') === 'true') throw new RoomError('bad_request', 'Bare repository has no room checkout; set ROUNDTABLE_ROOT explicitly.');
+  // A container and its scratch folders report a bare repository too. Only Git's storage
+  // (including a standalone bare repository) is off limits for automatic discovery.
+  if (await git('--is-inside-git-dir') !== 'false') {
+    throw new RoomError('bad_request', 'Inside Git storage. Start in the project folder or set ROUNDTABLE_ROOT explicitly.');
+  }
   const common = await realpath(await git('--path-format=absolute', '--git-common-dir'));
   if (path.basename(common).toLowerCase() !== '.git') {
     throw new RoomError('bad_request', 'Nonstandard common git directory; set ROUNDTABLE_ROOT to the shared checkout explicitly.');

@@ -155,8 +155,9 @@ Key design choices:
 
 Runtime data lives under `<room>/.roundtable/` and the registry in `<room>/session.toml`, both git-ignored. The room root
 is the project directory containing the common `.git` directory, or the explicit `ROUNDTABLE_ROOT`.
-Linked worktrees already resolve to the same room. Starting Roundtable directly in a bare repository container
-still requires the explicit override.
+In a repository container, the container folder, its scratch folders, and its linked worktrees share one room
+(ADR-0026). A nested checkout with its own Git repository has its own room. Automatic discovery refuses Git
+storage directories, including standalone bare repositories.
 
 ## The TUI's usage bars and top bar
 

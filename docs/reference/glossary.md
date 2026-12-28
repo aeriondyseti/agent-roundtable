@@ -13,7 +13,8 @@ The only home of the repo's words. A rename keeps its old word in "Not" until th
 | settled | What an agent has to be before its room can end: not seen working, waiting for an approval or compacting | idle (only says that no turn is running) |
 | closed room | A room with no open pairing session; it takes no joins and no messages until Kevin reopens it | |
 | reopen | Kevin's act that opens a new, empty pairing session in a closed room | resume (releases a pause) |
-| room root | The project directory shared by the worktrees, or the explicit `ROUNDTABLE_ROOT`. In a repository container, the container holds `session.toml` and `.roundtable/` by default. | |
+| room root | The project folder containing the common `.git` directory, or the explicit `ROUNDTABLE_ROOT`. It holds `session.toml` and `.roundtable/`. | |
+| repository container | A project folder containing a bare `.git` directory, linked worktrees, and any scratch files. The worktrees and scratch folders share the container's room. | |
 
 ## Participants
 
