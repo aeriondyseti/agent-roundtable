@@ -33,13 +33,14 @@ export class RoomClient {
   private disconnect(error:Error):void{this.fail(error);if(!this.disconnected){this.disconnected=true;for(const listener of this.disconnectListeners)listener(error);}}
   private fail(error:Error):void{for(const waiter of this.pending.values()){clearTimeout(waiter.timer);waiter.reject(error);}this.pending.clear();}
   static async connect(root:string,options:ConnectOptions):Promise<RoomClient>{
-    if(!options.pinnedRoot)root=await realpath(root);
-    if(options.autoStart!==false)await ensureService(root,options.pinnedRoot);
-    const client=await this.open(root,options.timeoutMs??loadConfig().ipcRequestTimeoutMs,options.pinnedRoot);
+    const pinnedRoot=options.pinnedRoot===true;
+    if(!pinnedRoot)root=await realpath(root);
+    if(options.autoStart!==false)await ensureService(root,pinnedRoot);
+    const client=await this.open(root,options.timeoutMs??loadConfig().ipcRequestTimeoutMs,pinnedRoot);
     try{await client.request('hello',{client:options.client,clientVersion:VERSION,protocolVersion:PROTOCOL_VERSION});return client;}
     catch(error){client.close();throw error;}
   }
-  private static open(root:string,timeoutMs:number,pinnedRoot=false):Promise<RoomClient>{
+  private static open(root:string,timeoutMs:number,pinnedRoot:boolean):Promise<RoomClient>{
     return new Promise((resolve,reject)=>{
       const socket=connect(endpointFor(root,pinnedRoot));
       const timer=setTimeout(()=>{socket.destroy();reject(new RoomError('service_unavailable','Timed out connecting to room service.'));},timeoutMs);
@@ -63,7 +64,7 @@ export class RoomClient {
 }
 
 const starting=new Map<string,Promise<void>>();
-export async function ensureService(root:string,pinnedRoot=false):Promise<void>{
+export async function ensureService(root:string,pinnedRoot:boolean):Promise<void>{
   const key=endpointFor(root,pinnedRoot);const previous=starting.get(key);if(previous)return previous;
   const task=(async()=>{
     const deadline=Date.now()+loadConfig().serviceStartTimeoutMs;

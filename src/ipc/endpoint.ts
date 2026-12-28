@@ -3,7 +3,7 @@ import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { RoomError } from '../contracts/errors.js';
 
-export function endpointFor(root: string, pinnedRoot = false): string {
+export function endpointFor(root: string, pinnedRoot: boolean): string {
   // A resolved MCP room must never follow a replacement junction to another project's endpoint.
   let canonical: string;
   try {
