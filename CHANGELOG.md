@@ -14,6 +14,9 @@ scheme is semver; versions follow semver from the next release.
 
 ### Added
 
+- `roundtable where` shows the room root, the invoking folder, the data paths, and the project’s worktrees.
+  Use `--json` for the same details in scripts. The command works without a running service (014.04).
+
 - `/exit` leaves the TUI, as `/quit` does (014.01).
 - A mistyped command names the nearest command, such as "Did you mean /exit?". `ROUNDTABLE_TUI_COMMAND_HINT_DISTANCE`
   sets how many edits count as near (2) (014.01).

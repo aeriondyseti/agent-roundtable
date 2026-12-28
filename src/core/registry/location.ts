@@ -25,7 +25,7 @@ export function parseWorktrees(root: string, output: string): RoomLocation['work
     const branch = fields.find(field => field.startsWith('branch refs/heads/'))?.slice('branch refs/heads/'.length);
     if (fields.includes('detached')) {
       const commit = fields.find(field => field.startsWith('HEAD '))?.slice('HEAD '.length);
-      if (branch || !commit || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(commit)) return malformed;
+      if (branch || !commit || /^0+$/.test(commit) || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(commit)) return malformed;
       entries.push({ ...location, kind: 'detached', commit });
     } else if (branch) {
       entries.push({ ...location, kind: 'branch', branch });
