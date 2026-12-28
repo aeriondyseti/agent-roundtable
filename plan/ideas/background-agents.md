@@ -18,7 +18,7 @@ What it would pull forward (each agent's own terminal covers these today):
 | Seeing the work | With no terminals, a messages-only view leaves Kevin blind to tool calls | The transcript observer (the activity view, task 6.1) becomes required |
 | Permission prompts | No pane to answer them, so the agent stalls | Pre-approved policies (allowlists, auto modes) or passing approvals through the TUI |
 | Hard stop | Pause is only a request, and there's no Esc key | `claude stop`; Codex `turn/interrupt` through the app-server |
-| Lifecycle | Current scope is "attach only, never launch" | The room would start and stop agents, which reverses that decision |
+| Lifecycle | ADR-0026 leaves each launched session under its harness's control | The room would also manage background sessions and stop them |
 
 Design guidance meanwhile (no commitment): keep the delivery adapters independent of how the agent is hosted (don't
 assume a TUI is attached), so this remains possible.

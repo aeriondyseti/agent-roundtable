@@ -4,7 +4,7 @@ where: src/mcp/main.ts
 source: a Claude Code session in C:\Users\you\Cowork that listed the server as failed
 date: 2026-12-24
 confidence: 95
-revisit-when: when an agent needs the room from a container folder, or when `plan/ideas/room-root-is-the-worktree.md` is taken up
+revisit-when: when an agent needs the room from a container folder or starts outside a project
 ---
 # The MCP server crashes when a session starts where there is no room
 
@@ -20,5 +20,5 @@ reports "Connection closed", so nobody sees the reason. Severity: medium. It hap
 
 Kevin, 2026-12-24: add it as debt. A session started inside a checkout doesn't reach either error.
 
-Suggested fix: start the server anyway, and have each room tool answer with the reason and what to do. For a container folder,
-decide which folder is the room's root; the idea `room-root-is-the-worktree` is about the same question.
+Use the container as the project room root (ADR-0026). If no room root resolves, the MCP server could still
+start and have each room tool explain why it can't connect and what to do.
