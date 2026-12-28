@@ -4,7 +4,7 @@
 // Column widths are measured, never assumed. When a grid can't fit the width, it returns null and the caller falls back
 // to the wrapping chip/metric lines (which never cut a value or a caveat). Honest state is unchanged: no reading is "—",
 // never 0; stale / last known / login unverified stay on the row whose values they qualify.
-import { rowPlace, type ProjectView } from './worktree-label.js';
+import { agentPlace, branchOf, placeLabel, type ProjectView } from './worktree-label.js';
 import type { ParticipantState } from '../contracts/domain.js';
 import type { AccountUsage, UsageBucket, UsageWindow } from '../contracts/account.js';
 import { colorFor, cols, fitLine, lineCols, sanitize, type Line, type Segment } from './format.js';
@@ -46,14 +46,14 @@ function agentCells(p: ParticipantState, opts: { stale: boolean; project: Projec
   cells.push(opts.model && p.workspace?.model ? [{ text: sanitize(shortModel(p.workspace.model)), dim: true }] : []);
   const git = opts.branch ? gitLabel(p.workspace?.git ?? null) : null;
   cells.push(git ? [{ text: git, dim: true }] : []);
-  const place = opts.place ? rowPlace(p.workspace, opts.project) : null;
+  const place = opts.place ? placeLabel(agentPlace(p.workspace, opts.project), opts.branch ? branchOf(p.workspace) : null) : null;
   cells.push(place !== null ? [{ text: place, dim: true }] : []);
   return cells;
 }
 
 /**
  * AGENTS: a label row, then one aligned row per agent (dot · name · state · ctx · model · branch · place). Detail is
- * shed to fit (bars → numbers, then model, then the place, then branch); agents beyond `maxRows` become "+N more · /who". Null if even the
+ * shed to fit (bars → numbers, then model, then the place with the model back, then both, then branch); agents beyond `maxRows` become "+N more · /who". Null if even the
  * leanest row can't fit.
  */
 export function agentGrid(participants: readonly ParticipantState[], opts: { width: number; stale: boolean; project: ProjectView | null; maxRows: number }): Line[] | null {
@@ -63,6 +63,7 @@ export function agentGrid(participants: readonly ParticipantState[], opts: { wid
     { bars: true, model: true, place: true, branch: true },
     { bars: false, model: true, place: true, branch: true },
     { bars: false, model: false, place: true, branch: true },
+    { bars: false, model: true, place: false, branch: true },
     { bars: false, model: false, place: false, branch: true },
     { bars: false, model: false, place: false, branch: false },
   ];

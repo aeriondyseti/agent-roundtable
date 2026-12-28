@@ -142,6 +142,7 @@ test('014.06: the rows read the worktrees at the start, and again when an agent 
   await waitFor(frame, /scout .*project folder/);
   assert.equal(reads, 1);
   src.emit({ type: 'participant.updated', participant: at('rover', 'C:\\away') });
-  await waitFor(frame, /rover .*outside the project/);
+  // Git did not answer for that folder, so it is not called outside (it could be another route into the project).
+  await waitFor(frame, /rover .*worktree \?/);
   assert.equal(reads, 2);
 });

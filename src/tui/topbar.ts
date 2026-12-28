@@ -1,6 +1,6 @@
 // Top bar (6.6): participants as compact chips across the top, replacing the left sidebar (Kevin: "the sidebar is a
 // lot of empty space"). Pure line model so layout is testable; the conversation gets the full terminal width.
-import { rowPlace, type ProjectView } from './worktree-label.js';
+import { agentPlace, branchOf, placeLabel, type ProjectView } from './worktree-label.js';
 import type { Harness, ParticipantState } from '../contracts/domain.js';
 import type { AccountUsage, UsageBucket, UsageWindow } from '../contracts/account.js';
 import type { GitInfo, WorkspaceInfo } from '../contracts/workspace.js';
@@ -61,7 +61,7 @@ export function inboxCell(p: ParticipantState, stale: boolean): Line {
  * name keeps its conversation colour, context is yellow, model and branch cyan, dirty count magenta. While disconnected
  * everything is greyed "last known" (invariant 3). `bars: false` shows the context as a number only (tight widths).
  */
-export function participantChip(p: ParticipantState, opts: { stale: boolean; project: ProjectView | null; mono: boolean; bars?: boolean }): Line {
+export function participantChip(p: ParticipantState, opts: { stale: boolean; project: ProjectView | null; mono: boolean; bars?: boolean; place?: boolean }): Line {
   const live = opts.stale ? { glyph: '◌', color: 'gray' } : stateDot(p);
   const status = activityLabel(p);
   const chip: Line = [
@@ -73,20 +73,20 @@ export function participantChip(p: ParticipantState, opts: { stale: boolean; pro
   if (inbox.length) chip.push({ text: ' · ', dim: true }, ...inbox);
   if (!opts.stale) chip.push({ text: ' ' }, ...contextBar(p.usage, { stale: false, bar: opts.bars !== false }));
   // 6.7: model and git in compact form (full cwd/worktree/status live in /who). Unknown parts are simply omitted.
-  chip.push(...workspaceSegments(p, opts.stale, opts.project));
+  chip.push(...workspaceSegments(p, opts.stale));
+  // 014.06: which worktree of the project the agent is in, when the chip doesn't already say it.
+  const place = opts.place === false ? null : placeLabel(agentPlace(p.workspace, opts.project), branchOf(p.workspace));
+  if (place !== null) chip.push({ text: ' · ', dim: true }, { text: place, dim: true });
   return chip;
 }
 
-/** ` · model · branch*N · place` (coloured by group; grey while disconnected), or nothing when unknown. */
-export function workspaceSegments(p: ParticipantState, stale: boolean, project: ProjectView | null): Line {
+/** ` · model · branch*N` (coloured by group; grey while disconnected), or nothing when unknown. */
+export function workspaceSegments(p: ParticipantState, stale: boolean): Line {
   const out: Line = [];
   const ws = p.workspace;
   if (ws?.model) out.push({ text: ' · ', dim: true }, { text: sanitize(shortModel(ws.model)), dim: true });
   const git = gitSegments(ws?.git ?? null, stale);
   if (git.length) out.push({ text: ' · ', dim: true }, ...git);
-  // 014.06: which worktree of the project the agent is in, when the row doesn't already say it.
-  const place = rowPlace(ws, project);
-  if (place !== null) out.push({ text: ' · ', dim: true }, { text: place, dim: true });
   return out;
 }
 
@@ -146,10 +146,17 @@ const GAP: Segment = { text: '   ' };
  */
 export function participantLines(participants: readonly ParticipantState[], opts: { width: number; stale: boolean; project: ProjectView | null; mono: boolean; maxLines: number }): Line[] {
   if (participants.length === 0) return [[{ text: 'No agents yet · they appear here when they join', dim: true }]];
-  const withBars = packChips(participants.map((p) => participantChip(p, { ...opts, bars: true })), opts.width, opts.maxLines);
-  if (withBars.hidden === 0 && !withBars.truncated) return withBars.lines;
-  const numeric = packChips(participants.map((p) => participantChip(p, { ...opts, bars: false })), opts.width, opts.maxLines);
-  return numeric.hidden < withBars.hidden || (numeric.hidden === withBars.hidden && !numeric.truncated) ? numeric.lines : withBars.lines;
+  // Detail is given up to show more agents: first the bars, then the place (014.06). An agent is never hidden to make
+  // room for a label.
+  let best: ReturnType<typeof packChips> | null = null;
+  for (const place of [true, false]) {
+    for (const bars of [true, false]) {
+      const packed = packChips(participants.map((p) => participantChip(p, { ...opts, bars, place })), opts.width, opts.maxLines);
+      if (packed.hidden === 0 && !packed.truncated) return packed.lines;
+      if (best === null || packed.hidden < best.hidden || (packed.hidden === best.hidden && best.truncated && !packed.truncated)) best = packed;
+    }
+  }
+  return best!.lines;
 }
 
 function packChips(chips: readonly Line[], width: number, maxLines: number): { lines: Line[]; hidden: number; truncated: boolean } {

@@ -11,6 +11,8 @@ revisit-when: when a chip is seen showing a branch or model that `/who` reports 
 The participant chip shows the last-known model and branch with no staleness marker; only `/who` states the
 observation age. Severity: low. Source: `git show v0.9.0:reviews/6.7.md`.
 
+Since 014.06 the same holds for the place label beside the branch (`worktree-label.ts`).
+
 ## Why it waits
 
 The workspace changes slowly, and `/who` gives the age.

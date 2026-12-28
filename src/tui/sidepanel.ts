@@ -2,7 +2,7 @@
 // AGENTS / BUDGETS, one shared label column so bars, numbers and resets line up). The same information as the
 // top bar — participants (status, context, model, git) and plan usage per account — stacked vertically in a fixed-width
 // column. Pure line model (like the top bar) so it's testable; the app draws it beside the conversation.
-import { rowPlace, type ProjectView } from './worktree-label.js';
+import { agentPlace, placeLabel, type ProjectView } from './worktree-label.js';
 import type { ParticipantState } from '../contracts/domain.js';
 import type { AccountUsage, UsageBucket, UsageWindow } from '../contracts/account.js';
 import { colorFor, cols, fitLine, formatTime, lineCols, sanitize, type Line } from './format.js';
@@ -160,10 +160,11 @@ function participantBlock(p: ParticipantState, opts: { stale: boolean; project: 
     lines.push(fitLine([{ text: '  ' }, ...(count.length ? count : [{ text: 'inbox covered', dim: true }]), { text: ` · as of ${formatTime(p.inbox.checkedAt)}`, dim: true }], g.width));
   }
   // 6.7 workspace: model and branch*dirty, quiet; omitted when unknown (full detail in /who).
-  // The place has a row of its own (014.06): beside the branch it would be cut off at the panel's width.
-  const ws = workspaceSegments(p, opts.stale, null).slice(1); // drop the leading " · "
+  const ws = workspaceSegments(p, opts.stale).slice(1); // drop the leading " · "
   if (ws.length) lines.push(fitLine([{ text: '  ' }, ...ws], g.width));
-  const place = rowPlace(p.workspace, opts.project);
+  // The place has a row of its own (014.06), and names the folder even when the branch has the same name: the
+  // branch row is often cut off at the panel's width.
+  const place = placeLabel(agentPlace(p.workspace, opts.project), null);
   if (place !== null) lines.push(fitLine([{ text: '  ' }, { text: place, dim: true }], g.width));
   return { head: heads, detail: lines };
 }

@@ -226,11 +226,12 @@ function Room({
   // Top bar (6.10, Kevin's mockup): AGENTS and BUDGETS as aligned, labelled grids; when a grid can't fit the width it
   // falls back to the wrapping chips / metric lines. Compact (explicit, never automatic): one line per section.
   const [topBar, setTopBar] = useState<TopBarMode>(initialTopBar);
-  // 014.06: the project's worktrees, to say which one each agent is in. Read at the start and again whenever the set
-  // of folders the agents work in changes (a new worktree usually arrives with an agent in it). null = not read: the
-  // rows then say nothing about it. A failed read also leaves null; /where reports such a failure when asked.
+  // 014.06: the project's worktrees, to say which one each agent is in. Read at the start and again whenever an agent's
+  // folder, branch or commit changes (a new worktree usually arrives with an agent in it, and a list Git could not give
+  // is asked for again then). A /where that succeeds updates it too. null = no project known: the rows then say
+  // nothing about it. A read that fails outright also leaves null; /where says so when asked.
   const [project, setProject] = useState<ProjectView | null>(null);
-  const folders = [...new Set(view.participants.map((p) => p.workspace?.cwd ?? ''))].sort().join('\n');
+  const folders = [...new Set(view.participants.map((p) => `${p.workspace?.cwd ?? ''}\t${p.workspace?.git?.branch ?? ''}\t${p.workspace?.git?.head ?? ''}`))].sort().join('\n');
   useEffect(() => {
     if (readLocation === undefined) return;
     let current = true;
@@ -525,7 +526,10 @@ function Room({
           showOverlay(asking);
           const land = (where: WhereReading) => setOverlay((open) => (open === asking ? { where } : open));
           readLocation().then(
-            (location) => land({ state: 'read', location }),
+            (location) => {
+              land({ state: 'read', location });
+              setProject({ location, rules: path });
+            },
             (e: unknown) => land({ state: 'failed', reason: toErrorInfo(e).message }),
           );
         }

@@ -1,21 +1,28 @@
-// 014.06: which worktree of the project an agent works in, as a short label for its row. Pure: it compares the
-// session's working directory (already observed) with the project's worktrees (already read). It reads nothing.
+// 014.06: which worktree of the project an agent works in, as a short label for its row. Pure: it compares what the
+// room already observed about the session (its folder and Git's reading of it) with the project's worktrees (already
+// read). It reads nothing.
 import path from 'node:path';
 import type { ProjectWorktree, RoomLocation, WorkspaceInfo } from '../contracts/workspace.js';
 import { sanitize } from './format.js';
 
 export type AgentPlace =
-  /** In one of the project's worktrees. `only` = the project has no other, so the row needn't say it. */
-  | { kind: 'worktree'; name: string; detached: boolean; outside: boolean; only: boolean }
+  /** In one of the project's worktrees. */
+  | { kind: 'worktree'; name: string; detached: boolean; outside: boolean }
   /** In the room root or a folder under it that is no worktree (a scratch folder). */
   | { kind: 'project' }
   /** Not under the room root and in none of the project's worktrees. */
   | { kind: 'outside' }
-  /** The working directory or the project's worktrees could not be read. */
+  /** The session's folder or the project's worktrees could not be read, or the folder could not be placed for sure. */
   | { kind: 'unknown' };
 
 /** How paths compare on the machine the room runs on (`path.win32` ignores case; `path.posix` doesn't). */
 export type PathRules = Pick<typeof path, 'relative' | 'isAbsolute' | 'basename' | 'sep'>;
+
+/** What the rows need to place an agent: the room's location as last read, and how its paths compare. */
+export interface ProjectView {
+  location: RoomLocation;
+  rules: PathRules;
+}
 
 function within(parent: string, child: string, rules: PathRules): boolean {
   const relative = rules.relative(parent, child);
@@ -23,29 +30,44 @@ function within(parent: string, child: string, rules: PathRules): boolean {
 }
 
 /**
- * Where an agent is. Null when the room's location has not been read: then the row shows nothing about it, as
- * before this label existed, and never a guess.
+ * Where an agent is, or null when the rows should say nothing about it:
+ * - no project is known (the location is not read, or its read failed outright);
+ * - the project is an ordinary checkout, one worktree at the room root. Its rows look as they always did.
  */
-export function agentPlace(ws: WorkspaceInfo | null | undefined, location: RoomLocation | null, rules: PathRules): AgentPlace | null {
-  if (location === null) return null;
-  const cwd = ws?.cwd ?? null;
-  if (cwd === null || location.worktrees.status === 'unknown') return { kind: 'unknown' };
+export function agentPlace(ws: WorkspaceInfo | null | undefined, project: ProjectView | null): AgentPlace | null {
+  if (project === null) return null;
+  const { location, rules } = project;
+  if (location.worktrees.status === 'unknown') return { kind: 'unknown' };
   const entries = location.worktrees.entries;
-  // The deepest worktree that holds the cwd: one worktree can sit inside another's folder.
+  if (entries.length === 1 && rules.relative(location.root, entries[0]!.path) === '') return null;
+  const cwd = ws?.cwd ?? null;
+  if (cwd === null) return { kind: 'unknown' };
+  const git = ws?.git ?? null;
+  const sampled = git !== null && git.status === 'ok';
+  // Git's own answer for the work tree is a real path, like the worktree list. The folder the harness records can go
+  // through a junction or a symlink, so it is the fallback.
+  const at = sampled && git.root !== null ? git.root : cwd;
+  // The deepest worktree that holds it: one worktree can sit inside another's folder.
   let home: ProjectWorktree | null = null;
   for (const entry of entries) {
-    if (within(entry.path, cwd, rules) && (home === null || entry.path.length > home.path.length)) home = entry;
+    if (within(entry.path, at, rules) && (home === null || entry.path.length > home.path.length)) home = entry;
   }
-  if (home !== null) return { kind: 'worktree', name: rules.basename(home.path), detached: home.kind === 'detached', outside: home.outside, only: entries.length === 1 };
-  return within(location.root, cwd, rules) ? { kind: 'project' } : { kind: 'outside' };
+  if (home !== null) {
+    // Whether it is detached now comes from the session's own sample when there is one: the list is read less often.
+    return { kind: 'worktree', name: rules.basename(home.path), detached: sampled ? git.detached : home.kind === 'detached', outside: home.outside };
+  }
+  if (within(location.root, at, rules)) return { kind: 'project' };
+  // Outside for sure only when Git answered for that folder. Otherwise the recorded folder may be another route into
+  // the project, and saying "outside" would be a guess.
+  return sampled || git?.status === 'not_a_repo' ? { kind: 'outside' } : { kind: 'unknown' };
 }
 
 /**
- * The label for an agent's row, or null when the row should say nothing: the location is not read, or the agent is
- * in the project's only worktree (an ordinary checkout looks as it always did). `branch` is the branch the row
- * already shows: a worktree named like its branch is not repeated, only its marks are.
+ * The label for an agent's row; null when there is nothing to add. The marks come first, so a cut-off label loses
+ * the folder's name before it loses them. `shownBranch` is the branch the same row shows in full, or null: a
+ * worktree named like it is not repeated, only its marks are.
  */
-export function placeLabel(place: AgentPlace | null, branch: string | null): string | null {
+export function placeLabel(place: AgentPlace | null, shownBranch: string | null): string | null {
   if (place === null) return null;
   switch (place.kind) {
     case 'project':
@@ -55,25 +77,15 @@ export function placeLabel(place: AgentPlace | null, branch: string | null): str
     case 'unknown':
       return 'worktree ?';
     case 'worktree': {
-      const marks = [place.detached ? 'detached' : null, place.outside ? 'outside' : null].filter((m) => m !== null);
-      if (place.only && marks.length === 0) return null;
-      const name = place.name === branch ? null : `in ${sanitize(place.name)}`;
-      if (name === null) return marks.length > 0 ? `(${marks.join(', ')})` : null;
-      return marks.length > 0 ? `${name} (${marks.join(', ')})` : name;
+      const parts = [place.detached ? 'detached' : null, place.outside ? 'outside' : null, place.name === shownBranch ? null : `in ${sanitize(place.name)}`];
+      const said = parts.filter((part) => part !== null);
+      return said.length > 0 ? said.join(', ') : null;
     }
   }
 }
 
-/** What the rows need to place an agent: the room's location as last read, and how its paths compare. */
-export interface ProjectView {
-  location: RoomLocation;
-  rules: PathRules;
-}
-
-/** The place label for one agent's row; null when there is nothing to add (see placeLabel) or no project is known. */
-export function rowPlace(ws: WorkspaceInfo | null | undefined, project: ProjectView | null): string | null {
-  if (project === null) return null;
+/** The branch a row shows for this workspace, or null when it shows none (detached, not sampled, no repository). */
+export function branchOf(ws: WorkspaceInfo | null | undefined): string | null {
   const git = ws?.git ?? null;
-  const branch = git !== null && git.status === 'ok' && !git.detached ? git.branch : null;
-  return placeLabel(agentPlace(ws, project.location, project.rules), branch);
+  return git !== null && git.status === 'ok' && !git.detached ? git.branch : null;
 }
