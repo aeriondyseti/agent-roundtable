@@ -73,6 +73,12 @@ and approved: a temporary Codex fixture setup that pre-approves four room tools,
 Haiku and Luna models only for fixtures; four pieces (the command and report; the Claude checks; the Codex checks;
 shared cleanup and scenario fixes), with fable owning the first two and astra the last two, each reviewing the other.
 
+### 2026-12-28: task 009.01 split into four (Kevin's word)
+
+Kevin approved four pieces: 009.01 (the command and report), 009.03 (the Claude Code checks), 009.04 (the Codex checks)
+and 009.05 (shared cleanup and scenario fixes). The number 009.02 belonged to the agy task and is not reused. 009.05
+follows 009.01, and both harness tasks follow 009.05.
+
 ## The idea, as raised
 
 A repeatable probe suite to run whenever Claude Code or Codex updates, checking that the harness behaviour the room
