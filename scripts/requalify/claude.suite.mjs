@@ -81,6 +81,9 @@ async function busyOrder({ session: s, signal }) {
   const [a, b] = [await reply(s, fx, first, signal), await reply(s, fx, second, signal)];
   const [settledFirst, settledSecond] = [await pipeWrite(s, first, fx), await pipeWrite(s, second, fx)];
   if (a.turn.attached || a.turn.turnId !== running.turnId) throw new Error('the first message was not handled by the turn it opened');
+  // The second message was sent after turn one was seen running, so anything earlier is contradictory evidence.
+  if (settledSecond < a.turn.startedAt) throw new Error('the second message\'s write settled before the first turn started');
+  if (!(a.turn.receivedAt < b.turn.receivedAt)) throw new Error('the session got the second message before the first');
   const evidence = [
     fact('first message write settled', settledFirst, first.id), fact('first turn start', a.turn.startedAt, a.turn.turnId),
     fact('second message write settled', settledSecond, second.id), fact('first reply', a.at, a.message.id), fact('second reply', b.at, b.message.id),
@@ -93,7 +96,6 @@ async function busyOrder({ session: s, signal }) {
   if (b.turn.attached && b.turn.turnId === a.turn.turnId && a.turn.startedAt <= b.turn.receivedAt && b.turn.receivedAt <= a.turn.endedAt) how = 'attached to the running turn';
   else if (!b.turn.attached && b.turn.previousTurnId === a.turn.turnId && a.turn.endedAt <= b.turn.startedAt) how = 'run as the next turn';
   else throw new Error('the second message was handled neither in the running turn nor in the next one');
-  if (!(a.turn.receivedAt < b.turn.receivedAt)) throw new Error('the session got the second message before the first');
   midTurn = { how, at: b.turn.receivedAt, turnId: b.turn.turnId, laterTurn: !b.turn.attached };
   const replies = a.message.seq < b.message.seq ? 'in the order sent' : 'second message first';
   return { outcome: 'pass', detail: `The second message was ${how}. Replies came ${replies}; that order is the model's and is not judged.`,
