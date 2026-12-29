@@ -5,6 +5,7 @@ import { DEFAULT_CONFIG } from '../core/config.js';
 import { compare, parseBaseline, refusal, toBaseline } from './baseline.js';
 import { parseSuite, requalify, requiredModel, type CommandDeps, type Options } from './command.js';
 import type { CleanupLedger } from './ledger.js';
+import { progressPrinter } from './progress.js';
 import { exitCode, renderReport } from './report.js';
 import { modelMatches, runSuite, type RunDeps, type Suite } from './runner.js';
 import type { Check, CheckResult, Session } from './types.js';
@@ -14,7 +15,7 @@ const never = new AbortController().signal;
 function clock(): { deps: RunDeps; fire: () => void } {
   let fire = (): void => {};
   const sleep: RunDeps['sleep'] = (_ms, signal) => new Promise((done, stop) => { fire = done; signal.addEventListener('abort', () => stop(new Error('stopped'))); });
-  return { deps: { now: () => 1000, sleep, checkTimeoutMs: 50, launchTimeoutMs: 70, cleanupTimeoutMs: 30, requiredModel: 'haiku', harnessVersion:'2.1.358' }, fire: () => fire() };
+  return { deps: { now: () => 1000, sleep, checkTimeoutMs: 50, launchTimeoutMs: 70, cleanupTimeoutMs: 30, requiredModel: 'haiku', harnessVersion:'2.1.358', progress: () => {} }, fire: () => fire() };
 }
 const live = (value: string): CheckResult => ({ outcome: 'pass', evidence: [{ kind: 'live', what: 'reply', observedAt: 1000, value }], detail: '' });
 const check = (id: string, run: Check<Session>['run'], extra: Partial<Pick<Check<Session>, 'required' | 'removesFixture'>>): Check<Session> =>
@@ -157,7 +158,7 @@ function command(suite: unknown, files: Map<string, string>): { deps: CommandDep
   const printed: string[] = [];
   const deps: CommandDeps = { config: DEFAULT_CONFIG, roomVersion: '2.0.0', os: 'win32 10', node: 'v24.18.0', now: () => Date.UTC(2026, 11, 28), sleep: clock().deps.sleep,
     loadSuite: async () => suite, harnessVersion: async () => '2.1.358', readText: (path) => files.get(path) ?? null,
-    writeText: (path, text) => { files.set(path, text); }, print: (line) => { printed.push(line); } };
+    writeText: (path, text) => { files.set(path, text); }, print: (line) => { printed.push(line); }, progress: () => {} };
   return { deps, printed };
 }
 
@@ -244,4 +245,26 @@ test('an interrupted partial launch accounts for resources and keeps credentials
   const text = [...files.values(), ...printed].join(' ');
   assert.doesNotMatch(text, /fixture-SENSITIVE-value|jsonrpc/);
   assert.match(text, /fxb .*unknown/);
+});
+
+test('a run says what starts and finishes, and the printer says what it is still waiting on', async () => {
+  const events: string[] = [];
+  const { deps } = clock();
+  const suite = suiteOf([check('wake', async () => live('woke'), {}), check('offline', async () => live('held'), { removesFixture: true })], ['claude-haiku-5-5'], []);
+  await runSuite(suite, { ...deps, progress: (e) => { events.push(e.kind === 'note' ? e.text : `${e.what}: ${e.kind === 'started' ? 'started' : e.result}`); } }, never);
+  assert.deepEqual(events.map((e) => e.replace(/cleanup of .*?: /, 'cleanup: ')), [
+    'fixtures: started', 'fixtures: launch returned', 'check 1/2 wake: started', 'check 1/2 wake: pass',
+    'check 2/2 offline: started', 'check 2/2 offline: pass', 'cleanup: started', 'cleanup: 3 of 3 cleaned',
+  ]);
+  let at = 0;
+  const printed: string[] = [];
+  const printer = progressPrinter((line) => { printed.push(line); }, () => at);
+  printer.tick();
+  printer.event({ kind: 'started', what: 'check 1/2 wake', limitMs: 180_000 });
+  at = 75_000;
+  printer.tick();
+  at = 80_000;
+  printer.event({ kind: 'finished', what: 'check 1/2 wake', result: 'pass' });
+  printer.tick();
+  assert.deepEqual(printed, ['[0:00] check 1/2 wake: started (limit 180 s)', '[1:15] check 1/2 wake: still running, 75 s of 180 s', '[1:20] check 1/2 wake: pass after 80 s']);
 });
