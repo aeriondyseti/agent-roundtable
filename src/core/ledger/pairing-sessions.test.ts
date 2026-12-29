@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, readdirSync, writeFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { Ledger, type EnqueueInput } from './ledger.js';
@@ -36,7 +36,7 @@ test('a version 2 ledger upgrades with every row intact, all of it in pairing se
     assert.deepEqual(page.items.map(i => i.message.seq), Array.from({ length: 250 }, (_, i) => i + 1));
   });
   const after = dump(file);
-  assert.equal(after.version, 3);
+  assert.equal(after.version, 4);
   for (const table of Object.keys(before.rows)) {
     if (table === 'sqlite_sequence') continue;
     assert.deepEqual(after.rows[table]!.map(without), before.rows[table], `${table} is unchanged`);
@@ -87,7 +87,7 @@ test('an upgrade that fails partway leaves the version 2 ledger exactly as it wa
 
 test('a newer ledger is refused without being changed', t => {
   const root = tempRoot(t); withLedger(root, () => {});
-  const db = new DatabaseSync(ledgerFile(root)); db.exec('PRAGMA user_version = 4'); db.close();
+  const db = new DatabaseSync(ledgerFile(root)); db.exec('PRAGMA user_version = 5'); db.close();
   assert.throws(() => new Ledger(root), { code: 'unsupported_version' });
 });
 
@@ -213,5 +213,143 @@ test('closing the pairing session clears the saved skip even for the same native
     assert.equal(page.items[0]?.kind === 'full_message' && page.items[0].value.message.body, 'new session');
     assert.deepEqual(store.snapshot(scope, page.snapshot)?.exempted, []);
     assert.equal(store.snapshot(scope, old.snapshot), null);
+  });
+});
+
+test('upgrading a live WAL preserves valid tokens and seeds only the last explicit review', t => {
+  const root = tempRoot(t);
+  const file = ledgerFile(root);
+  const dir = path.join(root, '.roundtable', 'backups');
+  const { review, envelope } = withLedger(root, ledger => {
+    const store = new InboxStore(ledger);
+    ledger.enqueue(input({ body: 'skipped' }));
+    const review = store.review(scope, { baseline: { reason: 'start here' } }).snapshot;
+    const latest = ledger.enqueue(input({ body: 'delivered only' }));
+    return { review, envelope: store.envelopeToken(scope, latest.message.id) };
+  });
+  // Reproduce a v3 room. Its baseline audit and display exist but it has no saved skip pointer.
+  const writer = new DatabaseSync(file);
+  try {
+    writer.exec(`PRAGMA wal_autocheckpoint=0;
+      DROP TABLE inbox_reviews;
+      DELETE FROM crossing_records WHERE kind='baseline_pointer';
+      PRAGMA user_version=3;`);
+    assert.ok(statSync(file + '-wal').size > 0);
+    withLedger(root, ledger => {
+      const store = new InboxStore(ledger);
+      assert.equal(store.reviewedToken(scope), review);
+      assert.equal(store.uncovered(scope, review), 1);
+      assert.equal(store.uncovered(scope, envelope), 1);
+      assert.equal(store.reviewedToken('codex:another'), undefined);
+      const page = store.review(scope);
+      assert.equal(page.savedBaselineCount, 1);
+      assert.equal(page.items.length, 1);
+      assert.equal(page.items[0]?.kind === 'full_message' && page.items[0].value.message.body, 'delivered only');
+    });
+  } finally { writer.close(); }
+  const backups = readdirSync(dir);
+  assert.equal(backups.length, 1);
+  assert.match(backups[0]!, /^room-v3-.*\.db$/);
+  const copy = dump(path.join(dir, backups[0]!));
+  assert.equal(copy.version, 3);
+  assert.equal(copy.rows['inbox_reviews'], undefined);
+  assert.equal(copy.rows['messages']?.length, 2);
+  withLedger(root, ledger => {
+    const store = new InboxStore(ledger);
+    assert.equal(store.uncovered(scope, store.reviewedToken(scope)), 0);
+    assert.equal(store.uncovered(scope, review), 1, 'the original token stays immutable');
+  });
+  assert.deepEqual(readdirSync(dir), backups, 'reopening a current ledger makes no backup');
+});
+
+test('backup failure prevents all upgrade writes, and migration failure leaves a usable backup', t => {
+  const root = tempRoot(t);
+  const file = writeVersion2Ledger(root, 4);
+  const dir = path.join(root, '.roundtable', 'backups');
+  const before = dump(file);
+  writeFileSync(dir, 'file blocking backup creation');
+  assert.throws(() => new Ledger(root), /Could not back up.*(?:EEXIST|ENOTDIR|EPERM)/);
+  assert.deepEqual(dump(file), before);
+  rmSync(dir);
+  const db = new DatabaseSync(file);
+  try { db.exec('CREATE TABLE inbox_reviews(unexpected TEXT)'); } finally { db.close(); }
+  const broken = dump(file);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    assert.throws(() => new Ledger(root), /Ledger upgrade failed.*inbox_reviews/);
+    assert.equal(readdirSync(dir).length, 1, 'automatic retries retain one verified copy');
+  }
+  assert.deepEqual(dump(file), broken, 'roll back the pairing-session migration as well');
+  const backup = readdirSync(dir).find(name => name.endsWith('.db'))!;
+  assert.deepEqual(dump(path.join(dir, backup)), broken);
+});
+
+test('overlapping and older pages never regress review or change the original page', t => {
+  withLedger(tempRoot(t), ledger => {
+    const store = new InboxStore(ledger);
+    for (const body of ['one', 'two', 'three']) ledger.enqueue(input({ body }));
+    const first = store.review(scope, { limit: 1 });
+    const second = store.review(scope, { snapshot: first.snapshot, limit: 1 });
+    const older = store.review(scope, { limit: 1 });
+    assert.equal(store.uncovered(scope, older.snapshot), 2);
+    assert.equal(store.uncovered(scope, store.reviewedToken(scope)), 1);
+    assert.throws(() => ledger.transaction(() => {
+      store.review(scope, { snapshot: second.snapshot });
+      assert.equal(store.uncovered(scope, store.reviewedToken(scope)), 0);
+      throw new Error('rollback');
+    }), /rollback/);
+    assert.equal(store.uncovered(scope, store.reviewedToken(scope)), 1);
+    assert.equal(store.uncovered(scope, first.snapshot), 2);
+    ledger.enqueue(input({ body: 'four' }));
+    const skip = store.review(scope, { baseline: { reason: 'take over' } });
+    ledger.enqueue(input({ body: 'five' }));
+    store.review(scope, { snapshot: first.snapshot, limit: 1 });
+    assert.equal(store.uncovered(scope, store.reviewedToken(scope)), 1);
+    assert.equal(store.uncovered(scope, skip.snapshot), 1);
+  });
+});
+
+test('a shorter partial review never advances or resets a longer one across chunk sizes', t => {
+  withLedger(tempRoot(t), ledger => {
+    const body = '😀abcdefgh'.repeat(1200);
+    const msg = ledger.enqueue(input({ body })).message.id;
+    const a = new InboxStore(ledger, 8192, 512);
+    const b = new InboxStore(ledger, 8192, 128);
+    const first = a.review(scope, { limit: 1 });
+    b.review(scope, { limit: 2 });
+    assert.deepEqual(b.snapshot(scope, b.reviewedToken(scope))?.parts[msg], a.snapshot(scope, first.snapshot)?.parts[msg]);
+    const more = b.review(scope, { snapshot: first.snapshot, limit: 1 });
+    a.review(scope, { limit: 1 });
+    assert.equal(a.snapshot(scope, a.reviewedToken(scope))?.parts[msg]?.next, 2);
+    assert.equal(a.uncovered(scope, a.reviewedToken(scope)), 1);
+    let page = more;
+    while (page.hasMore) page = a.review(scope, { snapshot: page.snapshot, cursor: page.nextCursor! });
+    a.review(scope, { snapshot: first.snapshot, limit: 1 });
+    const confirmed = a.reviewedToken(scope);
+    assert.equal(a.uncovered(scope, confirmed), 0);
+    assert.deepEqual(a.snapshot(scope, confirmed)?.parts, {});
+  });
+});
+
+test('a legacy page proves its delta but cannot vouch for a parent delivery', t => {
+  const root = tempRoot(t);
+  const { token, page } = withLedger(root, ledger => {
+    const store = new InboxStore(ledger);
+    const initial = ledger.enqueue(input({ body: 'delivered A' }));
+    const token = store.envelopeToken(scope, initial.message.id);
+    ledger.enqueue(input({ body: 'returned B' }));
+    const page = store.review(scope, { snapshot: token });
+    ledger.setInboxDisplay(scope, page.snapshot); // what v3 stored for a refusal
+    return { token, page };
+  });
+  const db = new DatabaseSync(ledgerFile(root));
+  try { db.exec('DROP TABLE inbox_reviews; PRAGMA user_version=3;'); } finally { db.close(); }
+  withLedger(root, ledger => {
+    const store = new InboxStore(ledger);
+    assert.equal(store.uncovered(scope, token), 1);
+    assert.equal(store.uncovered(scope, page.snapshot), 0);
+    const reviewed = store.reviewedToken(scope);
+    assert.equal(store.uncovered(scope, reviewed), 1);
+    const [missing] = store.review(scope, { snapshot: reviewed }).items;
+    assert.equal(missing?.kind === 'full_message' && missing.value.message.body, 'delivered A');
   });
 });

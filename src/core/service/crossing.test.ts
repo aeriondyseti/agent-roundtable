@@ -93,3 +93,48 @@ test('a baseline follows a rename but never grants another binding or a tokenles
   const page = await call(room, 'inbox', { caller: next });
   assert.deepEqual(room.inbox.snapshot('codex:' + replacement, page.snapshot)?.exempted, []);
 });
+
+test('only a committed ordinary send confirms an envelope for future deliveries', async t => {
+  const room = await fixture(t);
+  const scope = 'codex:' + a;
+  const sent = await call(room, 'send', { caller: { kind: 'human' }, to: ['a'], body: 'A' });
+  const snapshot = room.inbox.envelopeToken(scope, sent.message.id);
+  const reply = { caller: agent(a), snapshot, body: 'ack', to: ['human'], replyTo: sent.message.id };
+  assert.equal(room.inbox.reviewedToken(scope), undefined);
+  await call(room, 'guarded_send', { ...reply, urgent: { reason: 'bypass' } });
+  assert.equal(room.inbox.reviewedToken(scope), undefined);
+  await assert.rejects(call(room, 'guarded_send', { ...reply, to: ['absent'] }));
+  assert.equal(room.inbox.reviewedToken(scope), undefined);
+  assert.equal((await call(room, 'guarded_send', reply)).status, 'sent');
+  assert.equal(room.inbox.uncovered(scope, room.inbox.reviewedToken(scope)), 0);
+  await call(room, 'send', { caller: { kind: 'human' }, to: ['a'], body: 'B' });
+  assert.equal(room.inbox.uncovered(scope, room.inbox.reviewedToken(scope)), 1);
+  const blocked = await call(room, 'guarded_send', reply);
+  assert.equal(blocked.status, 'not_sent');
+  assert.equal(room.inbox.uncovered(scope, room.inbox.reviewedToken(scope)), 0, 'the refusal page returned B');
+  assert.equal(room.inbox.uncovered(scope, snapshot), 1, 'A still cannot authorize a send after B');
+});
+
+test('a refusal or inbox page confirms only its returned content, not a supplied delivery token', async t => {
+  const room = await fixture(t);
+  const scope = 'codex:' + a;
+  const first = await call(room, 'send', { caller: { kind: 'human' }, to: ['a'], body: 'A' });
+  const snapshot = room.inbox.envelopeToken(scope, first.message.id);
+  const caller = agent(a);
+  const unseen = () => room.inbox.uncovered(scope, room.inbox.reviewedToken(scope));
+  const empty = await call(room, 'inbox', { caller, snapshot });
+  assert.deepEqual(empty.items, []);
+  assert.equal(unseen(), 1);
+  await call(room, 'compaction_report', { native: { harness: 'codex', sessionId: b, source: 'codex-hook' }, phase: 'start' });
+  const refused = await call(room, 'guarded_send', { caller, snapshot, body: 'note', to: ['b'] });
+  assert.equal(refused.status === 'not_sent' && refused.reason, 'recipients_compacting');
+  assert.equal(unseen(), 1);
+  const second = await call(room, 'send', { caller: { kind: 'human' }, to: ['a'], body: 'B' });
+  const stale = await call(room, 'guarded_send', { caller, snapshot, body: 'ack', to: ['human'] });
+  assert.equal(stale.status === 'not_sent' && stale.reason, 'snapshot_stale');
+  if (stale.status !== 'not_sent') return;
+  assert.deepEqual(room.inbox.snapshot(scope, room.inbox.reviewedToken(scope))?.covered, [second.message.id]);
+  assert.equal(room.inbox.uncovered(scope, stale.inbox.snapshot), 0, 'the returned token still covers A and B');
+  assert.equal((await call(room, 'guarded_send', { caller, snapshot: stale.inbox.snapshot, body: 'revised', to: ['human'] })).status, 'sent');
+  assert.equal(unseen(), 0);
+});

@@ -124,6 +124,11 @@ Key design choices:
      snapshot lets an inbox request without a token start after the latest skip. The pointer follows the native
      session through a rename or service restart. A new session using the same name inherits nothing. A guarded
      send still checks the supplied token. The display snapshot never grants permission to send.
+   - Within one pairing session the service remembers each binding's confirmed coverage. An inbox page, including
+     one returned with a refusal, confirms only the content it returns. The service also remembers audited skips
+     and the snapshot used for a successful ordinary guarded send. A skip stays distinct from review. Receiving an envelope alone adds nothing to this record.
+     Presenting an older token never removes coverage or changes what that token proves. For a partial message,
+     only the longest returned prefix counts. The guard still requires all parts.
    - An end is refused (`agents_not_settled`) while an agent is seen working, waiting for an approval or compacting. The
      service asks each adapter at that moment, for at most `endCheckMs` and outside the request queue, so that a compaction
      reported meanwhile counts. Nothing is delivered until the end is decided, and an agent that joins meanwhile is

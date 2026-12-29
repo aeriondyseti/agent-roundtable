@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { InboxReviewPage, InboxReviewItem, InboxRequest } from '../../contracts/crossing.js';
 import { RoomError } from '../../contracts/errors.js';
-import { Ledger } from './ledger.js';
+import type { Ledger } from './ledger.js';
 import { loadConfig } from '../config.js';
 
 interface Snapshot {
@@ -15,6 +15,31 @@ interface StoredSnapshot extends Omit<Snapshot,'version'> { version:2; parent:st
 type ReviewOptions = Pick<InboxRequest,'snapshot'|'cursor'|'limit'|'baseline'>;
 const id=()=>randomBytes(24).toString('base64url');
 const bytes=(v:unknown)=>Buffer.byteLength(JSON.stringify(v),'utf8');
+
+/** In schema 3 an empty refusal page could store an unchanged delivery token as the display
+ * snapshot. Only page deltas, partial returns and explicit exemptions prove prior review.
+ * Keep the original chain untouched for clients that can still present it. */
+export function legacyReview(ledger: Ledger, scope: string, token: string): string {
+  const visited = new Set<string>();
+  const covered = new Set<string>();
+  let parts: Snapshot['parts'] | undefined;
+  for (let key = token; ; ) {
+    const node = ledger.crossing<StoredSnapshot | Snapshot>(key, scope, 'snapshot');
+    if (!node || visited.has(key) || (node.version !== 1 && node.version !== 2))
+      throw new RoomError('invalid_state', 'Invalid saved inbox snapshot during upgrade.');
+    visited.add(key);
+    parts ??= node.parts;
+    if (node.version === 1 || node.parent === null) {
+      if (!node.covered.length || Object.keys(node.parts).length) return token;
+      const seed = id();
+      const snapshot: StoredSnapshot = { version: 2, parent: null, covered: [...covered], exempted: node.exempted, parts };
+      ledger.putCrossing(seed, scope, 'snapshot', snapshot);
+      return seed;
+    }
+    for (const message of node.covered) covered.add(message);
+    key = node.parent;
+  }
+}
 
 /** Service-owned coverage evidence, independent of transcript observation. All
  * operations are synchronous so eligibility and send commit share a transaction.
@@ -71,6 +96,57 @@ export class InboxStore {
     // still roll back. Caches only contain records read from persisted storage.
     return token;
   }
+  /** Evidence for future delivery tokens only. A send still checks its own immutable snapshot. */
+  reviewedToken(scope: string): string | undefined {
+    return this.ledger.reviewedToken(scope);
+  }
+
+  // Both partial reviews start at byte zero. The later call may have used an older token
+  // or a different chunk size, so compare actual prefixes rather than adding part counts.
+  private combine(older: Snapshot, incoming: Snapshot): Snapshot {
+    const covered = new Set([...incoming.covered, ...older.covered]);
+    const exempted = new Set([...incoming.exempted, ...older.exempted]);
+    const parts = { ...incoming.parts };
+    for (const [key, prior] of Object.entries(older.parts)) {
+      const next = parts[key];
+      if (!next) parts[key] = prior;
+      else if (prior.digest !== next.digest) throw new RoomError('invalid_state', 'Inbox body changed during review.');
+      else if (prior.chunkBytes === next.chunkBytes) {
+        if (prior.next > next.next) parts[key] = prior;
+      } else {
+        const body = this.ledger.read(key).message.body;
+        const size = (p: typeof prior) => this.chunks(body, p.chunkBytes).slice(0, p.next).join('').length;
+        if (size(prior) > size(next)) parts[key] = prior;
+      }
+    }
+    for (const key of Object.keys(parts)) if (covered.has(key) || exempted.has(key)) delete parts[key];
+    return { version: 1, covered: [...covered], exempted: [...exempted], parts };
+  }
+
+  /** Called inside the transaction that returns a page or commits an ordinary guarded send. */
+  confirm(scope: string, token: string, source: 'send' | InboxReviewPage): void {
+    const prior = this.reviewedToken(scope);
+    const next = this.snapshot(scope, token);
+    if (!next) throw new RoomError('invalid_state', 'Cannot confirm an invalid inbox snapshot.');
+    // A page proves only what it returned. Its input token can include a delivery
+    // that the caller presented on a refused send. Keep that token valid but separate.
+    let incoming = next;
+    if (source !== 'send') {
+      const completed = source.items.flatMap(item => item.kind === 'full_message' ? [item.value.message.id]
+        : item.partIndex === item.partCount ? [item.message.id] : []);
+      incoming = { ...next, covered: completed };
+    }
+    let combined = incoming;
+    if (prior !== undefined) {
+      const previous = this.snapshot(scope, prior);
+      if (!previous) throw new RoomError('invalid_state', 'The saved inbox review is unavailable.');
+      combined = this.combine(previous, incoming);
+    }
+    const confirmed = JSON.stringify(combined) === JSON.stringify(next) ? token : this.issue(scope, combined, prior);
+    this.ledger.setReviewedToken(scope, confirmed);
+    this.ledger.setInboxDisplay(scope, confirmed);
+  }
+
   // A colon separates this internal key from opaque base64url tokens. The ledger checks
   // the open pairing session and clears crossing records when that session ends.
   private baselineKey(scope: string): string {
@@ -79,7 +155,16 @@ export class InboxStore {
 
   private latestBaseline(scope: string): string | undefined {
     const token = this.ledger.crossing<unknown>(this.baselineKey(scope), scope, 'baseline_pointer');
-    if (token === null) return undefined;
+    if (token === null) {
+      // Pre-upgrade audits store counts only. Recover just the explicit exemptions
+      // proved by an old review, never its returned messages or an inferred cutoff.
+      const old = this.reviewedToken(scope);
+      const exempted = this.snapshot(scope, old)?.exempted;
+      if (!exempted?.length) return undefined;
+      const recovered = this.issue(scope, { version: 1, exempted, covered: [], parts: {} });
+      this.ledger.putCrossing(this.baselineKey(scope), scope, 'baseline_pointer', recovered);
+      return recovered;
+    }
     if (typeof token !== 'string' || token.length === 0) {
       throw new RoomError('invalid_state', 'The saved inbox baseline is unavailable.');
     }
@@ -95,9 +180,7 @@ export class InboxStore {
         this.ledger.discardCrossing(key, scope, 'baseline_pointer');
         this.ledger.putCrossing(key, scope, 'baseline_pointer', page.snapshot);
       }
-      // Display-only pointer. Eligibility NEVER reads this; it always requires
-      // the token explicitly supplied on that particular send.
-      this.ledger.setInboxDisplay(scope,page.snapshot);
+      this.confirm(scope, page.snapshot, page);
       return page;
     });
   }
