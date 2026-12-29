@@ -1,7 +1,7 @@
 # 017 Inbox review
 
 Drafted 2026-12-28 by notetaker from the combined proposal of fable and astra. Promoted 2026-12-29 on Kevin's word
-(#795, "Yes to all"), with the rulings in section "Rulings". Starting it is separate: no task starts a branch until Kevin
+("Yes to all"), with the rulings in section "Rulings". Starting it is separate: no task starts a branch until Kevin
 says so. The gate's seventh answer, the decomposition into tasks, is the `017.NN_slug.md` files beside this one, each
 with testable Done-when lines; their status is in their frontmatter.
 
@@ -54,7 +54,7 @@ blank inbox for both "covered" and "unknown" (`top-bar-inbox-unknown-blank`).
 
 ## Rulings
 
-Kevin's ruling, 2026-12-29, "Yes to all" (#795), answering liaison's question (#794). Liaison recommended yes to each.
+Kevin's ruling, 2026-12-29, "Yes to all", answering the four questions liaison put to him. Liaison recommended yes to each.
 
 - **A token used on a send counts as review.** An ordinary guarded send's token counts toward later deliveries. Original
   tokens stay immutable. Explicit inbox pages (including refusal pages), audited skips, and coverage presented on a
@@ -80,7 +80,7 @@ Raised as the debt items above. Fable and astra's combined proposal, 2026-12-28,
 
 ## Done when, if promoted
 
-Every reply sent with the delivery token that came with its message goes through when no new message arrived in
+Every reply sent with the delivery token that came with its message goes through when all prior addressed content is covered and the delivery includes the full message. A preview or an older gap still requires review. Otherwise it goes through when no new message arrived in
 between. An older token keeps its coverage. A cold inbox starts from the latest baseline. The top bar shows the unknown
 state. A ledger from before the change migrates on first start: valid old tokens still work, and review is seeded only from
 provable evidence.
