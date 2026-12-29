@@ -23,5 +23,4 @@ make the assertion depend on the state the test waits for, not on wall-clock tim
 
 ## Notes
 
-The test file is named from the milestone's description ("the compaction-state integration test"). The exact test name
-is not recorded in 017.01's Evidence; astra to confirm the file and test name before this item is used.
+The test is in src/core/service/compaction-state.test.ts (astra, 2026-12-29). A plausible cause, not confirmed: the 600 ms wait at line 77 can outlast the 1,500 ms real-time window at lines 155 to 159 under load. Both unchanged passes and the one failure are recorded in 017.01 Evidence at beedf32.
