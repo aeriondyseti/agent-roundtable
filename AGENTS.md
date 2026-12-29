@@ -85,6 +85,8 @@ node dist/requalify/main.js --harness claude|codex [--accept]   requalify one ha
                                                baseline (probes/requalify/<harness>.baseline.json). Exit 0 nothing failed,
                                                1 a check failed, something was left behind or --accept was refused, 2 the
                                                run could not complete (a harness with no suite file exits 2).
+                                               The Claude suite starts two `claude --bg` sessions; set VP_FIXTURE_BASE
+                                               to a trusted folder outside every repository (uses Haiku credits).
                                                --accept makes a clean run with every required check passed the baseline
 ```
 

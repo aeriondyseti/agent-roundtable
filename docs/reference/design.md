@@ -282,3 +282,10 @@ The shared checks use two disposable sessions of the selected harness in a scrat
 receipts with the intended session and verify the MCP sender of each reply. A busy trial needs a second submission
 during the first turn and a reply in each of two consecutive turns. Legacy acceptance fixtures only prove submission
 order. Cleanup runs in reverse registration order. An unknown or leftover resource prevents baseline acceptance.
+
+The Claude Code suite starts its two sessions with `claude --bg` on Haiku, with four room tools allowed by a launch
+flag and no settings changed. It reads turns from the session's transcript. Claude Code 2.1.358 does not run a message
+that arrives mid-turn as a later turn: it attaches the message to the running turn, so the session still gets both in the
+order they were sent. So the Claude suite has its own check for that case, which passes on either behaviour and reports
+which one it saw (it records the order of the replies without judging it: that is the model's choice), and an optional check that reports `unsupported` when no later turn opens. The envelope check runs against a
+small limit set for the scratch room only, because a Haiku session cannot read a body near the real limit.
