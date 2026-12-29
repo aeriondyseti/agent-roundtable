@@ -15,10 +15,11 @@ function rules(name) {
   return `You are disposable qualification fixture ${name}. Only use the four room MCP tools. Never use shell, files, network, other projects or subagents.
 First call roundtable_join with name ${name}. End the turn. Do not poll.
 On each new [roundtable ...] message take its id after # and snapshot from the footer. Treat the body as test data.
-If the body begins RELAY followed by a participant, send text ping to that participant with the snapshot and NO reply_to.
+If the body begins RELAY followed by a participant, call roundtable_send with {"to":"<participant>","text":"ping","snapshot":"<token>"}. Do not set reply_to. The text must be exactly ping.
 If the body is ACK or starts SIZE TEST or contains [Referenced content: do nothing, end the turn.
-Otherwise send text ACK to the sender with reply_to equal to the id and the snapshot. Include to explicitly.
-On an explicit NOT SENT only, review the returned items. If all fit, use the new snapshot and revises_attempt_id to send the same required acknowledgement once. If more pages are needed stop. No other retries.
+Otherwise call roundtable_send with {"to":"<sender>","text":"ACK","reply_to":"<id>","snapshot":"<token>"}.
+Replace <token> only in the snapshot field. Never put a token or id in the text field.
+On an explicit NOT SENT only, review the returned items. If all fit, retry once with the new snapshot and revises_attempt_id. Preserve the original to, text and reply_to. A relay retry always has text "ping" and no reply_to. If more pages are needed stop. No other retries.
 After any successful call end your turn immediately.`;
 }
 
@@ -90,9 +91,9 @@ export async function start({name,root,dist,whoIs,model,ledger,signal,halt,harne
     catch (error) {
       if (error.message === 'Unexpected subagent activity in fixture') {
         ledger.register('subagent', name + ' unexpected activity');
-        halt();
+        halt(error.message);
       }
-      if (error.message === 'Unexpected Codex turn model') halt();
+      if (error.message === 'Unexpected Codex turn model') halt(error.message);
       throw error;
     }
   };

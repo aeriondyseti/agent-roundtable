@@ -104,9 +104,9 @@ async function failure({session,signal,now}) {
 
 export const suite = {
   async launch(ledger,signal,model,harnessVersion) {
-    let halted = false;
+    let halted = null;
     const pair = await launchPair({ledger,signal,model,harness:'codex',
-      start:args => start({...args,harnessVersion,halt:()=>{halted=true;}})});
+      start:args => start({...args,harnessVersion,halt:reason=>{halted=reason;}})});
     for (const fx of pair.fixtures) {
       const turn = fx.turn.bind(fx);
       fx.turn = async id => {
@@ -132,7 +132,7 @@ export const suite = {
       ...check(id,id,async () => ({outcome:'not_tested',evidence:[],detail:'Outside this qualification run'})),required:false,
     })),
   ].map(c => ({...c, async run(ctx) {
-    if (ctx.session.halted()) return {outcome:'not_tested',evidence:[],detail:'Stopped after model mismatch'};
+    if (ctx.session.halted()) return {outcome:'not_tested',evidence:[],detail:'Stopped: ' + ctx.session.halted()};
     return c.run(ctx);
   }})),
 };
