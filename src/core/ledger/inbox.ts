@@ -71,6 +71,49 @@ export class InboxStore {
     // still roll back. Caches only contain records read from persisted storage.
     return token;
   }
+  /** Evidence for future delivery tokens only. A send still checks its own immutable snapshot. */
+  reviewedToken(scope: string): string | undefined {
+    return this.ledger.reviewedToken(scope);
+  }
+
+  // Both partial reviews start at byte zero. The later call may have used an older token
+  // or a different chunk size, so compare actual prefixes rather than adding part counts.
+  private combine(older: Snapshot, incoming: Snapshot): Snapshot {
+    const covered = new Set([...incoming.covered, ...older.covered]);
+    const exempted = new Set([...incoming.exempted, ...older.exempted]);
+    const parts = { ...incoming.parts };
+    for (const [key, prior] of Object.entries(older.parts)) {
+      const next = parts[key];
+      if (!next) parts[key] = prior;
+      else if (prior.digest !== next.digest) throw new RoomError('invalid_state', 'Inbox body changed during review.');
+      else if (prior.chunkBytes === next.chunkBytes) {
+        if (prior.next > next.next) parts[key] = prior;
+      } else {
+        const body = this.ledger.read(key).message.body;
+        const size = (p: typeof prior) => this.chunks(body, p.chunkBytes).slice(0, p.next).join('').length;
+        if (size(prior) > size(next)) parts[key] = prior;
+      }
+    }
+    for (const key of Object.keys(parts)) if (covered.has(key) || exempted.has(key)) delete parts[key];
+    return { version: 1, covered: [...covered], exempted: [...exempted], parts };
+  }
+
+  /** Called inside the transaction that returns a page or commits an ordinary guarded send. */
+  confirm(scope: string, token: string): void {
+    const prior = this.reviewedToken(scope);
+    const next = this.snapshot(scope, token);
+    if (!next) throw new RoomError('invalid_state', 'Cannot confirm an invalid inbox snapshot.');
+    let confirmed = token;
+    if (prior !== undefined && prior !== token) {
+      const previous = this.snapshot(scope, prior);
+      if (!previous) throw new RoomError('invalid_state', 'The saved inbox review is unavailable.');
+      const combined = this.combine(previous, next);
+      if (JSON.stringify(combined) !== JSON.stringify(next)) confirmed = this.issue(scope, combined, prior);
+    }
+    this.ledger.setReviewedToken(scope, confirmed);
+    this.ledger.setInboxDisplay(scope, confirmed);
+  }
+
   // A colon separates this internal key from opaque base64url tokens. The ledger checks
   // the open pairing session and clears crossing records when that session ends.
   private baselineKey(scope: string): string {
@@ -79,7 +122,16 @@ export class InboxStore {
 
   private latestBaseline(scope: string): string | undefined {
     const token = this.ledger.crossing<unknown>(this.baselineKey(scope), scope, 'baseline_pointer');
-    if (token === null) return undefined;
+    if (token === null) {
+      // Pre-upgrade audits store counts only. Recover just the explicit exemptions
+      // proved by an old review, never its returned messages or an inferred cutoff.
+      const old = this.reviewedToken(scope);
+      const exempted = this.snapshot(scope, old)?.exempted;
+      if (!exempted?.length) return undefined;
+      const recovered = this.issue(scope, { version: 1, exempted, covered: [], parts: {} });
+      this.ledger.putCrossing(this.baselineKey(scope), scope, 'baseline_pointer', recovered);
+      return recovered;
+    }
     if (typeof token !== 'string' || token.length === 0) {
       throw new RoomError('invalid_state', 'The saved inbox baseline is unavailable.');
     }
@@ -95,9 +147,7 @@ export class InboxStore {
         this.ledger.discardCrossing(key, scope, 'baseline_pointer');
         this.ledger.putCrossing(key, scope, 'baseline_pointer', page.snapshot);
       }
-      // Display-only pointer. Eligibility NEVER reads this; it always requires
-      // the token explicitly supplied on that particular send.
-      this.ledger.setInboxDisplay(scope,page.snapshot);
+      this.confirm(scope, page.snapshot);
       return page;
     });
   }
