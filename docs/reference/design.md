@@ -294,5 +294,7 @@ flag and no settings changed. It reads turns from the session's transcript. Clau
 that arrives mid-turn as a later turn: it attaches the message to the running turn, so the session still gets both in
 the order they were sent. So the Claude suite has its own check for that case, which passes on either behaviour and
 reports which one it saw. It records the order of the two replies without judging it, because that order is the
-model's choice. An optional check reports `unsupported` when no later turn opens. The envelope check runs against a
-small limit set for the scratch room only, because a Haiku session cannot read a body near the real limit.
+model's choice. An optional check reports `unsupported` when no later turn opens. The envelope check reads what Claude
+handed to the session, and runs against a small limit set for the scratch room only, because a Haiku session cannot
+read a body near the real limit. A session counts as cleaned up only when Claude's session registry could be read in
+full and no longer lists it.

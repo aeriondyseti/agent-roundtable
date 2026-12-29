@@ -26,7 +26,7 @@ scheme is semver; versions follow semver from the next release.
 - The Claude Code checks for the requalify command: `node dist/requalify/main.js --harness claude` now runs against two
   throwaway Haiku sessions. It checks idle wake and routing, a verified relay, a message that arrives mid-turn, the
   envelope limit with its reference fallback, an unavailable recipient, and that a delivery to a stopped session claims
-  nothing. It reports a failure after the write, resume, identity rotation and approval waits as not tested (009.03).
+  no write. It reports pipe failures, resume, identity rotation and approval waits as not tested (009.03).
 
 ### Fixed
 

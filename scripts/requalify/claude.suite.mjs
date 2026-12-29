@@ -34,7 +34,19 @@ async function idle(s, fx, signal) {
     return status.state === 'idle' ? status.observedAt : null;
   });
 }
-/** The fixture's own reply to `message`, from its verified MCP identity, once the turn that handled it is over. */
+/** When the room wrote `message` to the fixture's pipe. Throws unless that write is settled and is the only claim. */
+async function pipeWrite(s, message, fx) {
+  const attempts = (await delivery(s, message, fx))?.attempts ?? [];
+  const done = attempts.find((attempt) => attempt.outcome === 'submitted');
+  const at = Date.parse(done?.finishedAt ?? '');
+  if (attempts.some((attempt) => attempt.outcome === 'uncertain' || attempt.outcome === 'in_flight') || done?.evidence?.kind !== 'claude-pipe-write' || !Number.isFinite(at))
+    throw new Error(`message ${message.id} has no settled pipe-write receipt`);
+  return at;
+}
+/**
+ * The fixture's own reply to `message`: from its verified MCP identity, addressed to the sender alone, and sent inside
+ * the turn that handled the message, after the session got it. Waits until that turn is over.
+ */
 async function reply(s, fx, message, signal) {
   return until(s, signal, async () => {
     const found = (await s.client.request('read', { afterSeq: message.seq })).items.find((i) => i.message.replyTo === message.id)?.message;
@@ -42,7 +54,10 @@ async function reply(s, fx, message, signal) {
     if (!found || !turn || turn.endedAt === null) return null;
     if (found.from.name !== fx.name || found.from.identity.mode !== 'verified' || found.from.identity.source !== 'claude-mcp-registry')
       throw new Error('the reply did not come from the fixture\'s verified MCP identity');
-    return { message: found, turn, at: Date.parse(found.createdAt) };
+    if (found.addressing !== 'direct' || found.to.length !== 1 || found.to[0] !== message.from.name) throw new Error('the reply was not addressed to the sender alone');
+    const at = Date.parse(found.createdAt);
+    if (!(turn.receivedAt <= at && at <= turn.endedAt)) throw new Error('the reply was not sent inside the turn that handled its message');
+    return { message: found, turn, at };
   });
 }
 
@@ -61,19 +76,20 @@ async function busyOrder({ session: s, signal }) {
   if (running.endedAt !== null) throw new Error('the first turn ended before the second message could be sent');
   const second = await send(s, 'busy 2: reply ack', fx.name);
   const [a, b] = [await reply(s, fx, first, signal), await reply(s, fx, second, signal)];
-  const submitted = (await delivery(s, second, fx))?.attempts.find((attempt) => attempt.outcome === 'submitted');
-  const wroteAt = Date.parse(submitted?.finishedAt ?? '');
-  if (submitted?.evidence?.kind !== 'claude-pipe-write' || !Number.isFinite(wroteAt)) throw new Error('the second message has no pipe-write evidence');
-  if (!(a.turn.startedAt <= wroteAt && wroteAt <= a.turn.endedAt)) throw new Error('the second message was not written during the first turn');
+  const [wroteFirst, wroteSecond] = [await pipeWrite(s, first, fx), await pipeWrite(s, second, fx)];
+  if (a.turn.attached || a.turn.turnId !== running.turnId) throw new Error('the first message was not handled by the turn it opened');
+  if (!(a.turn.startedAt <= wroteSecond && wroteSecond <= a.turn.endedAt)) throw new Error('the second message was not written during the first turn');
   let how;
-  if (b.turn.attached && b.turn.turnId === a.turn.turnId) how = 'attached to the running turn';
+  if (b.turn.attached && b.turn.turnId === a.turn.turnId && a.turn.startedAt <= b.turn.receivedAt && b.turn.receivedAt <= a.turn.endedAt) how = 'attached to the running turn';
   else if (!b.turn.attached && b.turn.previousTurnId === a.turn.turnId && a.turn.endedAt <= b.turn.startedAt) how = 'run as the next turn';
   else throw new Error('the second message was handled neither in the running turn nor in the next one');
-  midTurn = { how, at: b.turn.startedAt, turnId: b.turn.turnId, laterTurn: !b.turn.attached };
+  if (!(a.turn.receivedAt < b.turn.receivedAt)) throw new Error('the session got the second message before the first');
+  midTurn = { how, at: b.turn.receivedAt, turnId: b.turn.turnId, laterTurn: !b.turn.attached };
   const replies = a.message.seq < b.message.seq ? 'in the order sent' : 'second message first';
-  return { outcome: 'pass', detail: `The second message was ${how}; both were answered (replies ${replies}).`, evidence: [
-    fact('first turn start', a.turn.startedAt, a.turn.turnId), fact('second message written to the pipe', wroteAt, second.id),
-    fact('first reply', a.at, a.message.id), fact('second reply', b.at, b.message.id), fact('second message handling', b.turn.startedAt, how),
+  return { outcome: 'pass', detail: `The second message was ${how}. Replies came ${replies}; that order is the model's and is not judged.`, evidence: [
+    fact('first message written to the pipe', wroteFirst, first.id), fact('first turn start', a.turn.startedAt, a.turn.turnId),
+    fact('second message written to the pipe', wroteSecond, second.id), fact('second message reached the session', b.turn.receivedAt, `${how} (${b.turn.turnId})`),
+    fact('first reply', a.at, a.message.id), fact('second reply', b.at, b.message.id),
   ] };
 }
 
@@ -85,45 +101,64 @@ async function laterTurn() {
   return { outcome: 'unsupported', evidence, detail: 'This build attaches a message that arrives mid-turn to the running turn; it opens no later turn for it.' };
 }
 
-/** Under the limit the whole body goes down the pipe; over it, a labelled preview with a reference, and the body stays readable. */
+/** The room's envelope as the session got it: from the header to the end of the room's own footer. */
+function envelopeOf(prompt) {
+  const start = prompt.indexOf('[roundtable ');
+  const footer = prompt.indexOf('The human sees all room messages.', start);
+  if (start < 0 || footer < 0) throw new Error('the session\'s prompt holds no complete room envelope');
+  return prompt.slice(start, footer + 'The human sees all room messages.'.length);
+}
+
+/**
+ * Under the limit the session gets the whole body. Over it, the session gets an envelope no longer than the limit: a
+ * cut of the body, then the label saying it is only a preview; and the whole body stays readable from the room. Both
+ * are read from what Claude handed to the session, not from what the room says it sent.
+ */
 async function envelopeBudget({ session: s, signal }) {
   const [fx] = s.fixtures;
-  const under = await exchange(s, fx, `budget under: reply ack\n${'word '.repeat(200)}`, signal);
-  if (under.delivery.referenced) throw new Error('a body under the limit was sent as a reference');
+  const label = '\n[Referenced content: this is only a preview.';
+  const small = `budget under: reply ack\n${'word '.repeat(200)}END-OF-BODY`;
+  const under = await exchange(s, fx, small, signal);
+  const whole = envelopeOf(under.turn.prompt);
+  if (under.delivery.referenced || !whole.includes(`]\n${small}\n`) || whole.includes(label)) throw new Error('a body under the limit did not reach the session whole');
   const body = `budget over: reply ack\n${'word " ✓\n'.repeat(ENVELOPE_LIMIT / 5)}END-OF-BODY`;
   const over = await exchange(s, fx, body, signal);
-  if (!over.delivery.referenced) throw new Error('a body over the limit was not sent as a reference');
+  const cut = envelopeOf(over.turn.prompt);
+  const preview = cut.slice(cut.indexOf(']\n') + 2, cut.indexOf(label));
+  if (!over.delivery.referenced || !cut.includes(label)) throw new Error('a body over the limit was not sent as a labelled preview');
+  if (cut.length > ENVELOPE_LIMIT) throw new Error(`the envelope the session got is ${cut.length} characters, over the limit of ${ENVELOPE_LIMIT}`);
+  if (preview.length === 0 || !body.startsWith(preview) || cut.includes('END-OF-BODY')) throw new Error('the preview is not a cut of the body');
   const kept = (await s.client.request('read', { messageId: over.message.id })).items[0]?.message.body;
   if (kept !== body) throw new Error('the full body is not readable from the room');
-  return { outcome: 'pass', detail: `Checked against a limit of ${ENVELOPE_LIMIT} characters set for the scratch room.`, evidence: [
-    fact('whole body delivered and answered', Date.parse(under.reply.createdAt), under.message.id),
-    fact('reference delivered and answered', Date.parse(over.reply.createdAt), over.message.id),
+  return { outcome: 'pass', detail: `Checked against a limit of ${ENVELOPE_LIMIT} characters set for the scratch room, not the real limit.`, evidence: [
+    fact('whole body reached the session', under.turn.receivedAt, `${whole.length} characters, ${under.message.id}`),
+    fact('labelled preview reached the session', over.turn.receivedAt, `${cut.length} characters with ${preview.length} of a ${body.length}-character body, ${over.message.id}`),
+    fact('reply to the referenced message', Date.parse(over.reply.createdAt), over.reply.id),
   ] };
 }
 
 /**
- * Runs after `unavailable` stopped the second fixture: a delivery to a session that is gone must claim nothing. The
- * room marks only the oldest waiting delivery with a reason, so this reads the room's own liveness probe instead.
+ * Runs after `unavailable` stopped the second fixture. The room hands a recipient its deliveries one at a time, so only
+ * the oldest one waiting for the stopped session has been considered: this reads that one, the message `unavailable`
+ * sent. It must be held as offline with no attempt that claims, or might still make, a write. A pipe error in the
+ * middle of a write is a different failure, and no check here causes one.
  */
-async function beforeWrite({ session: s, signal }) {
+async function stoppedSession({ session: s, now }) {
   const victim = s.fixtures[1];
   if ((await victim.status()).state !== 'gone') throw new Error('the stopped fixture is still in Claude\'s session registry');
-  const message = await send(s, 'to a stopped session', victim.name);
-  const sentAt = Date.parse(message.createdAt);
-  const probe = await until(s, signal, async () => {
-    const seen = (await s.client.request('who', {})).participants.find((p) => p.name === victim.name && p.sessionId === victim.sessionId);
-    if (!seen) throw new Error('the stopped fixture left the room\'s participants');
-    if (seen.liveness === 'online') throw new Error('the room reports a stopped session as online');
-    const checkedAt = Date.parse(seen.livenessCheckedAt ?? '');
-    return seen.liveness !== 'unknown' && checkedAt >= sentAt ? { liveness: seen.liveness, checkedAt, pending: seen.pending } : null;
-  });
-  const row = await delivery(s, message, victim);
-  if (!row) throw new Error('the message has no delivery for the stopped session');
-  const claimed = row.attempts.filter((attempt) => attempt.outcome === 'submitted' || attempt.outcome === 'uncertain');
-  if (row.state !== 'queued' || row.repliedBy !== null || claimed.length > 0) throw new Error(`a delivery to a stopped session was reported ${row.state} with ${claimed.length} claimed attempt(s)`);
-  return { outcome: 'pass', detail: 'Nothing was reported written for a session that had exited.', evidence: [
-    fact('room liveness probe', probe.checkedAt, `${probe.liveness}, ${probe.pending} pending`),
-    fact('delivery state', s.now(), `${row.state}, ${row.attempts.length} attempt(s), none claiming a write`),
+  const rows = [];
+  for (let afterSeq = 0, more = true; more;) {
+    const page = await s.client.request('read', { afterSeq, includeDeliveries: true });
+    rows.push(...page.items.flatMap((item) => item.deliveries).filter((d) => d.recipient === victim.name && d.target.sessionId === victim.sessionId && d.state === 'queued'));
+    [afterSeq, more] = [page.lastSeq, page.hasMore];
+  }
+  const considered = rows.filter((d) => d.waiting === 'offline' || d.waiting === 'rebind_needed');
+  if (considered.length === 0) throw new Error('no delivery to the stopped session is held as offline');
+  const claims = (d) => d.repliedBy !== null || d.attempts.some((attempt) => ['submitted', 'uncertain', 'in_flight'].includes(attempt.outcome));
+  if (rows.some(claims)) throw new Error('a delivery to a stopped session has an attempt that claims a write, or a reply');
+  const [held] = considered;
+  return { outcome: 'pass', detail: 'The delivery the room considered for the exited session is held, and nothing claims a write.', evidence: [
+    fact('delivery held', now(), `${held.messageId}: ${held.state}, waiting ${held.waiting}, ${held.attempts.length} attempt(s), none claiming a write`),
   ] };
 }
 
@@ -136,8 +171,8 @@ export const suite = {
     { ...claude('later-turn', 'A message that arrives mid-turn runs as a later turn', adapter, 'Decide whether anything relies on a later turn; the room\'s order holds either way (busy-order).', {}, laterTurn), required: false },
     claude('envelope-budget', 'The envelope limit holds, with the reference fallback', 'the envelope budget (src/core/dispatch/) and the Claude pipe', 'Compare the delivery\'s `referenced` flag with the body length and the limit.', { trials: 2 }, envelopeBudget),
     shared.unavailable,
-    claude('before-write', 'A failure before the write claims nothing', adapter, 'Read the delivery\'s attempts for the stopped session.', { removesFixture: true }, beforeWrite),
-    notTested('after-write', 'A failure after the write is reported as uncertain', 'A broken pipe after a write can\'t be caused on a live session without interfering with it; the adapter\'s tests cover it with a scripted pipe.'),
+    claude('stopped-session', 'A delivery to a session that exited claims no write', adapter, 'Read the attempts of the deliveries held for the stopped session.', { removesFixture: true }, stoppedSession),
+    notTested('write-failure', 'A pipe failure before or after the write is reported honestly', 'A broken pipe can\'t be caused on a live session without interfering with it; the adapter\'s tests cover both cases with a scripted pipe.'),
     notTested('resume', 'Identity holds across a resumed session', 'It needs a resumed session, which this suite does not start.'),
     notTested('identity-rotation', 'A stale binding is detected after the session changes', 'It needs a session whose id changes, which this suite does not cause.'),
     notTested('approval-waits', 'Approval waits and refusals stay visible', 'The fixture\'s room tools are allowed at launch, so it never waits for approval.'),
