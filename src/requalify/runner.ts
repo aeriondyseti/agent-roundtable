@@ -55,13 +55,16 @@ export function judge(returned: unknown): CheckResult {
 const timedOut: unique symbol = Symbol('timed out');
 const interrupted: CheckResult = { outcome: 'not_tested', evidence: [], detail: 'the run was interrupted' };
 
-/** The work's result, or `timedOut` after `ms`. `stop` is aborted either way: it stops the timer, or tells late work to stop. */
-async function within<T>(work: Promise<T>, ms: number, deps: RunDeps, stop: AbortController): Promise<T | typeof timedOut> {
+/** The work's result, or `timedOut` after `ms`. Only a timeout aborts `cancel`, which tells the late work to stop. */
+async function within<T>(work: Promise<T>, ms: number, deps: RunDeps, cancel: AbortController): Promise<T | typeof timedOut> {
+  const timer = new AbortController();
   try {
     // A stopped timer rejects after the race is over; that rejection means nothing.
-    return await Promise.race([work, deps.sleep(ms, stop.signal).then((): typeof timedOut => timedOut, (): typeof timedOut => timedOut)]);
+    const result = await Promise.race([work, deps.sleep(ms, timer.signal).then((): typeof timedOut => timedOut, (): typeof timedOut => timedOut)]);
+    if (result === timedOut) cancel.abort();
+    return result;
   } finally {
-    stop.abort();
+    timer.abort();
   }
 }
 

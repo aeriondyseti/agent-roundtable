@@ -19,8 +19,10 @@ const live = (value: string): CheckResult => ({ outcome: 'pass', evidence: [{ ki
 const check = (id: string, run: Check<Session>['run'], extra: Partial<Pick<Check<Session>, 'required' | 'removesFixture'>>): Check<Session> =>
   ({ id, title: id, affects: 'the Claude adapter', nextStep: 'run the pipe probe', required: true, removesFixture: false, run, ...extra });
 /** A launch that registers a folder, a service and one fixture per model, as a real suite does. */
+let launchSignal: AbortSignal = never;
 function suiteOf(checks: Check<Session>[], models: (string | null)[], stopped: string[]): Suite<Session> {
-  return { checks, launch: async (ledger: CleanupLedger) => {
+  return { checks, launch: async (ledger: CleanupLedger, signal: AbortSignal) => {
+    launchSignal = signal;
     for (const label of ['folder', 'service', ...models.map((_m, i) => `fx${i}`)]) {
       const entry = ledger.register('thing', label);
       entry.attach(`${label}-id`);
@@ -57,6 +59,7 @@ test('a working fixture passes, a broken one fails, and an ambiguous result neve
   assert.equal(result.checks[7]!.detail, 'saw [redacted]');
   assert.deepEqual([modelMatches('claude-haiku-5-5', 'haiku'), modelMatches('claude-haikuish-5', 'haiku'), modelMatches('gpt-6-luna', 'gpt-6-luna'), modelMatches(null, 'haiku')], [true, false, true, false]);
   assert.equal(ran.at(-1), 'offline', 'the check that takes a fixture away runs last');
+  assert.equal(launchSignal.aborted, false, 'a launch that succeeded is not told to stop');
   assert.deepEqual(stopped, ['fx1', 'fx0', 'service', 'folder'], 'newest first');
   assert.ok(result.cleanup.every((e) => e.state === 'cleaned'));
 });
