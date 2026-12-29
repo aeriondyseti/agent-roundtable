@@ -60,9 +60,10 @@ export function inboxCell(p: ParticipantState, stale: boolean): Line {
 /**
  * One participant chip: `● name status ctx ▓▓▓▓░░░░░░ 42.0% · model · branch*N`. Colours group by meaning (6.8): the
  * name keeps its conversation colour, context is yellow, model and branch cyan, dirty count magenta. While disconnected
- * everything is greyed "last known" (invariant 3). `bars: false` shows the context as a number only (tight widths).
+ * everything is greyed "last known" (invariant 3). `bars: false` shows the context as a number only (tight widths), and
+ * `context: false` leaves the reading out, for a width where it would be cut.
  */
-export function participantChip(p: ParticipantState, opts: { stale: boolean; project: ProjectView | null; mono: boolean; bars?: boolean; place?: boolean }): Line {
+export function participantChip(p: ParticipantState, opts: { stale: boolean; project: ProjectView | null; mono: boolean; bars?: boolean; place?: boolean; context?: boolean }): Line {
   const live = opts.stale ? { glyph: '◌', color: 'gray' } : stateDot(p);
   const status = activityLabel(p);
   const chip: Line = [
@@ -72,7 +73,7 @@ export function participantChip(p: ParticipantState, opts: { stale: boolean; pro
   ];
   const inbox = inboxCell(p, opts.stale);
   if (inbox.length) chip.push({ text: ' · ', dim: true }, ...inbox);
-  if (!opts.stale) chip.push({ text: ' ' }, ...contextBar(p.usage, { stale: false, bar: opts.bars !== false }));
+  if (!opts.stale && opts.context !== false) chip.push({ text: ' ' }, ...contextBar(p.usage, { stale: false, bar: opts.bars !== false }));
   // 6.7: model and git in compact form (full cwd/worktree/status live in /who). Unknown parts are simply omitted.
   chip.push(...workspaceSegments(p, opts.stale));
   // 014.06: which worktree of the project the agent is in, when the chip doesn't already say it.
@@ -153,7 +154,12 @@ export function participantLines(participants: readonly ParticipantState[], opts
     const withBars = packChips(participants.map((p) => participantChip(p, { ...opts, bars: true, place })), opts.width, opts.maxLines);
     if (withBars.hidden === 0 && !withBars.truncated) return withBars;
     const numeric = packChips(participants.map((p) => participantChip(p, { ...opts, bars: false, place })), opts.width, opts.maxLines);
-    return numeric.hidden < withBars.hidden || (numeric.hidden === withBars.hidden && !numeric.truncated) ? numeric : withBars;
+    const best = numeric.hidden < withBars.hidden || (numeric.hidden === withBars.hidden && !numeric.truncated) ? numeric : withBars;
+    if (!best.truncated) return best;
+    // 017.04: a chip cut at this width can lose the "?" that marks its context reading as stale, and then the number
+    // reads as current. The reading goes before any chip is cut: no reading is honest, a cut one is not.
+    const bare = packChips(participants.map((p) => participantChip(p, { ...opts, place, context: false })), opts.width, opts.maxLines);
+    return bare.hidden <= best.hidden ? bare : best;
   };
   const labelled = pack(true);
   if (labelled.hidden === 0 && !labelled.truncated) return labelled.lines;

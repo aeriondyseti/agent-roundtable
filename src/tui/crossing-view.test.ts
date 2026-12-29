@@ -168,6 +168,22 @@ test('the side panel shows the inbox row even when the agent has a model/branch 
   assert.ok(lines.some((l) => /gpt-5/.test(l)));
 });
 
+test('a narrow chip row drops the context reading before it can cut the stale marker off it', () => {
+  const stale = (context: { usedTokens: number; limitTokens: number | null; percent: number | null }) =>
+    agent('astra', { usage: { source: 'codex-token-count', status: 'stale', observedAt: null, cumulative: null, context }, workspace: { model: 'gpt-5', cwd: null, git: null } as ParticipantState['workspace'] });
+  const row = (p: ParticipantState, width: number) => participantLines([p], { width, stale: false, project: null, mono: false, maxLines: 2 }).map(lineText).join('\n');
+  const percent = stale({ usedTokens: 59, limitTokens: 100, percent: 59 }), tokens = stale({ usedTokens: 12_000, limitTokens: null, percent: null });
+  assert.match(row(percent, 200), /59\.0%.*\?/, 'wide: the stale reading keeps its "?"');
+  for (const [p, width] of [[percent, 34], [tokens, 30]] as const) {
+    const text = row(p, width);
+    assert.match(text, /astra idle · inbox \?/);
+    assert.doesNotMatch(text, /ctx/, `at ${width} a stale reading is left out, never shown without its marker: ${text}`);
+  }
+  for (let width = 12; width <= 70; width++) {
+    for (const p of [percent, tokens]) assert.doesNotMatch(row(p, width), /(59\.0%|12k)(?!.*\?)/, `width ${width}: ${row(p, width)}`);
+  }
+});
+
 test('with every inbox covered the agent grid keeps its pre-M7 spacing', () => {
   const rows = agentGrid([agent('astra', { inbox: inbox(0) }), agent('claude', { inbox: inbox(0) })], { width: 100, stale: false, project: null, maxRows: 6 })!.map(lineText);
   for (const r of rows.filter((x) => /astra|claude/.test(x))) assert.match(r, /idle {2}ctx/, 'no empty inbox column (one GAP only)');
