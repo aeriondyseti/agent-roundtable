@@ -156,7 +156,8 @@ export function createRoomMcpServer(options: RoomMcpOptions): McpServer {
       title: 'Review your inbox',
       description:
         'Messages addressed to you that your snapshot does not cover yet, oldest first, plus a new snapshot token that ' +
-        'covers what it returned. Without a snapshot, review starts after your latest baseline for this agent session ' +
+        'covers what it returned. Keep and pass your latest snapshot to get only what is new. ' +
+        'Without a snapshot, review starts after your latest saved baseline for this agent session ' +
         'in this pairing session, or at the beginning if none exists. If Incomplete, call again with the cursor and ' +
         'snapshot. Use the final snapshot with roundtable_send.\n' +
         'baseline (a reason) instead skips everything addressed to you so far WITHOUT reviewing it, e.g. when joining a ' +

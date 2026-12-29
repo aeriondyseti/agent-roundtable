@@ -185,6 +185,7 @@ test('a cold review uses the last explicit skip across restart, never the displa
     ledger.enqueue(input({ body: 'after restart' }));
     const page = store.review(scope, { limit: 1 });
     assert.equal(page.baseline, undefined);
+    assert.equal(page.savedBaselineCount, 2);
     assert.equal(page.remaining, 1);
     assert.equal(page.items[0]?.kind === 'full_message' && page.items[0].value.message.body, 'after the cutoff');
     assert.equal(store.uncovered(scope, baseline), 2);
@@ -192,6 +193,7 @@ test('a cold review uses the last explicit skip across restart, never the displa
     const next = store.review(scope, { snapshot: page.snapshot, cursor: page.nextCursor! });
     assert.equal(next.items[0]?.kind === 'full_message' && next.items[0].value.message.body, 'after restart');
     assert.equal(next.remaining, 0);
+    assert.equal(next.savedBaselineCount, undefined);
     assert.throws(() => store.review(scope, { snapshot: 'invalid' }), /Invalid inbox snapshot/);
   });
 });

@@ -140,3 +140,9 @@ test('a baseline page distinguishes a send token from the saved inbox baseline',
   assert.match(t, /Without a snapshot, the inbox starts after your latest baseline for this agent session in this pairing session/);
   assert.match(t, /snapshot: snap-1/);
 });
+
+test('a recovered skip is visible even on an empty page and is distinct from a new baseline', () => {
+  const text = inboxPageText(page({ items: [], savedBaselineCount: 2 }));
+  assert.match(text, /saved baseline.*skipped 2 earlier message\(s\) without review/);
+  assert.doesNotMatch(text, /Baseline recorded/);
+});

@@ -46,6 +46,9 @@ const HINT = {
 /** An inbox review page, with the exact call that continues it when it is incomplete. */
 export function inboxPageText(page: InboxReviewPage, surface: Surface = 'mcp'): string {
   const lines: string[] = [];
+  if (page.savedBaselineCount !== undefined) {
+    lines.push(`Using your saved baseline. It skipped ${page.savedBaselineCount} earlier message(s) without review.`);
+  }
   if (page.baseline) {
     const b = page.baseline;
     lines.push(

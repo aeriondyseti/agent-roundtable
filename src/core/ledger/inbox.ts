@@ -155,7 +155,8 @@ export class InboxStore {
     const snapshot=this.issue(scope,state,parent);
     let nextCursor:string|null=null;
     if(remaining){nextCursor=id();this.ledger.putCrossing(nextCursor,scope,'cursor',{snapshot});}
-    return {items,snapshot,hasMore:remaining>0,nextCursor,remaining};
+    return {items,snapshot,hasMore:remaining>0,nextCursor,remaining,
+      ...(cold && parent !== undefined ? { savedBaselineCount: state.exempted.length } : {})};
   }
   private chunks(text:string,chunkBytes:number):string[]{
     const result:string[]=[];let part='',size=0;
