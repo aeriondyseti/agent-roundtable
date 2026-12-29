@@ -202,3 +202,35 @@ test('exit codes and acceptance follow the report, including what was left behin
   assert.match(renderReport(report), /\*\*Not everything was cleaned up\.\*\*\n\n- thread fxa \(t-1\): left, no cleanup was registered for it/);
   assert.equal(toBaseline(report, 'then').acceptedAt, 'then');
 });
+
+test('an interrupted partial launch accounts for resources and keeps credentials and raw frames out of both reports', async () => {
+  const secret = 'fixture-SENSITIVE-value';
+  const resources = new Set<string>();
+  const stop = new AbortController();
+  const suite: Suite<Session> = {
+    checks:[check('wake', async () => live('unused'), {})],
+    launch: async (ledger) => {
+      for (const label of ['folder','service','fxa','proxy']) {
+        const e = ledger.register('created', label);
+        resources.add(label);
+        e.attach(label);
+        e.setCleanup(async () => {
+          resources.delete(label);
+          return {state:'cleaned', detail:'CLAUDE_CODE_MESSAGING_TOKEN=' + secret};
+        });
+      }
+      ledger.register('thread', 'fxb');
+      stop.abort();
+      throw new Error(JSON.stringify({jsonrpc:'2.0', result:secret}));
+    },
+  };
+  const files = new Map<string,string>();
+  const {deps, printed} = command({suite}, files);
+  assert.equal(await requalify(options, deps, stop.signal), 2);
+  assert.equal(resources.size, 0);
+  assert.equal(files.size, 2);
+  assert.equal(files.has(options.baselinePath), false);
+  const text = [...files.values(), ...printed].join(' ');
+  assert.doesNotMatch(text, /fixture-SENSITIVE-value|jsonrpc/);
+  assert.match(text, /fxb .*unknown/);
+});
