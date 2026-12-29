@@ -43,7 +43,7 @@ export function report(r) {
 
   if (r.scenarios.length) {
     out.push('## Done-when scenarios', '', '| Scenario | Result | Evidence |', '|---|---|---|');
-    for (const s of r.scenarios) { const { name, pass, ...ev } = s; out.push(`| ${name} | ${pass ? '✅ pass' : '❌ fail'} | \`${JSON.stringify(ev).replace(/\|/g, '\\|')}\` |`); }
+    for (const s of r.scenarios) { const { name, pass, ...ev } = s; out.push(`| ${name} | ${pass === null ? 'unverified' : pass ? '✅ pass' : '❌ fail'} | \`${JSON.stringify(ev).replace(/\|/g, '\\|')}\` |`); }
     out.push('');
   }
 

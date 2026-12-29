@@ -87,22 +87,30 @@ async function answered(s: Pair, fx: Fixture, message: RoomMessage, signal: Abor
     if (!row || rows.length !== message.to.length || (message.addressing === 'direct' && rows.length !== 1))
       throw new Error('Unexpected recipient or native target');
     if (!['queued', 'submitted', 'replied'].includes(row.state)) throw new Error('Delivery ' + row.state);
-    return row.repliedBy ? row : null;
+    return row.repliedBy && !row.attempts.some((a) => a.outcome === 'in_flight') ? row : null;
   });
   const reply = (await s.client.request('read', {messageId: delivery.repliedBy})).items[0]?.message;
   if (!reply || reply.replyTo !== message.id || reply.id !== delivery.repliedBy) throw new Error('Missing matching reply');
   verified(reply, fx);
+  if (reply.addressing !== 'direct' || reply.to.length !== 1 || reply.to[0] !== message.from.name)
+    throw new Error('Reply was not addressed to its original sender');
   const submitted = delivery.attempts.find((a) => a.outcome === 'submitted');
   if (!submitted?.finishedAt || !submitted.evidence) throw new Error('Missing submission evidence');
+  const proof = submitted.evidence;
+  const receipt = fx.harness === 'codex'
+    ? proof.kind === 'codex-queue' && proof.nativeId?.trim()
+    : proof.kind === 'claude-pipe-write' && Number.isSafeInteger(proof.pid) && proof.pid > 0 && String(proof.pid);
+  if (!receipt) throw new Error('Missing matching native receipt');
   const turn = await observe(s, signal, async () => {
     const t = await fx.turn(message.id);
     return t && t.endedAt !== null ? t : null;
   });
   if (!turn.turnId || !Number.isFinite(turn.startedAt) || !Number.isFinite(turn.endedAt) || turn.endedAt! < turn.startedAt)
     throw new Error('Invalid turn boundaries');
+  if (!(turn.startedAt >= Date.parse(message.createdAt))) throw new Error('Turn predates the message');
   const repliedAt = Date.parse(reply.createdAt);
   if (!(turn.startedAt <= repliedAt && repliedAt <= turn.endedAt!)) throw new Error('Reply outside the observed turn');
-  return { message, delivery, reply, turn, enqueue: Date.parse(submitted.finishedAt) };
+  return { message, delivery, reply, turn, receipt, enqueue: Date.parse(submitted.finishedAt) };
 }
 
 export async function exchange(s: Pair, fx: Fixture, body: string, signal: AbortSignal) {
@@ -112,7 +120,7 @@ export async function exchange(s: Pair, fx: Fixture, body: string, signal: Abort
 
 type Trial = Awaited<ReturnType<typeof exchange>>;
 const fact = (what: string, observedAt: number, value: string): Evidence => ({kind:'simulated', what, observedAt, value});
-const times = (r: Trial) => [fact('enqueue', r.enqueue, r.message.id), fact('turn start', r.turn.startedAt, r.turn.turnId),
+const times = (r: Trial) => [fact('enqueue', r.enqueue, r.message.id + ' receipt ' + r.receipt), fact('turn start', r.turn.startedAt, r.turn.turnId),
   fact('verified reply', Date.parse(r.reply.createdAt), r.reply.id)];
 
 async function wake({session: s, signal}: CheckContext<Pair>) {
@@ -137,6 +145,8 @@ async function relay({session: s, signal}: CheckContext<Pair>) {
   });
   verified(ping, a);
   const ack = await answered(s, b, ping, signal);
+  const routes = (await s.client.request('deliveries', {messageId:ack.reply.id})).deliveries;
+  if (routes.length !== 1 || !target(routes[0]!, a)) throw new Error('Wrong native relay return route');
   return [fact('verified relay', Date.parse(ping.createdAt), ping.id), ...times(ack)];
 }
 
@@ -158,15 +168,16 @@ async function busy({session: s, signal}: CheckContext<Pair>) {
 async function unavailable({session: s, signal, now}: CheckContext<Pair>) {
   const [healthy, victim] = s.fixtures;
   await victim.stop();
-  const msg = await send(s, 'offline test: reply ack', null, signal);
-  const ok = await answered(s, healthy, msg, signal);
+  const msg = await send(s, 'offline target', [victim.name], signal);
   const reason = await observe(s, signal, async () => {
     const rows = (await s.client.request('deliveries', {messageId:msg.id})).deliveries;
     const row = rows.find((d) => target(d, victim));
     if (!row || row.state !== 'queued') throw new Error('Unavailable target did not stay queued');
     return row.waiting === 'offline' || row.waiting === 'rebind_needed' ? row.waiting : null;
   });
-  return [...times(ok), fact('unavailable target', now(), reason)];
+  const observedAt = now();
+  const ok = await exchange(s, healthy, 'healthy target: reply ack', signal);
+  return [...times(ok), fact('unavailable target', observedAt, reason)];
 }
 
 export function sharedChecks(harness: Supported): Check<Pair>[] {

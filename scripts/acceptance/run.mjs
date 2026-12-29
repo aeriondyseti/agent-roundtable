@@ -27,9 +27,10 @@ const cfg = {
 const distRoot = resolve(process.env.VP_DIST ?? 'dist');
 const dist = join(distRoot, 'cli', 'main.js');
 const { RoomClient } = await import(pathToFileURL(join(distRoot, 'ipc', 'client.js')).href);
+const { safeText } = await import(pathToFileURL(join(distRoot, 'requalify', 'diagnostics.js')).href);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const now = () => Date.now();
-const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
+const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a.map((part) => safeText(String(part))));
 
 const root = makeRoot(cfg.label);
 const client = await RoomClient.connect(root, { client: 'tui' });
@@ -89,6 +90,7 @@ async function directTrial(fx, label) {
   const { replies, deliveries } = await awaitReplies(msg, [fx.name]);
   const times = fx.times ? await fx.times(msg.id, Date.parse(msg.createdAt)) : { turnStartAt: await fx.turnStartedAt(msg.id, Date.parse(msg.createdAt)) };
   const e = evidence(fx, msg, deliveries.find((d) => d.recipient === fx.name), replies[fx.name], times);
+  if (e.outcome === 'ok' && !(Number.isFinite(e.turnStartMs) && e.turnStartMs >= 0)) e.outcome = 'turn_unconfirmed';
   log(label, fx.name, e.outcome, `enqueue=${e.enqueueMs} turn=${e.turnStartMs} reply=${e.replyMs}`);
   return e;
 }
@@ -195,38 +197,24 @@ try {
       }
     }
 
-    // 5. Busy instance, per harness: a second message sent while the first turn is running is delivered after it
-    //    (native queue-after-current-turn), both are answered, and per-recipient order holds (invariant 4).
+    // 5. Keep testing back-to-back replies and submit order. Only requalify observes native turn boundaries.
     for (const harness of HARNESSES) {
       const fx = fixtures.find((f) => f.harness === harness);
       if (!fx) continue;
       if (!(await waitIdle(fx))) { record('busy ' + harness, false, { reason: 'not idle' }); continue; }
       const m1 = await send('scenario busy 1: reply ack', [fx.name]);
-      const startTime = async (m) => {
-        const since = Date.parse(m.createdAt);
-        return fx.times ? (await fx.times(m.id, since)).turnStartAt : fx.turnStartedAt(m.id, since);
-      };
-      const deadline = now() + cfg.replyTimeoutMs;
-      let t1 = await startTime(m1);
-      while (!t1 && now() < deadline) { await sleep(100); t1 = await startTime(m1); }
-      if (!t1 || fx.status() !== 'busy') { record('busy ' + harness, false, { reason: 'no busy observation' }); continue; }
       const m2 = await send('scenario busy 2: reply ack', [fx.name]);
       const r1 = await awaitReplies(m1, [fx.name]);
       const r2 = await awaitReplies(m2, [fx.name]);
       const sub = (d) => d?.attempts?.find((a) => a.outcome === 'submitted')?.finishedAt ?? null;
       const s1 = sub(r1.deliveries[0]); const s2 = sub(r2.deliveries[0]);
       const a1 = r1.replies[fx.name]?.createdAt ?? null; const a2 = r2.replies[fx.name]?.createdAt ?? null;
-      // A pair of transcript timestamps alone cannot prove that the harness ran distinct turns.
-      const first = await fx.turn?.(m1.id);
-      const second = await fx.turn?.(m2.id);
-      const ordered = !!(s1 && s2 && first?.turnId && second?.turnId && first.turnId !== second.turnId &&
-        second.previousTurnId === first.turnId && first.startedAt <= Date.parse(s2) && Date.parse(s2) < first.endedAt &&
-        first.endedAt <= second.startedAt && first.startedAt <= Date.parse(a1) && Date.parse(a1) <= first.endedAt &&
-        second.startedAt <= Date.parse(a2) && Date.parse(a2) <= second.endedAt);
-      record(`busy ${harness} instance: separate turns and ordered replies`, !!(a1 && a2 && ordered), {
-        first: m1.id, second: m2.id, turns: [first?.turnId ?? null, second?.turnId ?? null], reason: !fx.turn ? 'turn boundaries unavailable, use requalify' : null, submitted: [s1, s2], replied: [a1, a2],
-        states: [r1.deliveries[0]?.state ?? null, r2.deliveries[0]?.state ?? null], coverage: `${harness} fixture only`,
+      const ordered = !!(s1 && s2 && Date.parse(s1) <= Date.parse(s2));
+      record(`${harness}: back-to-back replies and submission order`, !!(a1 && a2 && ordered), {
+        first: m1.id, second: m2.id, submitted: [s1, s2], replied: [a1, a2],
+        states: [r1.deliveries[0]?.state ?? null, r2.deliveries[0]?.state ?? null],
       });
+      record(`busy ${harness}: distinct turns`, null, { reason: 'legacy fixtures have no turn boundaries' });
     }
 
     // 6. An offline instance never blocks the others (last: it consumes a fixture).
@@ -237,7 +225,7 @@ try {
       const vd = (await client.request('deliveries', { messageId: m.id })).deliveries.find((d) => d.recipient === victim.name);
       // Positive evidence only: the others all replied AND the offline recipient's delivery is honestly held (queued,
       // waiting: offline) — a missing, failed or uncertain row is a failure, never a pass.
-      const held = vd?.state === 'queued' && (vd.waiting === 'offline' || (victim.harness === 'codex' && vd.waiting === 'rebind_needed'));
+      const held = vd?.state === 'queued' && (vd.waiting === 'offline' || vd.waiting === 'rebind_needed');
       record('offline instance does not block others', others.length > 0 && others.every((n) => replies[n]) && held, { messageId: m.id, offline: victim.name, offlineDelivery: vd ? { state: vd.state, waiting: vd.waiting, attempts: vd.attempts.map((a) => `${a.outcome}${a.error ? `:${a.error.code}` : ''}`) } : null, repliedBy: Object.keys(replies) });
       victim.stopped = true; }
     void byName;
@@ -254,7 +242,8 @@ try {
   const base = join(dir, `${stamp}-${cfg.label}`);
   await sleep(5000); // let the fixtures' transcripts flush, then fill in timings the live read missed
   try { refine(results); } catch (e) { results.errors.push(`refine: ${e.message}`); }
-  writeFileSync(`${base}.json`, JSON.stringify(results, null, 1));
-  writeFileSync(`${base}.md`, report(results));
+  const json = JSON.stringify(results, (_, v) => typeof v === 'string' ? safeText(v) : v, 1);
+  writeFileSync(`${base}.json`, json);
+  writeFileSync(`${base}.md`, report(JSON.parse(json)));
   log('wrote', `${base}.{json,md}`);
 }

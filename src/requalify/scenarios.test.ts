@@ -4,14 +4,14 @@ import { sharedChecks } from './scenarios.js';
 import { judge } from './runner.js';
 
 type Pair = Parameters<ReturnType<typeof sharedChecks>[number]['run']>[0]['session'];
-type Fault = 'none' | 'late' | 'combined' | 'wrong target' | 'bad identity' | 'unknown' | 'missing receipt' | 'uncertain' | 'late reply' | 'gap' | 'stale' | 'simulated';
+type Fault = 'none' | 'late' | 'combined' | 'wrong target' | 'bad identity' | 'unknown' | 'missing receipt' | 'uncertain' | 'late reply' | 'gap' | 'stale' | 'simulated' | 'preexisting' | 'misdirected' | 'early' | 'wrong receipt';
 const iso = (ms: number) => new Date(ms).toISOString();
 
 function script(harness: 'codex' | 'claude', fault: Fault) {
   const interrupt = new AbortController();
   const sessions = ['a','b'];
   const sent: string[] = [];
-  let stopped = false;
+  let stopped = false; let early = true;
   const source = {codex:'codex-mcp-meta', claude:'claude-mcp-registry'}[harness];
   const fixture = (name: string) => ({
     name, kind:fault === 'simulated' ? 'simulated' : 'live', sessionId:name + '-id', model:'mock', harness,
@@ -35,22 +35,29 @@ function script(harness: 'codex' | 'claude', fault: Fault) {
       case 'send': {
         const label = p.body.startsWith('wake') ? 'wake ' + p.to![0] : p.body.split(':')[0]!;
         sent.push(label);
-        return {message:{id:label, seq:1, to:p.to ?? sessions, addressing:p.to ? 'direct' : 'broadcast'}};
+        return {message:{id:label, seq:1, createdAt:iso(fault === 'preexisting' ? 3 : 0), from:{name:'human'}, to:p.to ?? sessions, addressing:p.to ? 'direct' : 'broadcast'}};
       }
       case 'read': {
         if (!id) return {items:[{message:{id:'ping', createdAt:iso(1), from:from('a'), body:'ping', to:['b'], addressing:'direct'}}]};
         const replyTo = id.slice(1);
         const second = replyTo === 'busy 2';
         return {items:[{message:{id, from:from(replyTo === 'ping' || replyTo === 'wake b' ? 'b' : 'a'),
-          replyTo, seq:second ? 4 : 3, createdAt:iso(second || fault === 'late reply' ? 15 : 6)}}]};
+          replyTo, to:[replyTo === 'ping' && fault !== 'misdirected' ? 'a' : 'human'], addressing:'direct', seq:second ? 4 : 3, createdAt:iso(second || fault === 'late reply' ? 15 : 6)}}]};
       }
       case 'deliveries': {
         const target = (name:string) => ({recipient:name, target:{harness, sessionId:fault === 'wrong target' ? 'other' : name + '-id'}});
+        if (id === '!ping') return {deliveries:[target('a')]};
+        if (stopped && id === 'offline target') return {deliveries:[{...target('b'), state:fault === 'uncertain' ? 'uncertain' : 'queued',
+          waiting:harness === 'codex' ? 'rebind_needed' : 'offline'}]};
+        if (fault === 'early' && early) {
+          early = false;
+          return {deliveries:[{...target(to),state:'replied',repliedBy:'!' + id,attempts:[{outcome:'in_flight'}]}]};
+        }
         const finishedAt = iso(id === 'busy 2' ? fault === 'late' ? 11 : 5 : 1);
         const row = {...target(to), state:'replied', repliedBy:'!' + id, attempts:[{outcome:'submitted',finishedAt,
-          evidence:fault === 'missing receipt' ? null : {kind:'codex-queue', nativeId:'q'}}]};
-        return {deliveries: stopped ? [row,{...target('b'), state:fault === 'uncertain' ? 'uncertain' : 'queued',
-          waiting:harness === 'codex' ? 'rebind_needed' : 'offline'}] : [row]};
+          evidence:fault === 'missing receipt' ? null : harness === 'claude' && fault !== 'wrong receipt'
+            ? {kind:'claude-pipe-write', pid:45} : {kind:'codex-queue', nativeId:'q'}}]};
+        return {deliveries:[row]};
       }
       default: throw new Error('unexpected request ' + method);
     }
@@ -86,5 +93,9 @@ test('missing idle, ambiguous identity, misrouting, false busy evidence and unce
   await assert.rejects(script('claude','wrong target').run('wake'), /recipient/);
   await assert.rejects(script('claude','bad identity').run('relay'), /verified/);
   await assert.rejects(script('codex','missing receipt').run('wake'), /submission/);
+  assert.equal((await script('codex','early').run('wake')).outcome,'pass');
+  await assert.rejects(script('claude','wrong receipt').run('wake'), /native receipt/);
+  await assert.rejects(script('codex','preexisting').run('wake'), /predates/);
+  await assert.rejects(script('codex','misdirected').run('relay'), /addressed/);
   await assert.rejects(script('codex','uncertain').run('unavailable'), /queued/);
 });

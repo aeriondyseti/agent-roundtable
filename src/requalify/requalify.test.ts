@@ -1,3 +1,4 @@
+import { safeText } from './diagnostics.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_CONFIG } from '../core/config.js';
@@ -213,6 +214,8 @@ test('exit codes and acceptance follow the report, including what was left behin
 
 test('an interrupted partial launch accounts for resources and keeps credentials and raw frames out of both reports', async () => {
   const secret = 'fixture-SENSITIVE-value';
+  for (const text of ['--token ' + secret, 'passwd=' + secret, JSON.stringify(JSON.stringify({token:secret})),
+    JSON.stringify({code:-1, message:'failed', data:{session_key:secret}})]) assert.equal(safeText(text), '[redacted]');
   const resources = new Set<string>();
   const stop = new AbortController();
   const suite: Suite<Session> = {

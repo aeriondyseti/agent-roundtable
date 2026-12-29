@@ -36,6 +36,9 @@ export async function scratch(ledger: CleanupLedger, signal: AbortSignal) {
   service.attach(String(child.pid));
   let client: RoomClient | undefined;
   service.setCleanup(async () => {
+    // Reserve half the cleanup budget to verify exit after a stalled graceful shutdown.
+    const kill = setTimeout(() => { if (running) child.kill(); }, config.requalifyCleanupTimeoutMs / 2);
+    void closed.then(() => clearTimeout(kill));
     try {
       if (running && client) await client.request('shutdown', { caller: { kind: 'human' } });
     } catch {
