@@ -221,7 +221,7 @@ export class Ledger {
   }
 
   /** Persisted opaque capabilities and audit entries. Scope is a native binding,
-   * never a mutable display name. Records are immutable once issued, and count
+   * never a mutable display name. Issued tokens and audits are immutable. Internal pointers can change. All count
    * only in the pairing session that issued them.
    */
   putCrossing(id: string, scope: string, kind: string, value: unknown): void {

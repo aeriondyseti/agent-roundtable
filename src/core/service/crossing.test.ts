@@ -66,3 +66,30 @@ test('service rejects over-budget urgent reasons before recording any message',a
  await assert.rejects(call(room,'guarded_send',{caller:agent(a),to:['b'],body:'urgent',urgent:{reason:'x'.repeat(loadConfig().urgentReasonMaxChars+1)}}),{code:'bad_request'});
  assert.equal(room.ledger.list(0,10).items.length,0);
 });
+
+test('a baseline follows a rename but never grants another binding or a tokenless send coverage', async t => {
+  const room = await fixture(t);
+  const caller = agent(a);
+  await call(room, 'send', { caller: { kind: 'human' }, to: ['a'], body: 'before baseline' });
+  const original = await call(room, 'inbox', { caller, baseline: { reason: 'skip old history' } });
+  await call(room, 'rename', { caller, newName: 'renamed' });
+  assert.deepEqual((await call(room, 'inbox', { caller })).items, []);
+  const missing = await call(room, 'guarded_send', { caller, to: ['human'], body: 'no token' });
+  assert.equal(missing.status, 'not_sent');
+  if (missing.status !== 'not_sent') return;
+  assert.equal(missing.reason, 'snapshot_required');
+  assert.deepEqual(missing.inbox.items, []);
+  await call(room, 'send', { caller: { kind: 'human' }, to: ['renamed'], body: 'new directive' });
+  const stale = await call(room, 'guarded_send', { caller, to: ['human'], body: 'old view', snapshot: original.snapshot });
+  assert.equal(stale.status, 'not_sent');
+  if (stale.status !== 'not_sent') return;
+  assert.equal(stale.inbox.items.length, 1);
+
+  const replacement = '00000000-0000-4000-8000-000000000003';
+  await call(room, 'join', { name: 'renamed', native: { harness: 'codex', sessionId: replacement, source: 'codex-env' },
+    expectedPrevious: { harness: 'codex', sessionId: a } });
+  const next = agent(replacement);
+  await assert.rejects(call(room, 'inbox', { caller: next, snapshot: original.snapshot }), /Invalid inbox snapshot/);
+  const page = await call(room, 'inbox', { caller: next });
+  assert.deepEqual(room.inbox.snapshot('codex:' + replacement, page.snapshot)?.exempted, []);
+});

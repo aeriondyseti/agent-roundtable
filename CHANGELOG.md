@@ -18,6 +18,8 @@ scheme is semver; versions follow semver from the next release.
   compact chips. Before, it showed nothing, the same as for a covered inbox. A covered inbox still shows nothing. An
   agent's state is unknown until the room has an inbox snapshot for it. At a width where a compact chip would be cut, the
   chip now leaves the context reading out, so a stale reading never loses its `?` (017.04).
+- If an agent loses its inbox token, opening the inbox starts after its latest explicit baseline for the same
+  native session and pairing session (017.01). A baseline from before the upgrade may still require its original token.
 
 ## [2.1.0] - 2026-12-28
 
