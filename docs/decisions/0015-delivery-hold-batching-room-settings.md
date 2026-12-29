@@ -28,8 +28,8 @@ in environment variables only was rejected because they aren't editable settings
 - **Batching:** consecutive held messages from the same sender (native scope, `from`, authority) to the same
   recipient binding form a burst. Each joining message extends the deadline, capped at `batchMaxHoldMs` (default
   2000 ms) from the burst's first message. A burst goes as ONE native envelope (`buildBatchEnvelope`) with one
-  authority header, each message whole under a tagged part line, and the token covering exactly the included
-  messages. Claim and settlement are atomic per batch.
+  authority header, each message whole under a tagged part line, and the token covering the included messages
+  plus prior confirmed coverage for the same native binding and pairing session. Claim and settlement are atomic per batch.
 - **No mixing senders:** batches never mix senders, because the first-line header is the recipient's only trusted
   authority marker.
 - **Settings:** `.room/settings.json` (versioned, locked atomic writes, unknown keys preserved) is read live and <!-- docs-check-ignore -->
@@ -47,3 +47,7 @@ The old log gave this record no status line or author; it is converted as accept
 progress notes name Astra (core) and Claude (envelope text, `/settings`, docs) as 7.6's owners.
 
 Decision-makers, as first recorded: Kevin, Astra, Claude.
+
+## Changes
+
+- 2026-12-29: Kevin approved carrying prior confirmed inbox coverage for the same binding and pairing session in a batch token.

@@ -57,6 +57,7 @@ For unattended operation, approve the room tools through the harness's permissio
 | Shift+drag | The terminal's own selection, anywhere on the screen (the key can differ by terminal) |
 | Mouse wheel | Scroll the conversation or the open overlay |
 | Agent rows | In a project with several worktrees, each agent's row says which one it works in (`in <folder>`, after `detached` or `outside` where that applies), `project folder` for the project's top folder or a scratch folder in it, `outside the project`, or `worktree ?` when the room can't tell. In the top bar a folder named like the branch shown is not repeated. An ordinary checkout with one worktree shows no label. `/who` has the full path |
+| Inbox marker | An agent's row shows `N not covered` when messages addressed to it are outside its latest inbox snapshot, and a dim `inbox ?` when the agent is online and the room doesn't know its inbox state. A covered inbox shows nothing |
 | `/who` | Show participants, observed status, usage freshness and the context size at which each agent compacts |
 | `/where` | Show where the room is: its root, the folder the TUI was started in, the project's worktrees with their branches, and the room's data. The same as `roundtable where` |
 | `/settings` | Edit the room's settings: the delivery hold, batching and the compaction warning |

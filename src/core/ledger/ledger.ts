@@ -1,5 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync } from 'node:fs';
+import { closeSync, fsyncSync, mkdirSync, openSync, readSync, renameSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { legacyReview } from './inbox.js';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type { Delivery, DeliveryAttempt, MessageWithDeliveries, ParticipantRegistration, ParticipantState, RoomMessage, RoomState, Sender, TargetSnapshot, WaitingReason } from '../../contracts/domain.js';
@@ -37,7 +39,13 @@ export interface SessionEndIntent { session:string; requestedAt:string; agents:s
 interface MessageRow { seq: number; id: string; payload: string; fingerprint: string }
 interface DeliveryRow { payload: string }
 
-const SCHEMA_VERSION = 3;
+function upgradeError(context: string, cause: unknown): RoomError {
+  const detail = cause instanceof Error ? cause.message : String(cause);
+  return new RoomError(cause instanceof RoomError ? cause.code : 'internal', `${context} ${detail}`,
+    cause instanceof RoomError ? cause.hint : undefined);
+}
+
+const SCHEMA_VERSION = 4;
 /** The open pairing session's id. At most one session is open; none is when the room is closed, and then nothing matches. */
 const CURRENT = '(SELECT id FROM pairing_sessions WHERE ended_at IS NULL)';
 /** Binds a session's id, or SQL NULL for the open one. Only reading history names another session. */
@@ -73,46 +81,121 @@ export class Ledger {
       const version = this.db.prepare('PRAGMA user_version').get() as { user_version: number };
       if (version.user_version > SCHEMA_VERSION) throw new RoomError('unsupported_version', 'Room database was created by a newer version.');
       this.db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;');
-      if(version.user_version===1){
-        this.db.exec(`BEGIN IMMEDIATE;
-          CREATE TABLE deliveries_v2 (
-            message_id TEXT NOT NULL REFERENCES messages(id), recipient TEXT NOT NULL,
-            state TEXT NOT NULL CHECK(state IN ('queued','submitted','replied','failed','uncertain','withdrawn')),
-            held INTEGER NOT NULL CHECK(held IN (0,1)), payload TEXT NOT NULL, PRIMARY KEY(message_id,recipient));
-          INSERT INTO deliveries_v2 SELECT * FROM deliveries;
-          DROP TABLE deliveries;
-          ALTER TABLE deliveries_v2 RENAME TO deliveries;
-          PRAGMA user_version=2;
-          COMMIT;`);
+      // Older upgrades rebuild referenced tables. SQLite only allows this switch outside a transaction.
+      const rebuild = version.user_version < 3 && this.hasTable('messages');
+      if (rebuild) this.db.exec('PRAGMA foreign_keys = OFF');
+      this.transaction(() => {
+        const locked = this.db.prepare('PRAGMA user_version').get()!.user_version;
+        if (locked !== version.user_version) throw new RoomError('invalid_state', 'The ledger changed during startup. Retry.');
+        const upgrade = version.user_version < SCHEMA_VERSION && this.hasTable('messages');
+        const backup = upgrade ? this.backupBeforeUpgrade(version.user_version) : null;
+        try {
+          this.initialize(version.user_version);
+          if (upgrade) {
+            // Keep old tokens usable, but never promote an unconfirmed envelope to review.
+            this.db.exec(`INSERT INTO inbox_reviews(pairing_session,scope,snapshot)
+              SELECT c.pairing_session,d.scope,d.snapshot FROM crossing_display d
+              JOIN crossing_records c ON c.id=d.snapshot AND c.scope=d.scope AND c.kind='snapshot'
+              WHERE c.pairing_session=${CURRENT}`);
+            const rows = this.db.prepare(`SELECT scope,snapshot FROM inbox_reviews WHERE pairing_session=${CURRENT}`).all();
+            for (const row of rows) {
+              if (typeof row.scope !== 'string' || typeof row.snapshot !== 'string') throw new Error('Invalid review entry.');
+              const seed = legacyReview(this, row.scope, row.snapshot);
+              if (seed !== row.snapshot) {
+                this.setReviewedToken(row.scope, seed);
+                this.db.prepare('UPDATE crossing_display SET snapshot=? WHERE scope=?').run(seed, row.scope);
+              }
+            }
+            if (this.db.prepare('PRAGMA foreign_key_check').get()) throw new Error('Invalid ledger references.');
+          }
+        } catch (error) {
+          if (!backup) throw error;
+          throw upgradeError(`Ledger upgrade failed. The pre-upgrade backup is at ${backup}.`, error);
+        }
+      });
+      if (rebuild) this.db.exec('PRAGMA foreign_keys = ON');
+    } catch (error) { this.db.close(); throw error; }
+  }
+
+  // The writer holds BEGIN IMMEDIATE. A separate reader sees every committed page, including the WAL.
+  private backupBeforeUpgrade(version: number): string {
+    const dir = path.join(path.dirname(this.file), 'backups');
+    const pending = path.join(dir, `room-v${version}-${randomUUID()}.partial`);
+    try {
+      mkdirSync(dir, { recursive: true });
+      const reader = new DatabaseSync(this.file, { readOnly: true });
+      try { reader.prepare('VACUUM INTO ?').run(pending); } finally { reader.close(); }
+      const copy = new DatabaseSync(pending, { readOnly: true });
+      try {
+        if (copy.prepare('PRAGMA quick_check').get()?.quick_check !== 'ok' ||
+            copy.prepare('PRAGMA user_version').get()?.user_version !== version)
+          throw new Error('The ledger backup could not be verified.');
+      } finally { copy.close(); }
+      const fd = openSync(pending, 'r+');
+      // An unchanged ledger must not leave another full copy on each automatic startup retry.
+      const digest = createHash('sha256');
+      try {
+        fsyncSync(fd);
+        const block = Buffer.alloc(64 * 1024);
+        for (;;) {
+          const bytes = readSync(fd, block);
+          if (!bytes) break;
+          digest.update(block.subarray(0, bytes));
+        }
+      } finally { closeSync(fd); }
+      const backup = path.join(dir, `room-v${version}-${digest.digest('hex')}.db`);
+      renameSync(pending, backup);
+      return backup;
+    } catch (error) {
+      try { rmSync(pending, { force: true }); } catch (cleanup) {
+        throw upgradeError(`Could not remove unfinished backup ${pending}. ${String(cleanup)}. Could not back up ledger.`, error);
       }
-      if(version.user_version<3&&this.hasTable('messages')&&!this.hasColumn('messages','pairing_session'))this.upgradeToPairingSessions();
+      throw upgradeError(`Could not back up the ledger in ${dir}. Upgrade cancelled.`, error);
+    }
+  }
+
+  private initialize(version: number): void {
+    if(version===1){
       this.db.exec(`
-        ${SESSIONS_TABLE}
-        ${messagesTable('messages')}
-        CREATE INDEX IF NOT EXISTS message_session ON messages(pairing_session);
-        CREATE TABLE IF NOT EXISTS deliveries (
+        CREATE TABLE deliveries_v2 (
           message_id TEXT NOT NULL REFERENCES messages(id), recipient TEXT NOT NULL,
           state TEXT NOT NULL CHECK(state IN ('queued','submitted','replied','failed','uncertain','withdrawn')),
-          held INTEGER NOT NULL CHECK(held IN (0,1)), payload TEXT NOT NULL,
-          PRIMARY KEY(message_id, recipient)
-        );
-        CREATE INDEX IF NOT EXISTS delivery_order ON deliveries(recipient,state);
-        CREATE TABLE IF NOT EXISTS participants (name TEXT PRIMARY KEY, payload TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS participant_aliases (old_name TEXT PRIMARY KEY, native_scope TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS kick_proposals (id TEXT PRIMARY KEY, target_scope TEXT NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL);
-        CREATE UNIQUE INDEX IF NOT EXISTS kick_open_target ON kick_proposals(target_scope) WHERE status='open';
-        CREATE TABLE IF NOT EXISTS human_kick_intents (id TEXT PRIMARY KEY, payload TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS session_ends (session TEXT PRIMARY KEY REFERENCES pairing_sessions(id), intent TEXT NOT NULL, outcome TEXT);
-        CREATE TABLE IF NOT EXISTS usage_cursors (name TEXT PRIMARY KEY, payload TEXT NOT NULL);
-        ${crossingTable('crossing_records')}
-        CREATE TABLE IF NOT EXISTS crossing_display (scope TEXT PRIMARY KEY, snapshot TEXT NOT NULL, checked_at TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS room_state (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL);
-        INSERT OR IGNORE INTO room_state VALUES(1,'{"paused":false,"pausedAt":null,"stopRequestId":null}');
-        PRAGMA user_version = ${SCHEMA_VERSION};
-      `);
-      // Only a ledger that never had a session gets its first one here. A room whose last session ended stays closed.
-      this.transaction(()=>{if(!this.db.prepare('SELECT 1 FROM pairing_sessions LIMIT 1').get())this.insertSession(new Date().toISOString());});
-    } catch (error) { this.db.close(); throw error; }
+          held INTEGER NOT NULL CHECK(held IN (0,1)), payload TEXT NOT NULL, PRIMARY KEY(message_id,recipient));
+        INSERT INTO deliveries_v2 SELECT * FROM deliveries;
+        DROP TABLE deliveries;
+        ALTER TABLE deliveries_v2 RENAME TO deliveries;`);
+    }
+    if(version<3&&this.hasTable('messages')&&!this.hasColumn('messages','pairing_session'))this.upgradeToPairingSessions();
+    this.db.exec(`
+      ${SESSIONS_TABLE}
+      ${messagesTable('messages')}
+      CREATE INDEX IF NOT EXISTS message_session ON messages(pairing_session);
+      CREATE TABLE IF NOT EXISTS deliveries (
+        message_id TEXT NOT NULL REFERENCES messages(id), recipient TEXT NOT NULL,
+        state TEXT NOT NULL CHECK(state IN ('queued','submitted','replied','failed','uncertain','withdrawn')),
+        held INTEGER NOT NULL CHECK(held IN (0,1)), payload TEXT NOT NULL,
+        PRIMARY KEY(message_id, recipient)
+      );
+      CREATE INDEX IF NOT EXISTS delivery_order ON deliveries(recipient,state);
+      CREATE TABLE IF NOT EXISTS participants (name TEXT PRIMARY KEY, payload TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS participant_aliases (old_name TEXT PRIMARY KEY, native_scope TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS kick_proposals (id TEXT PRIMARY KEY, target_scope TEXT NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL);
+      CREATE UNIQUE INDEX IF NOT EXISTS kick_open_target ON kick_proposals(target_scope) WHERE status='open';
+      CREATE TABLE IF NOT EXISTS human_kick_intents (id TEXT PRIMARY KEY, payload TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS session_ends (session TEXT PRIMARY KEY REFERENCES pairing_sessions(id), intent TEXT NOT NULL, outcome TEXT);
+      CREATE TABLE IF NOT EXISTS usage_cursors (name TEXT PRIMARY KEY, payload TEXT NOT NULL);
+      ${crossingTable('crossing_records')}
+      CREATE TABLE IF NOT EXISTS crossing_display (scope TEXT PRIMARY KEY, snapshot TEXT NOT NULL, checked_at TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS inbox_reviews (
+        pairing_session TEXT NOT NULL REFERENCES pairing_sessions(id), scope TEXT NOT NULL,
+        snapshot TEXT NOT NULL, PRIMARY KEY(pairing_session,scope)
+      );
+      CREATE TABLE IF NOT EXISTS room_state (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL);
+      INSERT OR IGNORE INTO room_state VALUES(1,'{"paused":false,"pausedAt":null,"stopRequestId":null}');
+      PRAGMA user_version = ${SCHEMA_VERSION};
+    `);
+    // Only a ledger that never had a session gets its first one here. A room whose last session ended stays closed.
+    if(!this.db.prepare('SELECT 1 FROM pairing_sessions LIMIT 1').get())this.insertSession(new Date().toISOString());
   }
   close(): void { this.db.close(); }
   private hasTable(name: string): boolean { return this.db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(name) !== undefined; }
@@ -124,31 +207,24 @@ export class Ledger {
    * its old dedup constraint can't be altered in place. One transaction: an interrupted upgrade leaves version 2 as it was.
    */
   private upgradeToPairingSessions(): void {
-    // Dropping the old table must not touch the deliveries that refer to it. SQLite ignores this pragma inside a transaction.
-    this.db.exec('PRAGMA foreign_keys = OFF');
-    try {
-      this.transaction(() => {
-        const messages = this.count('messages');
-        this.db.exec(SESSIONS_TABLE);
-        const first = this.db.prepare("SELECT json_extract(payload,'$.createdAt') AS at FROM messages ORDER BY seq LIMIT 1").get() as {at: string}|undefined;
-        const session = this.insertSession(first?.at ?? new Date().toISOString());
-        this.db.exec(messagesTable('messages_v3'));
-        this.db.prepare('INSERT INTO messages_v3(seq,id,pairing_session,sender_scope,client_key,fingerprint,payload) SELECT seq,id,?,sender_scope,client_key,fingerprint,payload FROM messages ORDER BY seq').run(session.id);
-        if (this.count('messages_v3') !== messages) throw new RoomError('internal', 'The room database upgrade would lose messages; nothing was changed.');
-        // Order numbers continue from the old table's own counter, not only from its highest surviving row.
-        this.db.exec(`
-          DELETE FROM sqlite_sequence WHERE name='messages_v3';
-          INSERT INTO sqlite_sequence(name,seq) SELECT 'messages_v3',seq FROM sqlite_sequence WHERE name='messages';
-          DROP TABLE messages;
-          ALTER TABLE messages_v3 RENAME TO messages;`);
-        if (this.hasTable('crossing_records')) {
-          this.db.exec(crossingTable('crossing_records_v3'));
-          this.db.prepare('INSERT INTO crossing_records_v3(id,pairing_session,scope,kind,payload) SELECT id,?,scope,kind,payload FROM crossing_records').run(session.id);
-          this.db.exec('DROP TABLE crossing_records; ALTER TABLE crossing_records_v3 RENAME TO crossing_records;');
-        }
-        this.db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
-      });
-    } finally { this.db.exec('PRAGMA foreign_keys = ON'); }
+    const messages = this.count('messages');
+    this.db.exec(SESSIONS_TABLE);
+    const first = this.db.prepare("SELECT json_extract(payload,'$.createdAt') AS at FROM messages ORDER BY seq LIMIT 1").get() as {at: string}|undefined;
+    const session = this.insertSession(first?.at ?? new Date().toISOString());
+    this.db.exec(messagesTable('messages_v3'));
+    this.db.prepare('INSERT INTO messages_v3(seq,id,pairing_session,sender_scope,client_key,fingerprint,payload) SELECT seq,id,?,sender_scope,client_key,fingerprint,payload FROM messages ORDER BY seq').run(session.id);
+    if (this.count('messages_v3') !== messages) throw new RoomError('internal', 'The room database upgrade would lose messages; nothing was changed.');
+    // Order numbers continue from the old table's own counter, not only from its highest surviving row.
+    this.db.exec(`
+      DELETE FROM sqlite_sequence WHERE name='messages_v3';
+      INSERT INTO sqlite_sequence(name,seq) SELECT 'messages_v3',seq FROM sqlite_sequence WHERE name='messages';
+      DROP TABLE messages;
+      ALTER TABLE messages_v3 RENAME TO messages;`);
+    if (this.hasTable('crossing_records')) {
+      this.db.exec(crossingTable('crossing_records_v3'));
+      this.db.prepare('INSERT INTO crossing_records_v3(id,pairing_session,scope,kind,payload) SELECT id,?,scope,kind,payload FROM crossing_records').run(session.id);
+      this.db.exec('DROP TABLE crossing_records; ALTER TABLE crossing_records_v3 RENAME TO crossing_records;');
+    }
   }
   private insertSession(startedAt: string): PairingSession {
     const id = `ps-${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`;
@@ -203,7 +279,7 @@ export class Ledger {
         value.state = 'withdrawn'; value.withdrawnAt = new Date().toISOString(); value.withdrawalCause = 'session_end';
       }));
       const farewells = intent.farewellId === null ? [] : this.deliveries(intent.farewellId).map(d => ({ name: d.recipient, state: d.state }));
-      this.db.exec('DELETE FROM participants; DELETE FROM participant_aliases; DELETE FROM crossing_records; DELETE FROM crossing_display;');
+      this.db.exec('DELETE FROM participants; DELETE FROM participant_aliases; DELETE FROM crossing_records; DELETE FROM crossing_display; DELETE FROM inbox_reviews;');
       this.clearKicks();
       this.db.prepare(`DELETE FROM usage_cursors WHERE name NOT IN (${keepCursors.map(() => '?').join(',')})`).run(...keepCursors);
       this.setRoomState({ paused: false, pausedAt: null, stopRequestId: null });
@@ -221,7 +297,7 @@ export class Ledger {
   }
 
   /** Persisted opaque capabilities and audit entries. Scope is a native binding,
-   * never a mutable display name. Records are immutable once issued, and count
+   * never a mutable display name. Issued tokens and audits are immutable. Internal pointers can change. All count
    * only in the pairing session that issued them.
    */
   putCrossing(id: string, scope: string, kind: string, value: unknown): void {
@@ -239,6 +315,16 @@ export class Ledger {
     const rows=this.db.prepare(`SELECT DISTINCT m.id,m.seq FROM messages m JOIN deliveries d ON d.message_id=m.id
       WHERE ${IN_CURRENT} AND json_extract(d.payload,'$.target.harness') || ':' || json_extract(d.payload,'$.target.sessionId') = ? AND m.sender_scope<>? AND d.state<>'withdrawn' ORDER BY m.seq`).all(scope,scope) as {id:string;seq:number}[];
     return rows.map(row=>this.read(row.id));
+  }
+  reviewedToken(scope: string): string | undefined {
+    const row = this.db.prepare(`SELECT snapshot FROM inbox_reviews WHERE pairing_session=${CURRENT} AND scope=?`).get(scope);
+    if (!row) return undefined;
+    if (typeof row.snapshot !== 'string') throw new RoomError('invalid_state', 'Invalid inbox review pointer.');
+    return row.snapshot;
+  }
+  setReviewedToken(scope: string, token: string): void {
+    this.db.prepare(`INSERT INTO inbox_reviews(pairing_session,scope,snapshot) VALUES(?,?,?)
+      ON CONFLICT(pairing_session,scope) DO UPDATE SET snapshot=excluded.snapshot`).run(this.requireSession().id, scope, token);
   }
   setInboxDisplay(scope:string,snapshot:string):void {
     this.db.prepare('INSERT INTO crossing_display(scope,snapshot,checked_at) VALUES(?,?,?) ON CONFLICT(scope) DO UPDATE SET snapshot=excluded.snapshot,checked_at=excluded.checked_at').run(scope,snapshot,new Date().toISOString());

@@ -12,6 +12,22 @@ scheme is semver; versions follow semver from the next release.
 
 ## [Unreleased]
 
+### Changed
+
+- A reply sent with a delivery's own token is no longer refused over messages the agent already reviewed. The token
+  now covers that delivery and the agent's confirmed review: inbox pages returned to it, skips it asked for, and tokens
+  of ordinary sends that went through (an urgent send confirms nothing). A message that arrived since, and one never reviewed, still stop the reply and are named.
+  The envelope's `snapshot:` line says so. Copies of the room skill in other repos keep the old wording until they are
+  copied again; agents that follow it still work (017.03).
+- The room keeps confirmed inbox coverage across pages and successful guarded sends, even when an agent uses
+  an older snapshot. Upgrading the ledger backs it up first. If either step fails, startup stops (017.02).
+- The top bar shows a dim `inbox ?` for an online agent whose inbox state the room doesn't know, in the grid and in the
+  compact chips. Before, it showed nothing, the same as for a covered inbox. A covered inbox still shows nothing. An
+  agent's state is unknown until the room has an inbox snapshot for it. At a width where a compact chip would be cut, the
+  chip now leaves the context reading out, so a stale reading never loses its `?` (017.04).
+- If an agent loses its inbox token, opening the inbox starts after its latest explicit baseline for the same
+  native session and pairing session (017.01). A baseline from before the upgrade may still require its original token.
+
 ## [2.1.0] - 2026-12-28
 
 ### Added

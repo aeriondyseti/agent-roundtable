@@ -277,6 +277,9 @@ export class RoomService {
           const result=this.ledger.enqueue({sender:caller.sender,senderScope:caller.scope,crossing:{...crossing,compacting:refused.length?refused.map(t=>t.name):null},body,requestedRecipients:broadcast?null:requested,
             recipients:targets.filter(t=>!refused.includes(t)).map(t=>away.includes(t)?{...t,waiting:'compacting' as const}:t),addressing:broadcast?'broadcast':'direct',replyTo:optionalText(p.replyTo,'replyTo'),
             clientMessageId:optionalText(p.clientMessageId,'clientMessageId'),holdMs:this.options.sendHoldMs??deliverySettings.deliveryHoldMs,batchHeld:deliverySettings.batchHeld,batchMaxHoldMs:Math.max(deliverySettings.batchMaxHoldMs,this.options.sendHoldMs??0),held:this.ledger.roomState().paused});
+          if (!result.deduplicated && guarded && caller.sender.kind === 'agent' && !urgent && snapshot !== undefined) {
+            this.inbox.confirm(caller.scope, snapshot, 'send');
+          }
           let replyDelivery=null;
           if(!result.deduplicated&&result.message.replyTo&&caller.sender.kind==='agent'){
             const prior=this.ledger.deliveries(result.message.replyTo).find(d=>d.recipient===caller.sender.name&&`${d.target.harness}:${d.target.sessionId}`===caller.scope);

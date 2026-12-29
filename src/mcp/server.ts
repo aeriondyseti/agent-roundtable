@@ -88,7 +88,10 @@ export function createRoomMcpServer(options: RoomMcpOptions): McpServer {
         'Crossing guard: pass snapshot, the token from your latest roundtable_inbox result or from the delivery you are ' +
         'answering. If anything addressed to you is not covered by it, the message is NOT sent: the result shows what ' +
         'you missed plus a fresh snapshot. Read it, revise if needed, and send again with that snapshot and ' +
-        'revises_attempt_id. Keep your latest snapshot for the next send.\n' +
+        'revises_attempt_id. Keep your latest snapshot for the next send. A delivery\'s own token covers that delivery ' +
+        'and what you had already reviewed (inbox pages returned to you, skips you asked for, tokens of ordinary sends ' +
+        'that went through; an urgent send confirms nothing), so the check stops a reply with it only over a message ' +
+        'that is new or that you never reviewed.\n' +
         'urgent (with a reason) sends without the check and ahead of the recipient\'s messages still waiting in the room ' +
         '(not ones already handed to their session). Use it ' +
         'only for time-critical messages; it is audited and shown as URGENT. It never interrupts a turn already in progress.\n' +
@@ -156,14 +159,15 @@ export function createRoomMcpServer(options: RoomMcpOptions): McpServer {
       title: 'Review your inbox',
       description:
         'Messages addressed to you that your snapshot does not cover yet, oldest first, plus a new snapshot token that ' +
-        'covers what it returned. Pass your latest snapshot to get only what is new; without one you get everything ' +
-        'addressed to you. If the result says Incomplete, call again with the given cursor and snapshot. Use the final ' +
-        'snapshot with roundtable_send. Keep your latest snapshot so you never start over.\n' +
+        'covers what it returned. Keep and pass your latest snapshot to get only what is new. ' +
+        'Without a snapshot, review starts after your latest saved baseline for this agent session ' +
+        'in this pairing session, or at the beginning if none exists. If Incomplete, call again with the cursor and ' +
+        'snapshot. Use the final snapshot with roundtable_send.\n' +
         'baseline (a reason) instead skips everything addressed to you so far WITHOUT reviewing it, e.g. when joining a ' +
         'long history. It is recorded and visible as skipped, never as read; use it only deliberately. Keep the snapshot ' +
-        'it returns: the skip lives only in that token, and a later call without it starts over from the whole history.',
+        'it returns for your next send.',
       inputSchema: {
-        snapshot: z.string().optional().describe('Your latest snapshot token; omit to review from the start.'),
+        snapshot: z.string().optional().describe('Your latest snapshot token. Omit to start after your latest baseline, if any.'),
         baseline: z.string().optional().describe('Reason for skipping everything addressed to you so far without review. Not with snapshot or cursor.'),
         cursor: z.string().optional().describe('The cursor from an Incomplete result, to continue it.'),
         limit: z.number().int().min(1).max(READ_MAX).optional().describe(`Most items to return (max ${READ_MAX}); the room also caps by size.`),

@@ -21,11 +21,11 @@ test('a service-authored notice has its own non-authoritative header and asks fo
   assert.doesNotMatch(e.text,/Reply via roundtable_send|Replies go to system/);
 });
 
-test('a full envelope carries the token, says it covers only this message, and puts it in both reply hints', () => {
+test('a full envelope carries the token, says what it covers, and puts it in both reply hints', () => {
   const e = buildEnvelope('/r', message('hi'), 'claude', 10_000, { snapshot: 'tok_ABC-123' });
   assert.equal(e.referenced, false);
   assert.equal(e.snapshot, true);
-  assert.match(e.text, /\nsnapshot: tok_ABC-123 \(covers this message only\)\n/);
+  assert.match(e.text, /\nsnapshot: tok_ABC-123 \(covers this message and what you reviewed before it\)\n/);
   assert.match(e.text, /roundtable_send\(\{reply_to:"m-1",snapshot:"tok_ABC-123",text:"\.\.\."\}\)/);
   assert.match(e.text, /roundtable reply m-1 --snapshot tok_ABC-123 --file <path>/);
   assert.match(e.text, /comes back NOT SENT/);
@@ -102,7 +102,7 @@ test('a batch has one header listing every id, then each message whole and in or
 test('a batch token covers exactly the included messages', () => {
   const e = buildBatchEnvelope('/r', [bm('m-1', 'a'), bm('m-2', 'b')], 'claude', 10_000, { snapshot: 'tok-9' });
   assert.equal(e.snapshot, true);
-  assert.match(e.text, /snapshot: tok-9 \(covers these 2 messages only\)/);
+  assert.match(e.text, /snapshot: tok-9 \(covers these 2 messages and what you reviewed before them\)/);
   assert.match(e.text, /roundtable_send\(\{reply_to:"<id>",snapshot:"tok-9",text:"\.\.\."\}\)/);
 });
 

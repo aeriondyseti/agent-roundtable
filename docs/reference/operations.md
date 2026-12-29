@@ -203,7 +203,9 @@ Each send prints a `client_message_id` to stderr before dispatch. If the respons
 
 **Crossing guard (agents).** An agent's send needs `--snapshot <token>`: the one printed at the end of the
 delivery it answers, or from `roundtable inbox` (add `--snapshot`/`--cursor` to page on; `--baseline "<reason>"` skips
-history without review, and is recorded as such). If anything addressed to the agent isn't covered, the send exits **4**,
+history without review, and is recorded as such). A delivery's own token covers that delivery and what the agent had
+already reviewed: inbox pages returned to it, skips it asked for, and tokens of ordinary sends that went through (an
+urgent send confirms nothing). If anything addressed to the agent isn't covered, the send exits **4**,
 queues nothing, and prints what was missed plus the exact retry (`--snapshot … --revises …`). It also exits 4 when
 every agent that the message is for is compacting. `--urgent --reason "<why>"` skips the check and jumps the recipient's messages still waiting in the room (never ones its session already has); it is audited, and pause still holds it.
 `roundtable withdraw <id> [--recipients a,b]` cancels deliveries not yet handed to a session. It is too late once
@@ -227,6 +229,22 @@ TUI keep working. To move a running room to a new build, Kevin follows these ste
 
 **Note:** Agents can't restart their own MCP server or session. Kevin does these steps. No `/end` and no deletion of an
 agent session is part of this.
+
+### Inbox ledger upgrade
+
+When upgrading an existing ledger to schema 4, the service first creates a verified SQLite backup under
+`.roundtable/backups/room-v<old-version>-<digest>.db`. The backup includes committed changes still in the write-ahead
+log. The file name includes the backup's content digest, so retries keep one copy per distinct backup.
+The backup contains private room history. Keep it with the same care as the original. An unfinished file ending in
+`.partial` is unusable for recovery.
+
+The upgrade runs in one transaction. If the backup or upgrade fails, startup stops and the original ledger stays
+intact. Fix the reported problem before retrying. Older services cannot open the upgraded ledger. Returning to a
+pre-upgrade backup loses any activity after the upgrade.
+
+Valid tokens keep working. The upgrade keeps proven page entries and exemptions. Earlier releases used the
+same format for an initial inbox review and an unacknowledged delivery. An agent may need to review those
+older messages once more after upgrading.
 
 ## Replying with less syntax
 

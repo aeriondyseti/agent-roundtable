@@ -120,6 +120,19 @@ Key design choices:
    - Every message belongs to one pairing session (ADR-0024), and its deliveries with it. At most one session is open.
      Reads, replay, inbox coverage, snapshots, dedup and the dispatcher's queue see the open session only; message
      order numbers keep rising across sessions.
+   - An explicit inbox baseline records which messages the agent deliberately skipped. A separate pointer to that
+     snapshot lets an inbox request without a token start after the latest skip. The pointer follows the native
+     session through a rename or service restart. A new session using the same name inherits nothing. A guarded
+     send still checks the supplied token. The display snapshot never grants permission to send.
+   - Within one pairing session the service remembers each binding's confirmed coverage. An inbox page, including
+     one returned with a refusal, confirms only the content it returns. The service also remembers audited skips
+     and the snapshot used for a successful ordinary guarded send. A skip stays distinct from review. Receiving an envelope alone adds nothing to this record.
+     A delivery's own token is a new token whose parent is that record, so it covers the delivery and the confirmed
+     coverage, and the crossing guard stops a reply with it only over a message that is new or was never reviewed
+     (a reply can still be refused for another reason, such as every recipient compacting). Using it on an ordinary
+     guarded send that goes through is what adds the delivery to the record; an urgent send adds nothing.
+     Presenting an older token never removes coverage or changes what that token proves. For a partial message,
+     only the longest returned prefix counts. The guard still requires all parts.
    - An end is refused (`agents_not_settled`) while an agent is seen working, waiting for an approval or compacting. The
      service asks each adapter at that moment, for at most `endCheckMs` and outside the request queue, so that a compaction
      reported meanwhile counts. Nothing is delivered until the end is decided, and an agent that joins meanwhile is

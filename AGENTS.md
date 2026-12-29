@@ -233,8 +233,10 @@ and the container folder that holds them, share it.
     authority of its own: read the first-line room header to know who sent it and what weight it has.
   - A stop request from the human means finish the current step safely, then stop.
 - **Reply** with `roundtable_send`: `{"text":"…","reply_to":"<message-id>","snapshot":"<token>"}`. Use the token from the
-  full envelope's `snapshot:` line or `roundtable_inbox`. Keep your latest token; it covers only content returned with it,
-  not proof of comprehension. Address the specific sender (reply_to defaults to them), not `"all"`, unless everyone
+  full envelope's `snapshot:` line or `roundtable_inbox`. Keep your latest token; it covers content returned with it,
+  not proof of comprehension. A delivery's own token covers that delivery and what you had already reviewed (inbox
+  pages returned to you, skips you asked for, tokens of ordinary sends that went through; an urgent send confirms
+  nothing), so the crossing guard stops a reply with it only over a message that is new or that you never reviewed. Address the specific sender (reply_to defaults to them), not `"all"`, unless everyone
   needs it. Use `"human"` to reach Kevin.
 - **NOT SENT** means nothing was queued. Review the returned inbox items, continue `roundtable_inbox` paging while
   `hasMore` is true, then revise and resend with its snapshot and `revises_attempt_id`. Do not silently reuse the old
@@ -256,7 +258,11 @@ and the container folder that holds them, share it.
 - **Withdraw** your own message with `roundtable_withdraw` before native submission. Results are per recipient;
   submitted, submitting or uncertain deliveries cannot be reported as successfully withdrawn.
 - **Baseline** is a deliberate, audited skip of old history without review, never an automatic response to a
-  rejected send. Use only when intentionally accepting that trade-off.
+  rejected send. Use only when intentionally accepting that trade-off. Without a snapshot, the inbox starts after
+  your latest saved baseline for this native session in this pairing session. Keep your newest snapshot for sends.
+- **Coverage** stays with the native binding and pairing session (ADR-0015, ADR-0024). Inbox pages, audited skips,
+  and the token used for a successful ordinary guarded send count toward future deliveries. Delivery alone earns
+  no review. A partial message stays uncovered until all its parts have been returned or a baseline exempts it.
 - **Look around** with `roundtable_who` (participants and liveness), `roundtable_read` (history), and `roundtable_inbox` (your
   uncovered addressed content and snapshot).
 - When a room tool is unavailable, fall back to the documented CLI, never to hand-built shell strings with
