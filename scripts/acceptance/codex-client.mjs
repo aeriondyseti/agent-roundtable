@@ -9,7 +9,7 @@ export class ProbeClient {
     // Node's Windows pipe transport does not open AF_UNIX socket files. The
     // native Codex proxy supplies a raw byte tunnel; WebSocket framing is ours.
     this.proxy = spawn(this.executable, ['app-server', 'proxy', '--sock', this.socketPath], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
-    this.proxy.stderr.on('data', d => this.log('proxy-stderr', { client: this.label, text: d.toString() }));
+    this.proxy.stderr.on('data', () => this.log('proxy-stderr', { client: this.label }));
     this.socket = Duplex.from({ readable: this.proxy.stdout, writable: this.proxy.stdin });
     const key = randomBytes(16).toString('base64');
     await new Promise((resolve, reject) => {
@@ -20,7 +20,7 @@ export class ProbeClient {
         if (end < 0) return;
         const header = this.buffer.subarray(0, end).toString();
         const expected = createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
-        if (!header.startsWith('HTTP/1.1 101') || !header.includes(expected)) { clearTimeout(timer); reject(new Error(header)); return; }
+        if (!header.startsWith('HTTP/1.1 101') || !header.includes(expected)) { clearTimeout(timer); reject(new Error('Codex proxy handshake rejected')); return; }
         this.buffer = this.buffer.subarray(end + 4); this.socket.off('data', onData); clearTimeout(timer); resolve();
       };
       this.socket.on('data', onData);
@@ -43,7 +43,7 @@ export class ProbeClient {
     const masked = Buffer.from(bytes); for (let i = 0; i < size; i++) masked[i] ^= mask[i % 4];
     this.socket.write(Buffer.concat([head, mask, masked]));
   }
-  send(msg) { this.log('send', { client: this.label, msg }); this.frame(Buffer.from(JSON.stringify(msg))); }
+  send(msg) { this.log('send', { client: this.label }); this.frame(Buffer.from(JSON.stringify(msg))); }
   parse() {
     while (this.buffer.length >= 2) {
       const opcode = this.buffer[0] & 15, final = !!(this.buffer[0] & 128), masked = !!(this.buffer[1] & 128);
@@ -63,7 +63,7 @@ export class ProbeClient {
       const event = { at: Date.now(), msg }; if(!msg.method || ['turn/started','turn/completed'].includes(msg.method)) this.events.push(event);
       // Log only events for probe threads, request responses, and targeted server requests.
       const threadId = msg.params?.threadId ?? msg.params?.thread?.id;
-      if ((!threadId || this.owned.has(threadId)) && (!msg.method || ['turn/started','turn/completed'].includes(msg.method))) this.log('receive', {client:this.label,msg});
+      if ((!threadId || this.owned.has(threadId)) && (!msg.method || ['turn/started','turn/completed'].includes(msg.method))) this.log('receive', {client:this.label});
       if (!msg.method && this.pending.has(msg.id)) { this.pending.get(msg.id)(msg); this.pending.delete(msg.id); }
     }
   }
@@ -72,7 +72,7 @@ export class ProbeClient {
     return new Promise((resolve, reject) => {
       const id = ++this.seq;
       const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`RPC timeout ${method}`)); }, 30000);
-      this.pending.set(id, msg => { clearTimeout(timer); msg.error ? reject(new Error(JSON.stringify(msg.error))) : resolve(msg.result); });
+      this.pending.set(id, msg => { clearTimeout(timer); msg.error ? reject(new Error(`RPC ${method} failed (code ${Number.isInteger(msg.error.code) ? msg.error.code : 'unknown'})`)) : resolve(msg.result); });
       this.send({ id, method, params });
     });
   }

@@ -93,8 +93,9 @@ async function runCheck<S extends Session>(check: Check<S>, session: S, deps: Ru
 /** Reports are logs: mask anything shaped like a token before it is recorded. */
 const describe = <S extends Session>(check: Check<S>, result: CheckResult): CheckRecord => ({
   id: check.id, title: check.title, affects: check.affects, nextStep: check.nextStep, required: check.required,
+  launchMode: check.launchMode, transport: check.transport, trials: check.trials,
   outcome: result.outcome, detail: redactText(result.detail),
-  evidence: result.evidence.map((e) => ({ ...e, what: redactText(e.what), value: redactText(e.value) })),
+  evidence: result.evidence.map((e) => ({ ...e, what: redactText(e.what), value: /(?:token|secret|password|passwd|authorization|cookie|credential|key)/i.test(e.what) ? '[redacted]' : redactText(e.value) })),
 });
 
 /** A harness reports a full model id (`claude-haiku-5-5`); the required name may be the whole id or a run of its parts. */
@@ -110,7 +111,7 @@ function fixturesOf(session: unknown): LaunchedFixture[] | null {
   for (const entry of list as unknown[]) {
     const f = (typeof entry === 'object' && entry !== null ? entry : {}) as Record<string, unknown>;
     if (typeof f.name !== 'string' || (typeof f.model !== 'string' && f.model !== null)) return null;
-    fixtures.push({ name: f.name, model: f.model });
+    fixtures.push({ name: f.name, model: f.model, kind: f.kind === 'live' ? 'live' : 'simulated' });
   }
   return fixtures;
 }
@@ -137,6 +138,7 @@ async function attempt<S extends Session>(suite: Suite<S>, deps: RunDeps, signal
   const listed = new Set(ledger.records().filter((e) => e.id !== null).map((e) => e.label));
   const unlisted = fixtures.find((f) => !listed.has(f.name));
   if (unlisted) return stop(`fixture ${unlisted.name} has no entry with an id in the cleanup list, so the run cannot account for it`, fixtures);
+  if (fixtures.some((f) => f.kind !== 'live')) return stop('a fixture lacks live provenance', fixtures);
   const wrong = fixtures.find((f) => !modelMatches(f.model, deps.requiredModel));
   if (wrong) return stop(`fixture ${wrong.name} runs on ${wrong.model ?? 'no reported model'}, and only ${deps.requiredModel} is allowed; no check ran`, fixtures);
   const results = new Map<string, CheckResult>();

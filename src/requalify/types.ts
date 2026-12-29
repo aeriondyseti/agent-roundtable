@@ -24,6 +24,7 @@ export interface CheckResult {
 
 /** What the runner needs to know about a fixture. `model` is the model the harness reported, null when it reported none. */
 export interface LaunchedFixture {
+  kind: 'live' | 'simulated';
   name: string;
   model: string | null;
 }
@@ -38,7 +39,14 @@ export interface CheckContext<S extends Session> {
   signal: AbortSignal;
 }
 
-export interface Check<S extends Session> {
+interface TrialInfo {
+  launchMode?: string;
+  transport?: string;
+  /** Number of trials in the check plan. Results are recorded separately. */
+  trials?: number;
+}
+
+export interface Check<S extends Session> extends TrialInfo {
   id: string;
   title: string;
   /** The adapter or invariant a failure points at. */
@@ -64,7 +72,7 @@ export interface LedgerRecord {
   detail: string | null;
 }
 
-export interface CheckRecord extends CheckResult {
+export interface CheckRecord extends CheckResult, TrialInfo {
   id: string;
   title: string;
   affects: string;

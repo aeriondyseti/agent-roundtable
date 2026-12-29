@@ -19,12 +19,12 @@ export function report(r) {
   if (r.trials.length) {
     out.push('## Idle-wake trials', '', '| Harness | Trials | OK | Timeouts / failures | Enqueue (submit done) | Received (transcript) | Turn start | Reply |', '|---|---|---|---|---|---|---|---|');
     for (const h of ['claude', 'codex', 'agy']) {
-      const rows = r.trials.filter((t) => t.harness === h); if (!rows.length) continue;
+      const rows = r.trials.filter((t) => t.harness === h && t.outcome !== 'not_idle'); if (!rows.length) continue;
       const ok = rows.filter((t) => t.outcome === 'ok').length;
       out.push(`| ${h} | ${rows.length} | ${ok} | ${rows.length - ok} | ${stats(rows, 'enqueueMs')} | ${stats(rows, 'receivedMs')} | ${stats(rows, 'turnStartMs')} | ${stats(rows, 'replyMs')} |`);
     }
     const bad = r.trials.filter((t) => t.outcome !== 'ok');
-    if (bad.length) { out.push('', '**Failures / timeouts (all reported):**'); for (const t of bad) out.push(`- ${t.fixture} ${t.messageId}: ${t.outcome} (state ${t.state}, last attempt ${t.lastOutcome}${t.lastError ? `: ${t.lastError}` : ''})`); }
+    if (bad.length) { out.push('', '**Failures / timeouts (all reported):**'); for (const t of bad) out.push(t.outcome === 'not_idle' ? `- ${t.fixture}: idle unconfirmed, no message sent` : `- ${t.fixture} ${t.messageId}: ${t.outcome} (state ${t.state}, last attempt ${t.lastOutcome}${t.lastError ? `: ${t.lastError}` : ''})`); }
     out.push('');
   }
 
@@ -32,18 +32,18 @@ export function report(r) {
     const mins = c.soakMinutes;
     out.push(`## Mixed idle/busy exercise (${mins} min)`, '', '| Kind | Messages | OK | Timeouts / failures | Enqueue | Reply |', '|---|---|---|---|---|---|');
     for (const k of ['idle', 'busy', 'broadcast']) {
-      const rows = r.soak.filter((s) => s.kind === k); if (!rows.length) continue;
+      const rows = r.soak.filter((s) => s.kind === k && s.outcome !== 'not_idle'); if (!rows.length) continue;
       const ok = rows.filter((s) => s.outcome === 'ok').length;
       out.push(`| ${k} | ${rows.length} | ${ok} | ${rows.length - ok} | ${stats(rows, 'enqueueMs')} | ${stats(rows, 'replyMs')} |`);
     }
     const bad = r.soak.filter((s) => s.outcome !== 'ok');
-    if (bad.length) { out.push('', '**Failures / timeouts (all reported):**'); for (const s of bad) out.push(`- round ${s.round} ${s.kind} ${s.fixture} ${s.messageId}: ${s.outcome} (state ${s.state}${s.lastError ? `, ${s.lastError}` : ''})`); }
+    if (bad.length) { out.push('', '**Failures / timeouts (all reported):**'); for (const s of bad) out.push(s.outcome === 'not_idle' ? `- round ${s.round} ${s.fixture}: idle unconfirmed, no message sent` : `- round ${s.round} ${s.kind} ${s.fixture} ${s.messageId}: ${s.outcome} (state ${s.state}${s.lastError ? `, ${s.lastError}` : ''})`); }
     out.push('');
   }
 
   if (r.scenarios.length) {
     out.push('## Done-when scenarios', '', '| Scenario | Result | Evidence |', '|---|---|---|');
-    for (const s of r.scenarios) { const { name, pass, ...ev } = s; out.push(`| ${name} | ${pass ? '✅ pass' : '❌ fail'} | \`${JSON.stringify(ev).replace(/\|/g, '\\|')}\` |`); }
+    for (const s of r.scenarios) { const { name, pass, ...ev } = s; out.push(`| ${name} | ${pass === null ? 'unverified' : pass ? '✅ pass' : '❌ fail'} | \`${JSON.stringify(ev).replace(/\|/g, '\\|')}\` |`); }
     out.push('');
   }
 

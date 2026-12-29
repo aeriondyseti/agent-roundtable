@@ -1,7 +1,7 @@
 // The requalify command: run one harness's suite, write the report, compare with the baseline, and accept on request.
 import { join } from 'node:path';
 import { unhandledHarness, type Harness } from '../contracts/domain.js';
-import { redactText } from '../observer/activity-text.js';
+import { safeText } from './diagnostics.js';
 import type { RoomConfig } from '../core/config.js';
 import { compare, parseBaseline, refusal, toBaseline } from './baseline.js';
 import { exitCode, renderReport } from './report.js';
@@ -53,6 +53,10 @@ export function parseSuite(exports: unknown): Suite<Session> {
   if (!Array.isArray(suite.checks)) throw new Error('suite.checks must be a list');
   suite.checks.forEach((entry: unknown, i) => {
     const c = (typeof entry === 'object' && entry !== null ? entry : {}) as Record<string, unknown>;
+    const metadata = c.launchMode !== undefined || c.transport !== undefined || c.trials !== undefined;
+    if (metadata && !(typeof c.launchMode === 'string' && typeof c.transport === 'string' &&
+        typeof c.trials === 'number' && Number.isSafeInteger(c.trials) && c.trials > 0))
+      throw new Error('Expected launchMode and transport strings and a positive trial count');
     const ok = typeof c.id === 'string' && c.id !== '' && typeof c.title === 'string' && typeof c.affects === 'string' && typeof c.nextStep === 'string'
       && typeof c.required === 'boolean' && typeof c.removesFixture === 'boolean' && typeof c.run === 'function';
     if (!ok) throw new Error(`suite.checks[${i}] needs id, title, affects, nextStep, required, removesFixture and run`);
@@ -79,7 +83,7 @@ export async function requalify(options: Options, deps: CommandDeps, signal: Abo
     baseline = text === null ? null : parseBaseline(text);
     if (baseline !== null && baseline.harness !== options.harness) throw new Error(`the baseline at ${options.baselinePath} is for ${baseline.harness}`);
   } catch (error) {
-    deps.print(`requalify could not start: ${redactText(error instanceof Error ? error.message : String(error))}`);
+    deps.print(`requalify could not start: ${safeText(error instanceof Error ? error.message : String(error))}`);
     return 2;
   }
   const startedAt = new Date(deps.now()).toISOString();
@@ -87,18 +91,21 @@ export async function requalify(options: Options, deps: CommandDeps, signal: Abo
     now: deps.now, sleep: deps.sleep, requiredModel: model, checkTimeoutMs: deps.config.requalifyCheckTimeoutMs,
     launchTimeoutMs: deps.config.requalifyLaunchTimeoutMs, cleanupTimeoutMs: deps.config.requalifyCleanupTimeoutMs,
   }, signal);
-  const report: Report = {
+  const raw: Report = {
     harness: options.harness, harnessVersion, roomVersion: deps.roomVersion, os: deps.os, node: deps.node, startedAt, requiredModel: model,
     ...run,
     comparison: baseline === null ? null : compare(baseline, run.checks),
   };
+  // Run all strings, including errors, resource labels and model metadata, through the same filter.
+  const json = JSON.stringify(raw, (_, v: unknown) => typeof v === 'string' ? safeText(v) : v, 1);
+  const report: Report = JSON.parse(json);
   const base = join(options.outDir, `${startedAt.replace(/[:.]/g, '-')}-${options.harness}`);
   deps.print(renderReport(report)); // printed first, so a report that can't be written is still seen
   try {
-    deps.writeText(`${base}.json`, `${JSON.stringify(report, null, 1)}\n`);
+    deps.writeText(`${base}.json`, `${json}\n`);
     deps.writeText(`${base}.md`, renderReport(report));
   } catch (error) {
-    deps.print(`The report could not be written to ${options.outDir}: ${error instanceof Error ? error.message : String(error)}`);
+    deps.print(`The report could not be written to ${options.outDir}: ${safeText(error instanceof Error ? error.message : String(error))}`);
     return 2;
   }
   deps.print(`Report written to ${base}.md and ${base}.json.`);

@@ -277,3 +277,8 @@ of checks against throwaway fixtures, records each check as pass, fail, unsuppor
 result with the last accepted baseline in `probes/requalify/`. A pass needs evidence observed on a live session; a check
 that throws, times out or answers anything else is a failure. The report gates nothing: the room keeps no list of
 qualified builds, and the report is evidence for Kevin. The command is in `AGENTS.md`, Commands.
+
+The shared checks use two disposable sessions of the selected harness in a scratch room. They compare native
+receipts with the intended session and verify the MCP sender of each reply. A busy trial needs a second submission
+during the first turn and a reply in each of two consecutive turns. Legacy acceptance fixtures only prove submission
+order. Cleanup runs in reverse registration order. An unknown or leftover resource prevents baseline acceptance.

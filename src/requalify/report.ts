@@ -23,8 +23,9 @@ export function renderReport(report: Report): string {
   for (const c of report.checks) {
     const live = c.evidence.filter((e) => e.kind === 'live').length;
     const evidence = c.evidence.length === 0 ? 'none' : `${live} live, ${c.evidence.length - live} simulated`;
+    const plan = c.launchMode ? ` (${c.launchMode}, ${c.transport}, ${c.trials} planned)` : '';
     const next = c.outcome === 'fail' || c.outcome === 'unsupported' ? ` Affects: ${c.affects}. Next: ${c.nextStep}` : '';
-    lines.push(`| ${cell(`${c.id}: ${c.title}`)} | ${c.required ? 'yes' : 'no'} | ${c.outcome} | ${evidence} | ${cell(c.detail + next)} |`);
+    lines.push(`| ${cell(`${c.id}: ${c.title}${plan}`)} | ${c.required ? 'yes' : 'no'} | ${c.outcome} | ${evidence} | ${cell(c.detail + next)} |`);
   }
   lines.push('', '## Compared with the last qualified baseline', '');
   if (report.comparison === null) lines.push('There is no baseline for this harness yet, so nothing is compared.');

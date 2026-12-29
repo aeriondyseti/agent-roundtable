@@ -16,6 +16,7 @@ import { resolveCodexExecutable } from '../adapters/codex/adapter.js';
 import { isHarness, unhandledHarness, type Harness } from '../contracts/domain.js';
 import { loadConfig } from '../core/config.js';
 import { VERSION } from '../version.js';
+import { safeText } from './diagnostics.js';
 import { requalify } from './command.js';
 
 const config = loadConfig(process.env);
@@ -61,7 +62,7 @@ const code = await requalify({
   writeText: (path, text) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); },
   print: (line) => console.log(line),
 }, interrupt.signal).catch((error: unknown) => {
-  console.error(`requalify could not complete: ${error instanceof Error ? error.stack ?? error.message : String(error)}`);
+  console.error(`requalify could not complete: ${safeText(error instanceof Error ? error.message : String(error))}`);
   return 2 as const;
 });
 process.exit(code);
