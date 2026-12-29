@@ -24,6 +24,7 @@ export interface CheckResult {
 
 /** What the runner needs to know about a fixture. `model` is the model the harness reported, null when it reported none. */
 export interface LaunchedFixture {
+  kind: 'live' | 'simulated';
   name: string;
   model: string | null;
 }

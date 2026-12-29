@@ -4,7 +4,7 @@ import { sharedChecks } from './scenarios.js';
 import { judge } from './runner.js';
 
 type Pair = Parameters<ReturnType<typeof sharedChecks>[number]['run']>[0]['session'];
-type Fault = 'none' | 'late' | 'combined' | 'wrong target' | 'bad identity' | 'unknown' | 'missing receipt' | 'uncertain';
+type Fault = 'none' | 'late' | 'combined' | 'wrong target' | 'bad identity' | 'unknown' | 'missing receipt' | 'uncertain' | 'late reply' | 'gap' | 'stale' | 'simulated';
 const iso = (ms: number) => new Date(ms).toISOString();
 
 function script(harness: 'codex' | 'claude', fault: Fault) {
@@ -14,16 +14,16 @@ function script(harness: 'codex' | 'claude', fault: Fault) {
   let stopped = false;
   const source = {codex:'codex-mcp-meta', claude:'claude-mcp-registry'}[harness];
   const fixture = (name: string) => ({
-    name, sessionId:name + '-id', model:'mock', harness,
+    name, kind:fault === 'simulated' ? 'simulated' : 'live', sessionId:name + '-id', model:'mock', harness,
     status: async () => {
       if (fault === 'unknown') interrupt.abort();
-      return {state: fault === 'unknown' ? 'unknown' : 'idle', observedAt:0};
+      return {state: fault === 'unknown' ? 'unknown' : 'idle', observedAt:fault === 'stale' ? -1 : 0};
     },
     stop: async () => { assert.equal(name, 'b'); stopped = true; },
     turn: async (id:string) => {
       if (id.startsWith('wake') && !id.endsWith(name)) return null;
       if (id === 'busy 1' && !sent.includes('busy 2')) return {turnId:id, startedAt:2, endedAt:null};
-      if (id === 'busy 2') return {turnId:fault === 'combined' ? 'busy 1' : id, startedAt:10, endedAt:20};
+      if (id === 'busy 2') return {turnId:fault === 'combined' ? 'busy 1' : id, previousTurnId:fault === 'gap' ? 'extra' : 'busy 1', startedAt:10, endedAt:20};
       return {turnId:id, startedAt:2, endedAt:9};
     },
   });
@@ -42,7 +42,7 @@ function script(harness: 'codex' | 'claude', fault: Fault) {
         const replyTo = id.slice(1);
         const second = replyTo === 'busy 2';
         return {items:[{message:{id, from:from(replyTo === 'ping' || replyTo === 'wake b' ? 'b' : 'a'),
-          replyTo, seq:second ? 4 : 3, createdAt:iso(second ? 15 : 6)}}]};
+          replyTo, seq:second ? 4 : 3, createdAt:iso(second || fault === 'late reply' ? 15 : 6)}}]};
       }
       case 'deliveries': {
         const target = (name:string) => ({recipient:name, target:{harness, sessionId:fault === 'wrong target' ? 'other' : name + '-id'}});
@@ -55,7 +55,7 @@ function script(harness: 'codex' | 'claude', fault: Fault) {
       default: throw new Error('unexpected request ' + method);
     }
   };
-  const session = {client:{request}, fixtures:sessions.map(fixture), pollMs:1} as unknown as Pair;
+  const session = {client:{request}, fixtures:sessions.map(fixture), pollMs:1, now:() => 0} as unknown as Pair;
   return {sent, run: async (id:string) => {
     const check = sharedChecks(harness).find((c) => c.id === id)!;
     return judge(await check.run({session, signal:interrupt.signal, now:() => 16}));
@@ -79,7 +79,10 @@ test('missing idle, ambiguous identity, misrouting, false busy evidence and unce
   const unknown = script('codex','unknown');
   await assert.rejects(unknown.run('wake'), /abort/i);
   assert.deepEqual(unknown.sent, []);
-  for (const fault of ['combined','late'] as const) await assert.rejects(script('codex',fault).run('busy'), /distinct/);
+  assert.equal((await script('codex','simulated').run('wake')).outcome, 'fail');
+  await assert.rejects(script('codex','stale').run('wake'), /Stale/);
+  await assert.rejects(script('codex','late reply').run('busy'), /outside/);
+  for (const fault of ['combined','late','gap'] as const) await assert.rejects(script('codex',fault).run('busy'), /distinct/);
   await assert.rejects(script('claude','wrong target').run('wake'), /recipient/);
   await assert.rejects(script('claude','bad identity').run('relay'), /verified/);
   await assert.rejects(script('codex','missing receipt').run('wake'), /submission/);

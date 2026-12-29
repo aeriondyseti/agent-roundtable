@@ -17,8 +17,9 @@ export async function scratch(ledger: CleanupLedger, signal: AbortSignal) {
   const root = mkdtempSync(join(base, 'vpfix-requalify-'));
   folder.attach(root);
   let running = false;
+  let endpointClear = true;
   folder.setCleanup(async () => {
-    if (running) return { state: 'left', detail: 'the scratch service may still be running' };
+    if (running || !endpointClear) return { state: 'left', detail: 'the scratch service may still be running' };
     rmSync(root, { recursive: true, force: true });
     return { state: 'cleaned', detail: null };
   });
@@ -31,6 +32,7 @@ export async function scratch(ledger: CleanupLedger, signal: AbortSignal) {
     child.once('close', () => { running = false; resolve(); });
   });
   if (!child.pid) throw new Error('Scratch service failed to start');
+  endpointClear = false;
   service.attach(String(child.pid));
   let client: RoomClient | undefined;
   service.setCleanup(async () => {
@@ -44,6 +46,19 @@ export async function scratch(ledger: CleanupLedger, signal: AbortSignal) {
     client?.close();
     if (running && !client) child.kill();
     await closed;
+    // Fixture reconnects can auto-start a different process. Never remove its folder while the endpoint is live.
+    try {
+      const replacement = await RoomClient.connect(root, { client: 'tui', pinnedRoot: true, autoStart: false });
+      const extra = ledger.register('service', 'unexpected scratch replacement');
+      extra.attach(root);
+      try {
+        await replacement.request('shutdown', { caller: { kind: 'human' } });
+        extra.setCleanup(async () => ({state:'unknown', detail:'shutdown requested but replacement exit unverified'}));
+      } finally { replacement.close(); }
+    } catch (error) {
+      if (!['ENOENT','ECONNREFUSED'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
+      endpointClear = true;
+    }
     return { state: 'cleaned', detail: null };
   });
   const until = Date.now() + config.serviceStartTimeoutMs;

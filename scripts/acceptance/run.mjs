@@ -209,19 +209,22 @@ try {
       const deadline = now() + cfg.replyTimeoutMs;
       let t1 = await startTime(m1);
       while (!t1 && now() < deadline) { await sleep(100); t1 = await startTime(m1); }
-      if (!t1 || fx.status() === 'idle') { record('busy ' + harness, false, { reason: 'no busy observation' }); continue; }
+      if (!t1 || fx.status() !== 'busy') { record('busy ' + harness, false, { reason: 'no busy observation' }); continue; }
       const m2 = await send('scenario busy 2: reply ack', [fx.name]);
       const r1 = await awaitReplies(m1, [fx.name]);
       const r2 = await awaitReplies(m2, [fx.name]);
       const sub = (d) => d?.attempts?.find((a) => a.outcome === 'submitted')?.finishedAt ?? null;
       const s1 = sub(r1.deliveries[0]); const s2 = sub(r2.deliveries[0]);
       const a1 = r1.replies[fx.name]?.createdAt ?? null; const a2 = r2.replies[fx.name]?.createdAt ?? null;
-      // Legacy probes have only turn-start timestamps. The requalify suite also checks IDs and turn ends.
-      const t2 = await startTime(m2);
-      const ordered = !!(s1 && s2 && t2 && Date.parse(s1) <= Date.parse(s2) && t1 <= Date.parse(s2) &&
-        Date.parse(s2) < Date.parse(a1) && Date.parse(a1) <= t2 && t1 < t2 && t2 <= Date.parse(a2));
-      record(`busy ${harness} instance: separate turn starts and ordered replies`, !!(a1 && a2 && ordered), {
-        first: m1.id, second: m2.id, starts: [t1, t2], submitted: [s1, s2], replied: [a1, a2],
+      // A pair of transcript timestamps alone cannot prove that the harness ran distinct turns.
+      const first = await fx.turn?.(m1.id);
+      const second = await fx.turn?.(m2.id);
+      const ordered = !!(s1 && s2 && first?.turnId && second?.turnId && first.turnId !== second.turnId &&
+        second.previousTurnId === first.turnId && first.startedAt <= Date.parse(s2) && Date.parse(s2) < first.endedAt &&
+        first.endedAt <= second.startedAt && first.startedAt <= Date.parse(a1) && Date.parse(a1) <= first.endedAt &&
+        second.startedAt <= Date.parse(a2) && Date.parse(a2) <= second.endedAt);
+      record(`busy ${harness} instance: separate turns and ordered replies`, !!(a1 && a2 && ordered), {
+        first: m1.id, second: m2.id, turns: [first?.turnId ?? null, second?.turnId ?? null], reason: !fx.turn ? 'turn boundaries unavailable, use requalify' : null, submitted: [s1, s2], replied: [a1, a2],
         states: [r1.deliveries[0]?.state ?? null, r2.deliveries[0]?.state ?? null], coverage: `${harness} fixture only`,
       });
     }

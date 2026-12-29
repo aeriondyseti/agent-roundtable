@@ -8,7 +8,7 @@ import { scratch } from './scratch.js';
 import type { Check, CheckContext, Evidence, LaunchedFixture } from './types.js';
 
 type Supported = Extract<Harness, 'codex' | 'claude'>;
-type Turn = { turnId: string; startedAt: number; endedAt: number | null };
+type Turn = { turnId: string; previousTurnId: string | null; startedAt: number; endedAt: number | null };
 interface Fixture extends LaunchedFixture {
   harness: Supported;
   sessionId: string;
@@ -20,6 +20,7 @@ interface Pair {
   client: Pick<RoomClient, 'request'>;
   fixtures: [Fixture, Fixture];
   pollMs: number;
+  now(): number;
   receipt(messageId: string, fixture: Fixture): Promise<string | null>;
 }
 type Launch = { ledger: CleanupLedger; signal: AbortSignal; model: string };
@@ -42,7 +43,7 @@ export async function launchPair({ ledger, signal, model, harness, start }: Laun
   };
   const fixtures: [Fixture, Fixture] = [await create('fxa'), await create('fxb')];
   if (fixtures[0].sessionId === fixtures[1].sessionId) throw new Error('Expected distinct sessions');
-  return { client, fixtures, pollMs, async receipt(messageId, fx) {
+  return { client, fixtures, pollMs, now:Date.now, async receipt(messageId, fx) {
     const rows = (await client.request('deliveries', {messageId})).deliveries;
     const evidence = rows.find((d) => target(d, fx))?.attempts.find((a) => a.outcome === 'submitted')?.evidence;
     return evidence?.kind === 'codex-queue' ? evidence.nativeId : null;
@@ -66,7 +67,10 @@ async function observe<T>(s: Pair, signal: AbortSignal, read: () => Promise<T | 
   }
 }
 const idle = (s: Pair, fx: Fixture, signal: AbortSignal) => observe(s, signal, async () => {
+  const since = s.now();
   const status = await fx.status();
+  if (status.state === 'idle' && !(since <= status.observedAt && status.observedAt <= s.now()))
+    throw new Error('Stale or future idle observation');
   if (status.state === 'gone') throw new Error('Fixture exited');
   return status.state === 'idle' && Number.isFinite(status.observedAt) ? status.observedAt : null;
 });
@@ -96,6 +100,8 @@ async function answered(s: Pair, fx: Fixture, message: RoomMessage, signal: Abor
   });
   if (!turn.turnId || !Number.isFinite(turn.startedAt) || !Number.isFinite(turn.endedAt) || turn.endedAt! < turn.startedAt)
     throw new Error('Invalid turn boundaries');
+  const repliedAt = Date.parse(reply.createdAt);
+  if (!(turn.startedAt <= repliedAt && repliedAt <= turn.endedAt!)) throw new Error('Reply outside the observed turn');
   return { message, delivery, reply, turn, enqueue: Date.parse(submitted.finishedAt) };
 }
 
@@ -105,7 +111,7 @@ export async function exchange(s: Pair, fx: Fixture, body: string, signal: Abort
 }
 
 type Trial = Awaited<ReturnType<typeof exchange>>;
-const fact = (what: string, observedAt: number, value: string): Evidence => ({kind:'live', what, observedAt, value});
+const fact = (what: string, observedAt: number, value: string): Evidence => ({kind:'simulated', what, observedAt, value});
 const times = (r: Trial) => [fact('enqueue', r.enqueue, r.message.id), fact('turn start', r.turn.startedAt, r.turn.turnId),
   fact('verified reply', Date.parse(r.reply.createdAt), r.reply.id)];
 
@@ -143,7 +149,7 @@ async function busy({session: s, signal}: CheckContext<Pair>) {
   const second = await send(s, 'busy 2: reply ack', [fx.name], signal);
   const a = await answered(s, fx, first, signal);
   const b = await answered(s, fx, second, signal);
-  if (start.turnId !== a.turn.turnId || a.turn.turnId === b.turn.turnId || !(a.turn.startedAt <= b.enqueue &&
+  if (start.turnId !== a.turn.turnId || a.turn.turnId === b.turn.turnId || b.turn.previousTurnId !== a.turn.turnId || !(a.turn.startedAt <= b.enqueue &&
       b.enqueue < a.turn.endedAt! && a.turn.endedAt! <= b.turn.startedAt && a.reply.seq < b.reply.seq))
     throw new Error('No evidence of enqueue during turn one followed by a distinct ordered turn');
   return [...times(a), fact('first turn ended', a.turn.endedAt!, a.turn.turnId), ...times(b)];
@@ -168,7 +174,11 @@ export function sharedChecks(harness: Supported): Check<Pair>[] {
     id, title, required:true, removesFixture: run === unavailable, affects: transport[harness] + ' and MCP identity',
     nextStep: 'Compare the recipient binding, native receipt and observed turn boundaries.',
     launchMode: launchMode[harness], transport: transport[harness], trials: run === wake ? 2 : 1,
-    async run(ctx) { return {outcome:'pass', evidence:await run(ctx), detail:''}; },
+    async run(ctx) {
+      const kind = ctx.session.fixtures.every((f) => f.kind === 'live') ? 'live' : 'simulated';
+      const evidence = (await run(ctx)).map((e) => ({...e, kind}));
+      return {outcome:'pass', evidence, detail:''};
+    },
   });
   return [check('wake', 'Idle wake and exact targeting', wake), check('relay', 'Verified same-harness relay', relay),
     check('busy', 'Distinct turns in order', busy), check('unavailable', 'Unavailable target isolation', unavailable)];

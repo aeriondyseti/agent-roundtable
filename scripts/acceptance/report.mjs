@@ -24,7 +24,7 @@ export function report(r) {
       out.push(`| ${h} | ${rows.length} | ${ok} | ${rows.length - ok} | ${stats(rows, 'enqueueMs')} | ${stats(rows, 'receivedMs')} | ${stats(rows, 'turnStartMs')} | ${stats(rows, 'replyMs')} |`);
     }
     const bad = r.trials.filter((t) => t.outcome !== 'ok');
-    if (bad.length) { out.push('', '**Failures / timeouts (all reported):**'); for (const t of bad) out.push(`- ${t.fixture} ${t.messageId}: ${t.outcome} (state ${t.state}, last attempt ${t.lastOutcome}${t.lastError ? `: ${t.lastError}` : ''})`); }
+    if (bad.length) { out.push('', '**Failures / timeouts (all reported):**'); for (const t of bad) out.push(t.outcome === 'not_idle' ? `- ${t.fixture}: idle unconfirmed, no message sent` : `- ${t.fixture} ${t.messageId}: ${t.outcome} (state ${t.state}, last attempt ${t.lastOutcome}${t.lastError ? `: ${t.lastError}` : ''})`); }
     out.push('');
   }
 
@@ -32,12 +32,12 @@ export function report(r) {
     const mins = c.soakMinutes;
     out.push(`## Mixed idle/busy exercise (${mins} min)`, '', '| Kind | Messages | OK | Timeouts / failures | Enqueue | Reply |', '|---|---|---|---|---|---|');
     for (const k of ['idle', 'busy', 'broadcast']) {
-      const rows = r.soak.filter((s) => s.kind === k); if (!rows.length) continue;
+      const rows = r.soak.filter((s) => s.kind === k && s.outcome !== 'not_idle'); if (!rows.length) continue;
       const ok = rows.filter((s) => s.outcome === 'ok').length;
       out.push(`| ${k} | ${rows.length} | ${ok} | ${rows.length - ok} | ${stats(rows, 'enqueueMs')} | ${stats(rows, 'replyMs')} |`);
     }
     const bad = r.soak.filter((s) => s.outcome !== 'ok');
-    if (bad.length) { out.push('', '**Failures / timeouts (all reported):**'); for (const s of bad) out.push(`- round ${s.round} ${s.kind} ${s.fixture} ${s.messageId}: ${s.outcome} (state ${s.state}${s.lastError ? `, ${s.lastError}` : ''})`); }
+    if (bad.length) { out.push('', '**Failures / timeouts (all reported):**'); for (const s of bad) out.push(s.outcome === 'not_idle' ? `- round ${s.round} ${s.fixture}: idle unconfirmed, no message sent` : `- round ${s.round} ${s.kind} ${s.fixture} ${s.messageId}: ${s.outcome} (state ${s.state}${s.lastError ? `, ${s.lastError}` : ''})`); }
     out.push('');
   }
 

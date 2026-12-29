@@ -53,6 +53,10 @@ export function parseSuite(exports: unknown): Suite<Session> {
   if (!Array.isArray(suite.checks)) throw new Error('suite.checks must be a list');
   suite.checks.forEach((entry: unknown, i) => {
     const c = (typeof entry === 'object' && entry !== null ? entry : {}) as Record<string, unknown>;
+    const metadata = c.launchMode !== undefined || c.transport !== undefined || c.trials !== undefined;
+    if (metadata && !(typeof c.launchMode === 'string' && typeof c.transport === 'string' &&
+        typeof c.trials === 'number' && Number.isSafeInteger(c.trials) && c.trials > 0))
+      throw new Error('Expected launchMode and transport strings and a positive trial count');
     const ok = typeof c.id === 'string' && c.id !== '' && typeof c.title === 'string' && typeof c.affects === 'string' && typeof c.nextStep === 'string'
       && typeof c.required === 'boolean' && typeof c.removesFixture === 'boolean' && typeof c.run === 'function';
     if (!ok) throw new Error(`suite.checks[${i}] needs id, title, affects, nextStep, required, removesFixture and run`);

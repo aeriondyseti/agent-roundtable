@@ -28,7 +28,7 @@ function suiteOf(checks: Check<Session>[], models: (string | null)[], stopped: s
       entry.attach(`${label}-id`);
       entry.setCleanup(async () => { stopped.push(label); return { state: 'cleaned', detail: null }; });
     }
-    return { fixtures: models.map((model, i) => ({ name: `fx${i}`, model })) };
+    return { fixtures: models.map((model, i) => ({ name: `fx${i}`, model, kind: 'live' as const })) };
   } };
 }
 
@@ -86,8 +86,16 @@ test('a run that cannot test anything is incomplete, and still cleans up', async
   assert.match(wrong.incomplete ?? '', /fx1 runs on opus, and only haiku is allowed/);
   assert.deepEqual([wrong.checks[0]!.outcome, stopped.length], ['not_tested', 4]);
   assert.match(await reason(suiteOf(one, [null], [])) ?? '', /no reported model/);
-  assert.match(await reason({ checks: one, launch: async () => ({ fixtures: [{ name: 'fxa', model: 'haiku' }] }) }) ?? '', /fixture fxa has no entry with an id in the cleanup list/);
+  assert.match(await reason({ checks: one, launch: async () => ({ fixtures: [{ name: 'fxa', model: 'haiku', kind: 'live' }] }) }) ?? '', /fixture fxa has no entry with an id in the cleanup list/);
   assert.match(await reason({ checks: one, launch: async () => undefined as unknown as Session }) ?? '', /did not return a list of fixtures/);
+  const fake: Suite<Session> = { checks: one, launch: async (ledger) => {
+    const entry = ledger.register('thread', 'fxa');
+    entry.attach('example');
+    entry.setCleanup(async () => ({state:'cleaned', detail:null}));
+    return {fixtures:[{name:'fxa', model:'haiku', kind:'simulated'}]};
+  }};
+  assert.match(await reason(fake) ?? '', /lacks live provenance/);
+  assert.throws(() => parseSuite({suite:{...fake,checks:[{...one[0], transport:{token:'secret'}}]}}), /transport/);
   const slow = clock();
   const stuck: Suite<Session> = { checks: one, launch: () => new Promise(() => { queueMicrotask(slow.fire); }) };
   assert.equal((await runSuite(stuck, slow.deps, never)).incomplete, 'the fixtures did not start within 70 ms');
@@ -126,7 +134,7 @@ test('an interrupted run records no failure for the check it stopped, and a hung
     const entry = ledger.register('session', 'fxa');
     entry.attach('s-1');
     entry.setCleanup(() => new Promise(() => { queueMicrotask(time.fire); }));
-    return { fixtures: [{ name: 'fxa', model: 'haiku' }] };
+    return { fixtures: [{ name: 'fxa', model: 'haiku', kind: 'live' }] };
   } };
   const result = await runSuite(suite, time.deps, stop.signal);
   assert.deepEqual([result.incomplete, ...result.checks.map((c) => c.outcome)], ['the run was interrupted', 'not_tested', 'not_tested']);
@@ -193,7 +201,7 @@ test('the command exits 2 with the reason when it cannot start or complete', asy
 test('exit codes and acceptance follow the report, including what was left behind', async () => {
   const leaky: Suite<Session> = { checks: [check('wake', async () => live('woke'), {})], launch: async (ledger) => {
     ledger.register('thread', 'fxa').attach('t-1');
-    return { fixtures: [{ name: 'fxa', model: 'haiku' }] };
+    return { fixtures: [{ name: 'fxa', model: 'haiku', kind: 'live' }] };
   } };
   const run = await runSuite(leaky, clock().deps, never);
   const report = { harness: 'claude' as const, harnessVersion: '2.1.358', roomVersion: '2.0.0', os: 'win32', node: 'v24', startedAt: 'now', requiredModel: 'haiku', ...run, comparison: null };
