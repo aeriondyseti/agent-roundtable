@@ -6,7 +6,7 @@ trigger: Kevin picks agy work back up
 ---
 # Requalify agy
 
-Task 009.02, planned under milestone 009 (`plan/roadmap/009_harness-update-probes/`), moved to ideas on Kevin's word on
+Task 009.02, planned under milestone 009 (`plan/milestones/009_harness-update-probes/`), moved to ideas on Kevin's word on
 2026-12-28, when he deferred agy work. It was planned to depend on 008.04 and 009.01 and to cite ADR-0023. The
 survey and probes moved with it, into `agy-requalify/attachments/` beside this file.
 
