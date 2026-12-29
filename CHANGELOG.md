@@ -12,6 +12,8 @@ scheme is semver; versions follow semver from the next release.
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-29
+
 ### Changed
 
 - A reply sent with a delivery's own token is no longer refused over messages the agent already reviewed. The token
@@ -675,7 +677,8 @@ Task 0.1.
 
 - The repository skeleton, the shared contract types and `room --version`.
 
-[Unreleased]: https://github.com/aeriondyseti/agent-roundtable/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/aeriondyseti/agent-roundtable/compare/v2.1.1...HEAD
+[2.1.1]: https://github.com/aeriondyseti/agent-roundtable/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/aeriondyseti/agent-roundtable/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/aeriondyseti/agent-roundtable/compare/v1.2.0...v2.0.0
 [1.2.0]: https://github.com/aeriondyseti/agent-roundtable/compare/v1.1.0...v1.2.0
