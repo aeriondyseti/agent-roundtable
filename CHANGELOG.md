@@ -29,6 +29,9 @@ scheme is semver; versions follow semver from the next release.
   no write. It reports pipe failures, resume, identity rotation and approval waits as not tested (009.03).
 - `npm run requalify:claude` and `npm run requalify:codex` run the requalify command for one harness.
 - The first accepted requalify baselines: Claude Code 2.1.358 and Codex 0.180.0.
+- A requalify run shows that it's working. It prints a line when the fixtures, each check and cleanup start and
+  finish, with the elapsed time and the time limit, and while it waits it says what it's waiting on. These lines go to
+  stderr, so stdout is still the report (requalify-runs-without-progress).
 
 ### Fixed
 

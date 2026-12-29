@@ -1,6 +1,7 @@
 // Runs one harness's suite of checks and accounts for everything the run created.
 import { redactText } from '../observer/activity-text.js';
 import { CleanupLedger } from './ledger.js';
+import type { Progress } from './progress.js';
 import { isOutcome, type Check, type CheckRecord, type CheckResult, type Evidence, type LaunchedFixture, type LedgerRecord, type Session } from './types.js';
 
 export interface Suite<S extends Session> {
@@ -22,6 +23,8 @@ export interface RunDeps {
   /** The only model a fixture may run on. */
   requiredModel: string;
   harnessVersion: string;
+  /** Told what starts and what finishes, so a watcher can tell a slow run from a hung one. */
+  progress: (event: Progress) => void;
 }
 
 export interface RunResult {
@@ -127,11 +130,14 @@ async function attempt<S extends Session>(suite: Suite<S>, deps: RunDeps, signal
   if (new Set(suite.checks.map((c) => c.id)).size !== suite.checks.length) return stop('two checks share an id', []);
   let session: S | typeof timedOut;
   const launching = new AbortController();
+  deps.progress({ kind: 'started', what: 'fixtures', limitMs: deps.launchTimeoutMs });
   try {
     session = await within(suite.launch(ledger, AbortSignal.any([signal, launching.signal]), deps.requiredModel, deps.harnessVersion), deps.launchTimeoutMs, deps, launching);
   } catch (error) {
+    deps.progress({ kind: 'finished', what: 'fixtures', result: 'could not start' });
     return stop(`the fixtures could not start: ${message(error)}`, []);
   }
+  deps.progress({ kind: 'finished', what: 'fixtures', result: session === timedOut ? 'timed out' : 'launch returned' });
   if (session === timedOut) return stop(`the fixtures did not start within ${deps.launchTimeoutMs} ms`, []);
   const fixtures = fixturesOf(session);
   if (fixtures === null) return stop('the suite\'s launch did not return a list of fixtures, each with a name and a model', []);
@@ -144,14 +150,20 @@ async function attempt<S extends Session>(suite: Suite<S>, deps: RunDeps, signal
   if (wrong) return stop(`fixture ${wrong.name} runs on ${wrong.model ?? 'no reported model'}, and only ${deps.requiredModel} is allowed; no check ran`, fixtures);
   const results = new Map<string, CheckResult>();
   let overdue: string | null = null;
-  for (const check of [...suite.checks].sort((a, b) => Number(a.removesFixture) - Number(b.removesFixture))) {
+  const ordered = [...suite.checks].sort((a, b) => Number(a.removesFixture) - Number(b.removesFixture));
+  for (const [index, check] of ordered.entries()) {
+    const what = `check ${index + 1}/${ordered.length} ${check.id}`;
     if (signal.aborted) results.set(check.id, interrupted);
     else if (overdue !== null) results.set(check.id, { outcome: 'not_tested', evidence: [], detail: `check ${overdue} timed out and may still be using the fixtures` });
     else {
+      deps.progress({ kind: 'started', what, limitMs: deps.checkTimeoutMs });
       const result = await runCheck(check, session, deps, signal);
       if (result === timedOut) overdue = check.id;
       results.set(check.id, result === timedOut ? { outcome: 'fail', evidence: [], detail: `no result within ${deps.checkTimeoutMs} ms` } : result);
+      deps.progress({ kind: 'finished', what, result: result === timedOut ? 'timed out, recorded as fail' : result.outcome });
+      continue;
     }
+    deps.progress({ kind: 'note', text: `${what}: not run` });
   }
   const checks = suite.checks.map((c) => describe(c, results.get(c.id) ?? { outcome: 'fail', evidence: [], detail: 'the check has no result' }));
   return { incomplete: signal.aborted ? 'the run was interrupted' : null, fixtures, checks };
@@ -164,10 +176,16 @@ export async function runSuite<S extends Session>(suite: Suite<S>, deps: RunDeps
   try {
     result = await attempt(suite, deps, signal, ledger);
   } finally {
+    // The limit is for each thing the run listed, not for cleanup as a whole. Late work can still add to the list.
+    const what = `cleanup (each listed item limited to ${deps.cleanupTimeoutMs / 1000} s)`;
+    deps.progress({ kind: 'started', what, limitMs: null });
     await ledger.cleanAll(async (work) => {
       const outcome = await within(work, deps.cleanupTimeoutMs, deps, new AbortController());
       return outcome === timedOut ? null : outcome;
     });
+    const listed = ledger.records();
+    const cleaned = listed.filter((e) => e.state === 'cleaned').length;
+    deps.progress({ kind: 'finished', what, result: `${cleaned} of ${listed.length} listed item(s) confirmed cleaned` });
   }
   return { ...result, cleanup: ledger.records().map((e) => ({ ...e, detail: e.detail === null ? null : redactText(e.detail) })) };
 }

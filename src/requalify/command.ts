@@ -30,6 +30,7 @@ export interface CommandDeps {
   readText: (path: string) => string | null;
   writeText: (path: string, text: string) => void;
   print: (line: string) => void;
+  progress: RunDeps['progress'];
 }
 
 /**
@@ -87,8 +88,9 @@ export async function requalify(options: Options, deps: CommandDeps, signal: Abo
     return 2;
   }
   const startedAt = new Date(deps.now()).toISOString();
+  deps.progress({ kind: 'note', text: `requalifying ${options.harness} ${harnessVersion} with ${suite.checks.length} checks, fixtures on ${model} only` });
   const run = await runSuite(suite, {
-    now: deps.now, sleep: deps.sleep, harnessVersion, requiredModel: model, checkTimeoutMs: deps.config.requalifyCheckTimeoutMs,
+    now: deps.now, sleep: deps.sleep, progress: deps.progress, harnessVersion, requiredModel: model, checkTimeoutMs: deps.config.requalifyCheckTimeoutMs,
     launchTimeoutMs: deps.config.requalifyLaunchTimeoutMs, cleanupTimeoutMs: deps.config.requalifyCleanupTimeoutMs,
   }, signal);
   const raw: Report = {

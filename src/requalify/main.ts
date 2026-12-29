@@ -18,6 +18,7 @@ import { loadConfig } from '../core/config.js';
 import { VERSION } from '../version.js';
 import { safeText } from './diagnostics.js';
 import { requalify } from './command.js';
+import { progressPrinter } from './progress.js';
 
 const config = loadConfig(process.env);
 
@@ -44,6 +45,10 @@ if (!isHarness(values.harness)) {
   process.exit(2);
 }
 const interrupt = new AbortController();
+// Progress goes to stderr, so stdout stays the report. The timer is the only thing here that prints unasked.
+const progress = progressPrinter((line) => console.error(line), Date.now);
+const heartbeat = setInterval(() => progress.tick(), config.requalifyProgressIntervalMs);
+heartbeat.unref(); // a run with nothing else left to wait on must end, not be kept alive by its own progress timer
 // Every Ctrl+C only asks the run to stop: cleanup still runs, and each step of it is time-limited.
 process.on('SIGINT', () => interrupt.abort());
 const code = await requalify({
@@ -61,8 +66,10 @@ const code = await requalify({
   readText: (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null),
   writeText: (path, text) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); },
   print: (line) => console.log(line),
+  progress: (event) => progress.event(event),
 }, interrupt.signal).catch((error: unknown) => {
   console.error(`requalify could not complete: ${safeText(error instanceof Error ? error.message : String(error))}`);
   return 2 as const;
 });
+clearInterval(heartbeat);
 process.exit(code);

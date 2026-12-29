@@ -89,6 +89,8 @@ node dist/requalify/main.js --harness claude|codex [--accept]   requalify one ha
                                                to a trusted folder outside every repository (uses Haiku credits).
                                                --accept makes a clean run with every required check passed the baseline
 npm run requalify:claude, npm run requalify:codex   the same command per harness; pass options after -- (-- --accept)
+                                               Progress lines go to stderr: each stage and check as it starts and
+                                               finishes, and what the run is still waiting on.
 ```
 
 ## Rules for working here

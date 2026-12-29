@@ -151,6 +151,8 @@ export interface RoomConfig {
   requalifyLaunchTimeoutMs: number;
   /** Requalify: how long one cleanup step may take before its result is recorded as unknown. */
   requalifyCleanupTimeoutMs: number;
+  /** How often a requalify run says what it is still waiting on. */
+  requalifyProgressIntervalMs: number;
 }
 
 export const DEFAULT_CONFIG: Readonly<RoomConfig> = Object.freeze({
@@ -228,6 +230,7 @@ export const DEFAULT_CONFIG: Readonly<RoomConfig> = Object.freeze({
   requalifyCheckTimeoutMs: 180_000,
   requalifyLaunchTimeoutMs: 300_000,
   requalifyCleanupTimeoutMs: 60_000,
+  requalifyProgressIntervalMs: 15_000,
 });
 
 const ENV_KEYS: Record<keyof RoomConfig, string> = {
@@ -304,6 +307,7 @@ const ENV_KEYS: Record<keyof RoomConfig, string> = {
   requalifyCheckTimeoutMs: 'ROUNDTABLE_REQUALIFY_CHECK_TIMEOUT_MS',
   requalifyLaunchTimeoutMs: 'ROUNDTABLE_REQUALIFY_LAUNCH_TIMEOUT_MS',
   requalifyCleanupTimeoutMs: 'ROUNDTABLE_REQUALIFY_CLEANUP_TIMEOUT_MS',
+  requalifyProgressIntervalMs: 'ROUNDTABLE_REQUALIFY_PROGRESS_INTERVAL_MS',
 };
 
 /** Doubling reconnect schedule from min to max (inclusive), e.g. 250, 500, 1000, 2000, 4000, 5000. */
