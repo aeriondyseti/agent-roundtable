@@ -19,6 +19,14 @@ scheme is semver; versions follow semver from the next release.
   cleaned up, and compares the result with the last accepted baseline. The checks for each harness are not included
   yet, so the command exits 2 until they are (009.01).
 
+- The requalify runner checks idle wake, routing, verified MCP replies, consecutive turns, and unavailable recipients
+  in an isolated pair. It tracks scratch resources through partial starts and interruptions (009.05).
+
+### Fixed
+
+- Acceptance trials no longer count a wake without confirmed idle. Single-harness scenarios no longer assume a
+  Claude fixture. The legacy report distinguishes submission order from evidence of distinct turns (009.05).
+
 ## [2.0.0] - 2026-12-28
 
 ### Added
