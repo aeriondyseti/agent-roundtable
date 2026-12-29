@@ -22,7 +22,7 @@ async function argv({session,signal,now}) {
   const text = 'Reply ack. Test data: "quotes" \\ $ & |\nUnicode — 東京 🌌';
   const r = await exchange(session,a,text,signal);
   const receipt = await session.receipt(r.message.id,a);
-  if (!receipt || receipt !== r.receipt || !r.turn.messages.get(r.message.id)?.startsWith(text+'\n--\n') ||
+  if (!receipt || receipt !== r.receipt || !r.turn.messages.get(r.message.id)?.includes('\n'+text+'\n--\n') ||
       r.delivery.referenced || await b.turn(r.message.id) !== null) throw new Error('Queue receipt or argv mismatch');
   return pass([live('queue argv and matching receipt',receipt,now())]);
 }
@@ -30,27 +30,36 @@ async function argv({session,signal,now}) {
 async function boundary({session,signal,now}) {
   // Above the limit, delivery carries only a preview. The fixture must not reply to an uncovered reference.
   const fx = session.fixtures[1];
-  const body = 'SIZE TEST ' + 'q'.repeat(fx.limit);
-  const {message} = await session.client.request('send',{caller:{kind:'human'},to:[fx.name],body,clientMessageId:randomUUID()});
-  const format = text => buildEnvelope(fx.root,{...message,body:text},fx.name,fx.limit);
-  const n = fx.limit - format('').text.length;
-  if (n <= 0 || format(body.slice(0,n)).referenced || !format(body.slice(0,n+1)).referenced)
-    throw new Error('Unexpected envelope boundary');
-  for (;;) {
+  const {items} = await session.client.request('read',{limit:1});
+  const sample = {...items[0].message, from:{name:'human',kind:'human',identity:{mode:'human'}}, body:'',
+    replyTo:null, crossing:undefined, to:[fx.name], addressing:'direct'};
+  const n = fx.limit - buildEnvelope(fx.root,sample,fx.name,fx.limit).text.length;
+  if (n < 'SIZE TEST '.length) throw new Error('No room for size probe');
+  const evidence = [];
+  for (const size of [n,n+1]) {
+    const body = 'SIZE TEST '.padEnd(size,'q');
     signal.throwIfAborted();
-    const t = await fx.turn(message.id);
-    if (t?.endedAt != null) {
-      const [d] = (await session.client.request('deliveries',{messageId:message.id})).deliveries;
-      const envelope = t.messages.get(message.id);
-      const stored = (await session.client.request('read',{messageId:message.id})).items[0]?.message;
-      const receipt = await session.receipt(message.id,fx);
-      if (!receipt || !d?.referenced || !envelope?.includes('[Referenced content:') || envelope.includes(body) ||
-          stored?.body !== body || d.attempts.length !== 1) throw new Error('Unverified reference fallback');
-      return pass([live('referenced beyond envelope limit',String(fx.limit),now()),
-        {kind:'simulated',what:'full and one over, body lengths',value:n + ' and ' + (n+1),observedAt:now()}]);
+    const {message} = await session.client.request('send',{caller:{kind:'human'},to:[fx.name],body,clientMessageId:randomUUID()});
+    const expected = buildEnvelope(fx.root,message,fx.name,fx.limit);
+    if (expected.referenced !== (size > n) || (size === n && expected.text.length !== fx.limit))
+      throw new Error('Unexpected envelope boundary');
+    for (;;) {
+      signal.throwIfAborted();
+      const t = await fx.turn(message.id);
+      if (t?.endedAt != null) {
+        const [d] = (await session.client.request('deliveries',{messageId:message.id})).deliveries;
+        const stored = (await session.client.request('read',{messageId:message.id})).items[0]?.message;
+        const receipt = await session.receipt(message.id,fx);
+        if (!receipt || d?.state !== 'submitted' || d.repliedBy || d.referenced !== expected.referenced ||
+            t.messages.get(message.id) !== expected.text || stored?.body !== body || d.attempts.length !== 1)
+          throw new Error('Unverified native envelope, reference or storage');
+        evidence.push(live(size === n ? 'exact envelope limit' : 'reference one over',fx.limit + ' ' + receipt,now()));
+        break;
+      }
+      await sleep(session.pollMs,undefined,{signal});
     }
-    await sleep(session.pollMs,undefined,{signal});
   }
+  return pass(evidence);
 }
 
 // Exercise the dispatcher in a different ledger. Never inject faults into the daemon or a real delivery.
@@ -93,7 +102,22 @@ async function failure({session,signal,now}) {
 
 export const suite = {
   async launch(ledger,signal,model) {
-    return {...await launchPair({ledger,signal,model,harness:'codex',start}), ledger};
+    let halted = false;
+    const pair = await launchPair({ledger,signal,model,harness:'codex',
+      start:args => start({...args,halt:()=>{halted=true;}})});
+    for (const fx of pair.fixtures) {
+      const turn = fx.turn.bind(fx);
+      fx.turn = async id => {
+        const found = await turn(id);
+        if (found) {
+          const {items} = await pair.client.request('read',{messageId:id});
+          const expected = buildEnvelope(fx.root,items[0].message,fx.name,fx.limit).text.split('\n')[0];
+          if (found.messages.get(id).split('\n')[0] !== expected) throw new Error('Native envelope header mismatch');
+        }
+        return found;
+      };
+    }
+    return {...pair, ledger, halted:()=>halted};
   },
   checks:[
     check('models','Created and observed models',async ({session,now}) => pass(session.fixtures.map(f =>
@@ -105,5 +129,8 @@ export const suite = {
     ...['resume','approval','interrupt','observer'].map(id => ({
       ...check(id,id,async () => ({outcome:'not_tested',evidence:[],detail:'Outside this qualification run'})),required:false,
     })),
-  ],
+  ].map(c => ({...c, async run(ctx) {
+    if (ctx.session.halted()) return {outcome:'not_tested',evidence:[],detail:'Stopped after model mismatch'};
+    return c.run(ctx);
+  }})),
 };

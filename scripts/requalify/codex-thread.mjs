@@ -7,6 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { ProbeClient } from '../acceptance/codex-client.mjs';
 import { fixtureConfig } from '../acceptance/codex-fixture.mjs';
 import { codexOptionsFrom, CodexAdapter } from '../../dist/adapters/codex/adapter.js';
+import { statusEvidence } from '../../dist/adapters/codex/status.js';
 import { loadConfig } from '../../dist/core/config.js';
 import { fixtureTurns } from '../../dist/requalify/codex.js';
 
@@ -21,7 +22,7 @@ On an explicit NOT SENT only, review the returned items. If all fit, use the new
 After any successful call end your turn immediately.`;
 }
 
-export async function start({name,root,dist,whoIs,model,ledger,signal}) {
+export async function start({name,root,dist,whoIs,model,ledger,signal,halt}) {
   if (model !== 'gpt-6-luna' || !['fxa','fxb'].includes(name)) throw new Error('Expected Luna and a disposable fixture');
   const config = loadConfig();
   const adapter = new CodexAdapter(codexOptionsFrom(config,root));
@@ -58,7 +59,9 @@ export async function start({name,root,dist,whoIs,model,ledger,signal}) {
       const active = (await read()).turns.find(t => t.status === 'inProgress');
       if (active) await client.rpc('turn/interrupt',{threadId:sessionId,turnId:active.id});
     } catch { /* Even a thread with no turn history must be deleted. */ }
-    await client.rpc('thread/delete',{threadId:sessionId});
+    const ack = await client.rpc('thread/delete',{threadId:sessionId});
+    if (!ack || typeof ack !== 'object' || Array.isArray(ack) || ack.deleted === false)
+      throw new Error('Thread deletion unconfirmed');
   }
   const stop = () => stopping ??= remove();
   entry.setCleanup(async () => { await stop(); return {state:'cleaned',detail:null}; });
@@ -71,7 +74,7 @@ export async function start({name,root,dist,whoIs,model,ledger,signal}) {
     if (!path) throw new Error('No Codex fixture rollout path');
     try { return fixtureTurns(await readFile(path,'utf8'),sessionId,room,name); }
     catch (error) {
-      if (error.message === 'Unexpected Codex turn model') { await stop(); signal.throwIfAborted(); }
+      if (error.message === 'Unexpected Codex turn model') halt();
       throw error;
     }
   };
@@ -91,10 +94,13 @@ export async function start({name,root,dist,whoIs,model,ledger,signal}) {
     name, harness:'codex', kind:'live', sessionId, stop, model:created.model, turnModel:initial.model,
     limit:adapter.maxEnvelopeChars, root,
     async status() {
-      const last = (await read()).turns.at(-1);
-      await turns();
-      const state = last?.status === 'completed' ? 'idle' : last?.status === 'inProgress' ? 'busy' : 'unknown';
-      return {state,observedAt:Date.now()};
+      const thread = await read();
+      const observedAt = Date.now();
+      const activity = statusEvidence(thread.status).activity;
+      const last = thread.turns.at(-1);
+      const observed = (await turns()).at(-1);
+      const idle = activity === 'idle' && last?.status === 'completed' && observed?.endedAt != null && observed.turnId === last.id;
+      return {state:idle ? 'idle' : activity === 'busy' ? 'busy' : 'unknown',observedAt};
     },
     async turn(id) {
       const found = (await turns()).find(t => t.messages.has(id));

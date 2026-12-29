@@ -19,7 +19,9 @@ export function fixtureTurns(text: string, thread: string, room: string, name: s
       if (i === lines.length - 1) break; // A concurrent append may not have written the final newline yet.
       throw new Error('Malformed Codex fixture record');
     }
-    const p = row?.payload;
+    const data = row?.payload;
+    const input = row?.type === 'response_item' && data?.type === 'message' && data.role === 'user';
+    const p = input ? {type:'user_message', message:data.content?.[0]?.text} : data;
     if (row?.type === 'session_meta') {
       if (p?.id !== thread) throw new Error('Wrong Codex fixture transcript');
       owned = true;
@@ -31,7 +33,7 @@ export function fixtureTurns(text: string, thread: string, room: string, name: s
       if (p.model !== 'gpt-6-luna') throw new Error('Unexpected Codex turn model');
       if (current && (!p.turn_id || p.turn_id === current.turnId)) current.model = p.model;
     }
-    if (row.type !== 'event_msg') continue;
+    if (row.type !== 'event_msg' && !input) continue;
     if (p.type === 'task_started') {
       if (!Number.isFinite(at) || typeof p.turn_id !== 'string' || !p.turn_id) throw new Error('Unknown Codex turn start');
       turns.push({turnId:p.turn_id, previousTurnId:current?.turnId ?? null, startedAt:at, endedAt:null, model:null, messages:new Map()});
@@ -47,7 +49,7 @@ export function fixtureTurns(text: string, thread: string, room: string, name: s
         if (header[1] !== room || header[3] !== name) throw new Error('Wrong Codex delivery route');
         const id = header[2]!;
         if (turns.some((turn) => turn.messages.has(id))) throw new Error('Duplicate native envelope');
-        current.messages.set(id, p.message.slice(header[0].length));
+        current.messages.set(id, p.message);
       }
     }
   }

@@ -65,6 +65,10 @@ export class ProbeClient {
       try { msg = JSON.parse(Buffer.concat(this.parts).toString()); }
       catch { this.socket.destroy(new Error('Invalid daemon frame')); return; }
       this.parts = [];
+      if (!msg || typeof msg !== 'object' || Array.isArray(msg)) {
+        this.socket.destroy(new Error('Invalid daemon response'));
+        return;
+      }
       const event = { at: Date.now(), msg }; if(!msg.method || ['turn/started','turn/completed'].includes(msg.method)) this.events.push(event);
       // Log only events for probe threads, request responses, and targeted server requests.
       const threadId = msg.params?.threadId ?? msg.params?.thread?.id;
@@ -77,7 +81,11 @@ export class ProbeClient {
     return new Promise((resolve, reject) => {
       const id = ++this.seq;
       const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`RPC timeout ${method}`)); }, 30000);
-      this.pending.set(id, msg => { clearTimeout(timer); msg.error ? reject(new Error(`RPC ${method} failed (code ${Number.isInteger(msg.error.code) ? msg.error.code : 'unknown'})`)) : resolve(msg.result); });
+      this.pending.set(id, msg => {
+        clearTimeout(timer);
+        if (msg.error || !Object.hasOwn(msg,'result')) reject(new Error(`RPC ${method} failed (code ${Number.isInteger(msg.error?.code) ? msg.error.code : 'unknown'})`));
+        else resolve(msg.result);
+      });
       this.send({ id, method, params });
     });
   }
