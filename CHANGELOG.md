@@ -12,6 +12,12 @@ scheme is semver; versions follow semver from the next release.
 
 ## [Unreleased]
 
+### Changed
+
+- The top bar shows a dim `inbox ?` for an online agent whose inbox state the room doesn't know, in the grid and in the
+  compact chips. Before, it showed nothing, the same as for a covered inbox. A covered inbox still shows nothing. An
+  agent's state is unknown until that agent has called `roundtable_inbox` once (017.04).
+
 ## [2.1.0] - 2026-12-28
 
 ### Added

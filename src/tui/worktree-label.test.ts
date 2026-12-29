@@ -40,7 +40,7 @@ const ws = (cwd: string | null, g: GitInfo | null = git()): WorkspaceInfo => ({
   git: g !== null && g.status === 'ok' && g.root === null ? { ...g, root: cwd } : g,
 });
 const agent = (name: string, workspace: WorkspaceInfo | null): ParticipantState => ({
-  name, harness: 'claude', sessionId: name, liveness: 'online', livenessCheckedAt: null, activity: 'idle', pending: 0, usage: null, ...(workspace ? { workspace } : {}),
+  name, harness: 'claude', sessionId: name, liveness: 'online', livenessCheckedAt: null, activity: 'idle', pending: 0, inbox: { snapshot: 's', uncovered: 0, checkedAt: '2026-09-28T10:00:00Z' }, usage: null, ...(workspace ? { workspace } : {}),
 });
 
 test('an agent is placed in the deepest worktree that holds its folder, else the project folder, else outside', () => {

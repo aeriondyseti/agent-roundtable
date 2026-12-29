@@ -4,10 +4,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { MessageCrossingInfo } from '../contracts/crossing.js';
 import { HUMAN, type MessageWithDeliveries, type ParticipantState } from '../contracts/domain.js';
-import { DELIVERY_LEGEND, lineText, messageLines } from './format.js';
+import { DELIVERY_LEGEND, lineCols, lineText, messageLines } from './format.js';
 import { FakeRoomSource } from './fake-source.js';
 import { sidePanelLines } from './sidepanel.js';
-import { inboxCell, participantChip } from './topbar.js';
+import { inboxCell, participantChip, participantLines } from './topbar.js';
 import { agentGrid } from './topgrid.js';
 
 const src = new FakeRoomSource({ participants: [] });
@@ -71,9 +71,39 @@ const inbox = (uncovered: number) => ({ snapshot: 's', uncovered, checkedAt: '20
 test('inboxCell: a count only when something is uncovered, known, and live', () => {
   assert.equal(lineText(inboxCell(agent('a', { inbox: inbox(3) }), false)), '3 not covered');
   assert.deepEqual(inboxCell(agent('a', { inbox: inbox(0) }), false), []);
-  assert.deepEqual(inboxCell(agent('a'), false), [], 'unknown is not zero, and not shown as a count');
-  assert.deepEqual(inboxCell(agent('a', { inbox: null }), false), []);
   assert.deepEqual(inboxCell(agent('a', { inbox: inbox(3) }), true), [], 'not while disconnected');
+});
+
+test('inboxCell: an online agent with no inbox state says "inbox ?", quietly; covered and not-online stay blank', () => {
+  for (const unknown of [agent('a'), agent('a', { inbox: null })]) {
+    assert.deepEqual(inboxCell(unknown, false), [{ text: 'inbox ?', dim: true }], 'unknown is not zero, not covered, and not a count');
+    assert.deepEqual(inboxCell(unknown, true), [], 'not while disconnected');
+  }
+  assert.deepEqual(inboxCell(agent('a', { inbox: inbox(0) }), false), [], 'covered stays blank');
+  for (const liveness of ['offline', 'rebind_needed', 'unknown'] as const) {
+    assert.deepEqual(inboxCell(agent('a', { liveness }), false), [], `${liveness}: the status already says why nothing is known`);
+  }
+});
+
+test('both top-bar layouts show "inbox ?" for the unknown agent only, and keep it within narrow widths', () => {
+  const crew = [agent('astra'), agent('claude', { inbox: inbox(0) }), agent('gone', { liveness: 'offline' })];
+  const grid = (width: number, stale: boolean) => agentGrid(crew, { width, stale, project: null, maxRows: 6 });
+  const chips = (width: number, stale: boolean) => participantLines(crew, { width, stale, project: null, mono: false, maxLines: 6 });
+  const rows = grid(100, false)!.map(lineText);
+  const row = (name: string) => rows.find((r) => r.includes(name))!;
+  assert.match(row('astra'), /idle\s+inbox \?\s+ctx/);
+  assert.doesNotMatch(row('claude'), /inbox/, 'covered: its cell in the column is empty');
+  assert.doesNotMatch(row('gone'), /inbox/);
+  assert.equal(row('astra').indexOf('ctx'), row('claude').indexOf('ctx'), 'ctx column stays aligned');
+  const chipText = chips(200, false).map(lineText).join('\n');
+  assert.match(chipText, /astra idle · inbox \? ctx/);
+  assert.equal(chipText.match(/inbox \?/g)?.length, 1, 'only the online agent with unknown state');
+  for (const width of [24, 32, 40, 56]) {
+    for (const l of chips(width, false)) assert.ok(lineCols(l) <= width, `chips at ${width}: ${lineText(l)}`);
+    for (const l of grid(width, false) ?? []) assert.ok(lineCols(l) <= width, `grid at ${width}: ${lineText(l)}`);
+  }
+  assert.doesNotMatch(grid(100, true)!.map(lineText).join('\n'), /inbox/, 'disconnected: no inbox claim in the grid');
+  assert.doesNotMatch(chips(200, true).map(lineText).join('\n'), /inbox/, 'disconnected: no inbox claim in the chips');
 });
 
 test('the agent grid shows the count in its own aligned column', () => {
@@ -138,8 +168,8 @@ test('the side panel shows the inbox row even when the agent has a model/branch 
   assert.ok(lines.some((l) => /gpt-5/.test(l)));
 });
 
-test('with no inbox counts the agent grid keeps its pre-M7 spacing', () => {
-  const rows = agentGrid([agent('astra'), agent('claude', { inbox: inbox(0) })], { width: 100, stale: false, project: null, maxRows: 6 })!.map(lineText);
+test('with every inbox covered the agent grid keeps its pre-M7 spacing', () => {
+  const rows = agentGrid([agent('astra', { inbox: inbox(0) }), agent('claude', { inbox: inbox(0) })], { width: 100, stale: false, project: null, maxRows: 6 })!.map(lineText);
   for (const r of rows.filter((x) => /astra|claude/.test(x))) assert.match(r, /idle {2}ctx/, 'no empty inbox column (one GAP only)');
 });
 test('an agent+human message whose only agent delivery is withdrawn is not "wholly withdrawn"', () => {

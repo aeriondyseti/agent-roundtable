@@ -47,13 +47,14 @@ export function activityLabel(p: ParticipantState): { text: string; color?: stri
 
 /**
  * M7: how many messages addressed to this agent its latest snapshot does not cover ("3 not covered"). Empty when
- * covered, unknown (no inbox info from the service), or disconnected: an unknown count is never shown as zero. Display
- * only; it never stands in for a token.
+ * covered or disconnected. An online agent whose inbox state the service doesn't know shows a quiet "inbox ?"
+ * (017.04): unknown is never shown as covered, nor as zero. An agent that isn't online shows nothing, because its
+ * status already says why nothing is known. Display only; it never stands in for a token.
  */
 export function inboxCell(p: ParticipantState, stale: boolean): Line {
-  const n = p.inbox?.uncovered;
-  if (stale || n === undefined || n <= 0) return [];
-  return [{ text: `${n} not covered`, color: 'yellow' }];
+  if (stale) return [];
+  if (!p.inbox) return p.liveness === 'online' ? [{ text: 'inbox ?', dim: true }] : [];
+  return p.inbox.uncovered > 0 ? [{ text: `${p.inbox.uncovered} not covered`, color: 'yellow' }] : [];
 }
 
 /**
