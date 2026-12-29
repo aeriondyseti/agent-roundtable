@@ -176,14 +176,16 @@ export async function runSuite<S extends Session>(suite: Suite<S>, deps: RunDeps
   try {
     result = await attempt(suite, deps, signal, ledger);
   } finally {
-    // The limit is for each thing the run created, not for cleanup as a whole.
-    deps.progress({ kind: 'started', what: `cleanup of ${ledger.records().length} created item(s), each limited to ${deps.cleanupTimeoutMs / 1000} s`, limitMs: null });
+    // The limit is for each thing the run listed, not for cleanup as a whole. Late work can still add to the list.
+    const what = `cleanup (each listed item limited to ${deps.cleanupTimeoutMs / 1000} s)`;
+    deps.progress({ kind: 'started', what, limitMs: null });
     await ledger.cleanAll(async (work) => {
       const outcome = await within(work, deps.cleanupTimeoutMs, deps, new AbortController());
       return outcome === timedOut ? null : outcome;
     });
-    const cleaned = ledger.records().filter((e) => e.state === 'cleaned').length;
-    deps.progress({ kind: 'finished', what: `cleanup of ${ledger.records().length} created item(s), each limited to ${deps.cleanupTimeoutMs / 1000} s`, result: `${cleaned} of ${ledger.records().length} cleaned` });
+    const listed = ledger.records();
+    const cleaned = listed.filter((e) => e.state === 'cleaned').length;
+    deps.progress({ kind: 'finished', what, result: `${cleaned} of ${listed.length} listed item(s) confirmed cleaned` });
   }
   return { ...result, cleanup: ledger.records().map((e) => ({ ...e, detail: e.detail === null ? null : redactText(e.detail) })) };
 }

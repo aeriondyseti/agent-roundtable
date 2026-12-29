@@ -1,6 +1,8 @@
 // Lines that show a run is still working. The runner says what starts and finishes; whoever owns the timer calls `tick`
 // between those, so a slow stage looks different from a hung one.
 
+import { safeText } from './diagnostics.js';
+
 export type Progress =
   /** `limitMs` null: nothing limits this stage as a whole. */
   | { kind: 'started'; what: string; limitMs: number | null }
@@ -13,6 +15,8 @@ export interface ProgressPrinter {
   tick(): void;
 }
 
+/** A suite is an untyped file, so its names are data: no token shapes, and nothing that starts a new line or moves the cursor. */
+const plain = (text: string): string => safeText(text).replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ');
 const seconds = (ms: number): string => `${Math.round(ms / 1000)} s`;
 
 export function progressPrinter(print: (line: string) => void, now: () => number): ProgressPrinter {
@@ -20,7 +24,7 @@ export function progressPrinter(print: (line: string) => void, now: () => number
   let current: { what: string; since: number; limitMs: number | null } | null = null;
   const line = (text: string): void => {
     const elapsed = Math.floor((now() - begun) / 1000);
-    print(`[${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, '0')}] ${text}`);
+    print(`[${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, '0')}] ${plain(text)}`);
   };
   return {
     event(event) {

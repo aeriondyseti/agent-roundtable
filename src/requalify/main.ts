@@ -48,6 +48,7 @@ const interrupt = new AbortController();
 // Progress goes to stderr, so stdout stays the report. The timer is the only thing here that prints unasked.
 const progress = progressPrinter((line) => console.error(line), Date.now);
 const heartbeat = setInterval(() => progress.tick(), config.requalifyProgressIntervalMs);
+heartbeat.unref(); // a run with nothing else left to wait on must end, not be kept alive by its own progress timer
 // Every Ctrl+C only asks the run to stop: cleanup still runs, and each step of it is time-limited.
 process.on('SIGINT', () => interrupt.abort());
 const code = await requalify({

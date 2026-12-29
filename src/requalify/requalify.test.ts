@@ -252,9 +252,9 @@ test('a run says what starts and finishes, and the printer says what it is still
   const { deps } = clock();
   const suite = suiteOf([check('wake', async () => live('woke'), {}), check('offline', async () => live('held'), { removesFixture: true })], ['claude-haiku-5-5'], []);
   await runSuite(suite, { ...deps, progress: (e) => { events.push(e.kind === 'note' ? e.text : `${e.what}: ${e.kind === 'started' ? 'started' : e.result}`); } }, never);
-  assert.deepEqual(events.map((e) => e.replace(/cleanup of .*?: /, 'cleanup: ')), [
+  assert.deepEqual(events.map((e) => e.replace(/cleanup \(.*?\): /, 'cleanup: ')), [
     'fixtures: started', 'fixtures: launch returned', 'check 1/2 wake: started', 'check 1/2 wake: pass',
-    'check 2/2 offline: started', 'check 2/2 offline: pass', 'cleanup: started', 'cleanup: 3 of 3 cleaned',
+    'check 2/2 offline: started', 'check 2/2 offline: pass', 'cleanup: started', 'cleanup: 3 of 3 listed item(s) confirmed cleaned',
   ]);
   let at = 0;
   const printed: string[] = [];
@@ -267,4 +267,8 @@ test('a run says what starts and finishes, and the printer says what it is still
   printer.event({ kind: 'finished', what: 'check 1/2 wake', result: 'pass' });
   printer.tick();
   assert.deepEqual(printed, ['[0:00] check 1/2 wake: started (limit 180 s)', '[1:15] check 1/2 wake: still running, 75 s of 180 s', '[1:20] check 1/2 wake: pass after 80 s']);
+  printed.length = 0;
+  printer.event({ kind: 'note', text: 'check 1/1 TOKEN=fixture-only\n[9:99] forged line\u001b[2J: not run' });
+  assert.equal(printed.length, 1);
+  assert.doesNotMatch(printed[0]!, /fixture-only|[\n\u001b]/, 'a suite id cannot leak a token shape, start a line or send a control code');
 });
