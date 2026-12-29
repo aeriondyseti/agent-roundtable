@@ -83,10 +83,11 @@ export async function start({name,root,dist,cwd=root,pinRoot=true}) {
         if(!rollout)return null;
         const text=await fs.readFile(rollout,'utf8');let started=null;
         for(const line of text.split('\n')){let row;try{row=JSON.parse(line);}catch{continue;}
-          const at=Date.parse(row.timestamp);if(at<sinceMs)continue;
+          const at=Date.parse(row.timestamp);if(!Number.isFinite(at)||at<sinceMs)continue;
+          if(row.type==='event_msg'&&['task_complete','turn_aborted'].includes(row.payload?.type))started=null;
           if(row.type==='event_msg'&&row.payload?.type==='task_started')started=at;
-          if(row.type==='event_msg'&&row.payload?.type==='user_message'&&String(row.payload.message).includes(messageId))return started??at;
-          if(row.type==='response_item'&&row.payload?.type==='message'&&row.payload.role==='user'&&JSON.stringify(row.payload.content).includes(messageId))return started??at;
+          if(row.type==='event_msg'&&row.payload?.type==='user_message'&&String(row.payload.message).includes(messageId))return started;
+          if(row.type==='response_item'&&row.payload?.type==='message'&&row.payload.role==='user'&&JSON.stringify(row.payload.content).includes(messageId))return started;
         }return null;
       },
     };

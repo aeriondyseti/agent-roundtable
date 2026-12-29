@@ -36,6 +36,12 @@ export async function launchPair({ ledger, signal, model, harness, start }: Laun
   const create = async (name: string) => {
     signal.throwIfAborted();
     const fx = await start({ name, root, dist, whoIs, ledger, signal, model });
+    if (!ledger.records().some((r) => r.label === name && r.id !== null && r.id === fx.sessionId)) {
+      const missing = ledger.register('untracked session', name);
+      missing.attach(fx.sessionId);
+      missing.setCleanup(async () => { await fx.stop(); return {state:'cleaned', detail:null}; });
+      throw new Error('Fixture did not register its native session for cleanup');
+    }
     signal.throwIfAborted();
     if (fx.name !== name || fx.harness !== harness || !modelMatches(fx.model, model) || !(await whoIs(name, fx.sessionId)))
       throw new Error('Wrong fixture binding or model');
@@ -139,11 +145,11 @@ async function wake({session: s, signal}: CheckContext<Pair>) {
   for (const fx of [a,b]) {
     const at = await idle(s, fx, signal);
     const r = await answered(s, fx, await send(s, 'wake: reply ack', [fx.name], signal), signal);
-    if (r.message.addressing !== 'direct' || await (fx === a ? b : a).turn(r.message.id)) throw new Error('Cross-session delivery');
+    if (r.message.addressing !== 'direct' || await (fx === a ? b : a).turn(r.message.id) !== null) throw new Error('Cross-session delivery');
     other.push([fx === a ? b : a, r.message.id]);
     result.push(fact('idle', at, fx.name), ...times(r));
   }
-  for (const [fx, id] of other) if (await fx.turn(id)) throw new Error('Delayed cross-session delivery');
+  for (const [fx, id] of other) if (await fx.turn(id) !== null) throw new Error('Delayed cross-session delivery');
   return result;
 }
 
