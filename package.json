@@ -17,7 +17,10 @@
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
     "test": "npm run clean && npm run build && node --test \"dist/**/*.test.js\"",
     "tui": "node dist/cli/main.js tui",
-    "tui:demo": "node dist/cli/main.js tui --demo"
+    "tui:demo": "node dist/cli/main.js tui --demo",
+    "requalify": "node dist/requalify/main.js",
+    "requalify:claude": "node dist/requalify/main.js --harness claude",
+    "requalify:codex": "node dist/requalify/main.js --harness codex"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.30.1",

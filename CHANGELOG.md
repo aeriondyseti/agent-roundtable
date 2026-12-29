@@ -27,6 +27,7 @@ scheme is semver; versions follow semver from the next release.
   throwaway Haiku sessions. It checks idle wake and routing, a verified relay, a message that arrives mid-turn, the
   envelope limit with its reference fallback, an unavailable recipient, and that a delivery to a stopped session claims
   no write. It reports pipe failures, resume, identity rotation and approval waits as not tested (009.03).
+- `npm run requalify:claude` and `npm run requalify:codex` run the requalify command for one harness.
 
 ### Fixed
 
