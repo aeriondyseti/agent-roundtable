@@ -256,7 +256,8 @@ and the container folder that holds them, share it.
 - **Withdraw** your own message with `roundtable_withdraw` before native submission. Results are per recipient;
   submitted, submitting or uncertain deliveries cannot be reported as successfully withdrawn.
 - **Baseline** is a deliberate, audited skip of old history without review, never an automatic response to a
-  rejected send. Use only when intentionally accepting that trade-off.
+  rejected send. Without a snapshot, the inbox starts after your latest explicit baseline for this native session in
+  this pairing session. Keep your newest snapshot for sends and for coverage since that baseline.
 - **Look around** with `roundtable_who` (participants and liveness), `roundtable_read` (history), and `roundtable_inbox` (your
   uncovered addressed content and snapshot).
 - When a room tool is unavailable, fall back to the documented CLI, never to hand-built shell strings with

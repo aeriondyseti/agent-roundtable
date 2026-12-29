@@ -71,9 +71,30 @@ export class InboxStore {
     // still roll back. Caches only contain records read from persisted storage.
     return token;
   }
+  // A colon separates this internal key from opaque base64url tokens. The ledger checks
+  // the open pairing session and clears crossing records when that session ends.
+  private baselineKey(scope: string): string {
+    return `baseline:${scope}`;
+  }
+
+  private latestBaseline(scope: string): string | undefined {
+    const token = this.ledger.crossing<unknown>(this.baselineKey(scope), scope, 'baseline_pointer');
+    if (token === null) return undefined;
+    if (typeof token !== 'string' || token.length === 0) {
+      throw new RoomError('invalid_state', 'The saved inbox baseline is unavailable.');
+    }
+    return token;
+  }
+
   review(scope:string,options:ReviewOptions={}):InboxReviewPage {
     return this.ledger.transaction(()=>{
       const page=this.page(scope,options);
+      if (page.baseline) {
+        // Replace only the pointer, in the same transaction as the immutable audit and snapshot.
+        const key = this.baselineKey(scope);
+        this.ledger.discardCrossing(key, scope, 'baseline_pointer');
+        this.ledger.putCrossing(key, scope, 'baseline_pointer', page.snapshot);
+      }
       // Display-only pointer. Eligibility NEVER reads this; it always requires
       // the token explicitly supplied on that particular send.
       this.ledger.setInboxDisplay(scope,page.snapshot);
@@ -85,7 +106,15 @@ export class InboxStore {
     if(options.limit!==undefined&&(!Number.isSafeInteger(options.limit)||options.limit<1))throw new RoomError('bad_request','Inbox limit must be a positive integer.');
     const limit=Math.min(options.limit??20,100);
     let state:Snapshot={version:1,covered:[],exempted:[],parts:{}};
-    if(options.snapshot!==undefined){const found=this.snapshot(scope,options.snapshot);if(!found)throw new RoomError('bad_request','Invalid inbox snapshot.');state=structuredClone(found);}
+    // An explicit token always means exactly what it covered, even after a newer baseline.
+    const cold = options.snapshot === undefined && options.cursor === undefined && !options.baseline;
+    const parent = cold ? this.latestBaseline(scope) : options.snapshot;
+    if (parent !== undefined) {
+      const found = this.snapshot(scope, parent);
+      if (!found && cold) throw new RoomError('invalid_state', 'The saved inbox baseline is unavailable.');
+      if (!found) throw new RoomError('bad_request', 'Invalid inbox snapshot.');
+      state = found;
+    }
     if(options.cursor!==undefined){
       const cursor=this.ledger.crossing<Cursor>(options.cursor,scope,'cursor');
       if(!cursor||cursor.snapshot!==options.snapshot)throw new RoomError('bad_request','Inbox cursor does not match this snapshot.');
@@ -123,7 +152,7 @@ export class InboxStore {
       if(state.parts[key]?.next===chunks.length){state.covered.push(key);done.add(key);delete state.parts[key];}
     }
     const remaining=history.filter(i=>!done.has(i.message.id)).length;
-    const snapshot=this.issue(scope,state,options.snapshot);
+    const snapshot=this.issue(scope,state,parent);
     let nextCursor:string|null=null;
     if(remaining){nextCursor=id();this.ledger.putCrossing(nextCursor,scope,'cursor',{snapshot});}
     return {items,snapshot,hasMore:remaining>0,nextCursor,remaining};

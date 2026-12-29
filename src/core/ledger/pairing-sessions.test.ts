@@ -159,3 +159,57 @@ test('two sessions are never open at once', t => {
   const db = new DatabaseSync(ledgerFile(root));
   try { assert.throws(() => db.exec("INSERT INTO pairing_sessions(id,started_at) VALUES('second','now')"), /UNIQUE/); } finally { db.close(); }
 });
+
+test('a cold review uses the last explicit skip across restart, never the display or a rolled-back skip', t => {
+  const root = tempRoot(t);
+  const baseline = withLedger(root, ledger => {
+    const store = new InboxStore(ledger);
+    ledger.enqueue(input({ body: 'first' }));
+    const first = store.review(scope, { baseline: { reason: 'start here' } });
+    ledger.enqueue(input({ body: 'second' }));
+    const latest = store.review(scope, { baseline: { reason: 'resume here' } });
+    assert.equal(store.uncovered(scope, first.snapshot), 1);
+    assert.equal(latest.baseline?.exemptedCount, 2);
+    assert.ok(ledger.crossing(first.baseline!.attemptId, scope, 'baseline'));
+    ledger.enqueue(input({ body: 'after the cutoff' }));
+    assert.throws(() => ledger.transaction(() => {
+      store.review(scope, { baseline: { reason: 'rolled back' } });
+      throw new Error('abort outer transaction');
+    }), /abort outer transaction/);
+    const displayed = store.review(scope, { snapshot: latest.snapshot });
+    assert.equal(store.uncovered(scope, displayed.snapshot), 0);
+    return latest.snapshot;
+  });
+  withLedger(root, ledger => {
+    const store = new InboxStore(ledger);
+    ledger.enqueue(input({ body: 'after restart' }));
+    const page = store.review(scope, { limit: 1 });
+    assert.equal(page.baseline, undefined);
+    assert.equal(page.remaining, 1);
+    assert.equal(page.items[0]?.kind === 'full_message' && page.items[0].value.message.body, 'after the cutoff');
+    assert.equal(store.uncovered(scope, baseline), 2);
+    assert.throws(() => store.review(scope, { cursor: page.nextCursor! }), /does not match/);
+    const next = store.review(scope, { snapshot: page.snapshot, cursor: page.nextCursor! });
+    assert.equal(next.items[0]?.kind === 'full_message' && next.items[0].value.message.body, 'after restart');
+    assert.equal(next.remaining, 0);
+    assert.throws(() => store.review(scope, { snapshot: 'invalid' }), /Invalid inbox snapshot/);
+  });
+});
+
+test('closing the pairing session clears the saved skip even for the same native session', t => {
+  withLedger(tempRoot(t), ledger => {
+    const store = new InboxStore(ledger);
+    ledger.enqueue(input({ body: 'old session' }));
+    const old = store.review(scope, { baseline: { reason: 'skip history' } });
+    const intent = { session: ledger.currentSession()!.id, requestedAt: new Date().toISOString(), agents: ['astra'], farewellId: null };
+    ledger.putSessionEnd(intent);
+    ledger.closeSession(intent, []);
+    ledger.openSession();
+    ledger.enqueue(input({ body: 'new session' }));
+    const page = store.review(scope);
+    assert.equal(page.items.length, 1);
+    assert.equal(page.items[0]?.kind === 'full_message' && page.items[0].value.message.body, 'new session');
+    assert.deepEqual(store.snapshot(scope, page.snapshot)?.exempted, []);
+    assert.equal(store.snapshot(scope, old.snapshot), null);
+  });
+});
