@@ -8,7 +8,7 @@ import { gitLabel, participantChip, shortModel, workspaceDetail } from './topbar
 const git = (over: Partial<GitInfo> = {}): GitInfo => ({ status: 'ok', root: 'X:/repo', worktree: null, branch: 'sprint/6.7', detached: false, head: 'a1b2c3d4e5f6',
   dirty: 3, staged: 2, modified: 2, untracked: 1, ahead: 1, behind: 0, checkedAt: '2026-09-28T16:00:00Z', ...over });
 const ws = (over: Partial<WorkspaceInfo> = {}): WorkspaceInfo => ({ model: 'claude-opus-5-5', cwd: 'X:/repo/.claude/worktrees/sprint-6.7', cwdSource: 'claude-transcript', git: git(), observedAt: '2026-09-28T16:00:00Z', ...over });
-const agent = (over: Partial<ParticipantState> = {}): ParticipantState => ({ name: 'claude', harness: 'claude', sessionId: 's', liveness: 'online', livenessCheckedAt: null, activity: 'busy', pending: 0, usage: null, ...over });
+const agent = (over: Partial<ParticipantState> = {}): ParticipantState => ({ name: 'claude', harness: 'claude', sessionId: 's', liveness: 'online', livenessCheckedAt: null, activity: 'busy', pending: 0, inbox: { snapshot: 's', uncovered: 0, checkedAt: '2026-09-28T10:00:00Z' }, usage: null, ...over });
 
 test('chip adds model and branch*dirty (unique count, never the overlapping sum); unknown parts are omitted', () => {
   assert.match(lineText(participantChip(agent({ workspace: ws() }), { stale: false, project: null, mono: false })), /● claude busy ctx — · opus-5-5 · sprint\/6\.7\*3$/);
