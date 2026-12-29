@@ -34,7 +34,10 @@ async function idle(s, fx, signal) {
     return status.state === 'idle' ? status.observedAt : null;
   });
 }
-/** When the room wrote `message` to the fixture's pipe. Throws unless that write is settled and is the only claim. */
+/**
+ * When the room's write of `message` to the fixture's pipe settled, which is after the write itself. Throws unless
+ * that write is settled and is the only claim.
+ */
 async function pipeWrite(s, message, fx) {
   const attempts = (await delivery(s, message, fx))?.attempts ?? [];
   const done = attempts.find((attempt) => attempt.outcome === 'submitted');
@@ -56,7 +59,7 @@ async function reply(s, fx, message, signal) {
       throw new Error('the reply did not come from the fixture\'s verified MCP identity');
     if (found.addressing !== 'direct' || found.to.length !== 1 || found.to[0] !== message.from.name) throw new Error('the reply was not addressed to the sender alone');
     const at = Date.parse(found.createdAt);
-    if (!(turn.receivedAt <= at && at <= turn.endedAt)) throw new Error('the reply was not sent inside the turn that handled its message');
+    if (!(turn.receivedAt <= at && turn.startedAt <= at && at <= turn.endedAt)) throw new Error('the reply was not sent inside the turn that handled its message');
     return { message: found, turn, at };
   });
 }
@@ -76,21 +79,27 @@ async function busyOrder({ session: s, signal }) {
   if (running.endedAt !== null) throw new Error('the first turn ended before the second message could be sent');
   const second = await send(s, 'busy 2: reply ack', fx.name);
   const [a, b] = [await reply(s, fx, first, signal), await reply(s, fx, second, signal)];
-  const [wroteFirst, wroteSecond] = [await pipeWrite(s, first, fx), await pipeWrite(s, second, fx)];
+  const [settledFirst, settledSecond] = [await pipeWrite(s, first, fx), await pipeWrite(s, second, fx)];
   if (a.turn.attached || a.turn.turnId !== running.turnId) throw new Error('the first message was not handled by the turn it opened');
-  if (!(a.turn.startedAt <= wroteSecond && wroteSecond <= a.turn.endedAt)) throw new Error('the second message was not written during the first turn');
+  // The second message was sent after turn one was seen running, so anything earlier is contradictory evidence.
+  if (settledSecond < a.turn.startedAt) throw new Error('the second message\'s write settled before the first turn started');
+  if (!(a.turn.receivedAt < b.turn.receivedAt)) throw new Error('the session got the second message before the first');
+  const evidence = [
+    fact('first message write settled', settledFirst, first.id), fact('first turn start', a.turn.startedAt, a.turn.turnId),
+    fact('second message write settled', settledSecond, second.id), fact('first reply', a.at, a.message.id), fact('second reply', b.at, b.message.id),
+  ];
+  // A receipt settles after its write, so one that settled after turn one ended does not say when the write happened.
+  // An attachment carries its own time; a next turn has only the receipt, and without it the case is not shown.
+  if (!b.turn.attached && b.turn.previousTurnId === a.turn.turnId && a.turn.endedAt <= b.turn.startedAt && settledSecond > a.turn.endedAt)
+    return { outcome: 'not_tested', evidence, detail: 'The second message ran as the next turn, and its write settled after the first turn ended, so nothing shows it arrived mid-turn.' };
   let how;
   if (b.turn.attached && b.turn.turnId === a.turn.turnId && a.turn.startedAt <= b.turn.receivedAt && b.turn.receivedAt <= a.turn.endedAt) how = 'attached to the running turn';
   else if (!b.turn.attached && b.turn.previousTurnId === a.turn.turnId && a.turn.endedAt <= b.turn.startedAt) how = 'run as the next turn';
   else throw new Error('the second message was handled neither in the running turn nor in the next one');
-  if (!(a.turn.receivedAt < b.turn.receivedAt)) throw new Error('the session got the second message before the first');
   midTurn = { how, at: b.turn.receivedAt, turnId: b.turn.turnId, laterTurn: !b.turn.attached };
   const replies = a.message.seq < b.message.seq ? 'in the order sent' : 'second message first';
-  return { outcome: 'pass', detail: `The second message was ${how}. Replies came ${replies}; that order is the model's and is not judged.`, evidence: [
-    fact('first message written to the pipe', wroteFirst, first.id), fact('first turn start', a.turn.startedAt, a.turn.turnId),
-    fact('second message written to the pipe', wroteSecond, second.id), fact('second message reached the session', b.turn.receivedAt, `${how} (${b.turn.turnId})`),
-    fact('first reply', a.at, a.message.id), fact('second reply', b.at, b.message.id),
-  ] };
+  return { outcome: 'pass', detail: `The second message was ${how}. Replies came ${replies}; that order is the model's and is not judged.`,
+    evidence: [...evidence, fact('second message reached the session', b.turn.receivedAt, `${how} (${b.turn.turnId})`)] };
 }
 
 /** The room's design assumed a busy session runs a new message as a later turn. This says whether this build does. */
