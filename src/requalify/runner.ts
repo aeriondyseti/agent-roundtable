@@ -95,7 +95,7 @@ const describe = <S extends Session>(check: Check<S>, result: CheckResult): Chec
   id: check.id, title: check.title, affects: check.affects, nextStep: check.nextStep, required: check.required,
   launchMode: check.launchMode, transport: check.transport, trials: check.trials,
   outcome: result.outcome, detail: redactText(result.detail),
-  evidence: result.evidence.map((e) => ({ ...e, what: redactText(e.what), value: redactText(e.value) })),
+  evidence: result.evidence.map((e) => ({ ...e, what: redactText(e.what), value: /(?:token|secret|password|credential|key)/i.test(e.what) ? '[redacted]' : redactText(e.value) })),
 });
 
 /** A harness reports a full model id (`claude-haiku-5-5`); the required name may be the whole id or a run of its parts. */

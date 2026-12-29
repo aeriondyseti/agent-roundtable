@@ -6,5 +6,6 @@ import { redactText } from '../observer/activity-text.js';
 export function safeText(value: string): string {
   if (/(?:token|password|passwd|secret|api[_-]?key|authorization|cookie|credential|(?:private|session)[_-]?key)["']?(?:\s*[:=]|\s+)|["'](?:jsonrpc|params|result|method|error|data|code|message)["']\s*:/i.test(value.replace(/\\/g, '')))
     return '[redacted]';
-  return redactText(value);
+  if (/:\/\/[^\s/]*@/.test(value)) return '[redacted]';
+  return redactText(value).replace(/\b[0-9a-f]{32}\b/gi, '[redacted]');
 }

@@ -80,6 +80,19 @@ async function send(s: Pair, body: string, to: string[] | null, signal: AbortSig
   return (await s.client.request('send', {caller: {kind:'human'}, body, to, clientMessageId: randomUUID()})).message;
 }
 
+function submission(delivery: Delivery, fx: Fixture) {
+  const submitted = delivery.attempts.find((a) => a.outcome === 'submitted');
+  if (!submitted?.finishedAt || !submitted.evidence) throw new Error('Missing submission evidence');
+  const proof = submitted.evidence;
+  const receipt = fx.harness === 'codex'
+    ? proof.kind === 'codex-queue' && proof.nativeId?.trim()
+    : proof.kind === 'claude-pipe-write' && Number.isSafeInteger(proof.pid) && proof.pid > 0 && String(proof.pid);
+  if (!receipt) throw new Error('Missing matching native receipt');
+  const enqueue = Date.parse(submitted.finishedAt);
+  if (!Number.isFinite(enqueue)) throw new Error('Invalid submission time');
+  return {receipt, enqueue};
+}
+
 async function answered(s: Pair, fx: Fixture, message: RoomMessage, signal: AbortSignal) {
   const delivery = await observe(s, signal, async () => {
     const rows = (await s.client.request('deliveries', {messageId: message.id})).deliveries;
@@ -94,13 +107,7 @@ async function answered(s: Pair, fx: Fixture, message: RoomMessage, signal: Abor
   verified(reply, fx);
   if (reply.addressing !== 'direct' || reply.to.length !== 1 || reply.to[0] !== message.from.name)
     throw new Error('Reply was not addressed to its original sender');
-  const submitted = delivery.attempts.find((a) => a.outcome === 'submitted');
-  if (!submitted?.finishedAt || !submitted.evidence) throw new Error('Missing submission evidence');
-  const proof = submitted.evidence;
-  const receipt = fx.harness === 'codex'
-    ? proof.kind === 'codex-queue' && proof.nativeId?.trim()
-    : proof.kind === 'claude-pipe-write' && Number.isSafeInteger(proof.pid) && proof.pid > 0 && String(proof.pid);
-  if (!receipt) throw new Error('Missing matching native receipt');
+  const {receipt, enqueue} = submission(delivery, fx);
   const turn = await observe(s, signal, async () => {
     const t = await fx.turn(message.id);
     return t && t.endedAt !== null ? t : null;
@@ -110,7 +117,7 @@ async function answered(s: Pair, fx: Fixture, message: RoomMessage, signal: Abor
   if (!(turn.startedAt >= Date.parse(message.createdAt))) throw new Error('Turn predates the message');
   const repliedAt = Date.parse(reply.createdAt);
   if (!(turn.startedAt <= repliedAt && repliedAt <= turn.endedAt!)) throw new Error('Reply outside the observed turn');
-  return { message, delivery, reply, turn, receipt, enqueue: Date.parse(submitted.finishedAt) };
+  return { message, delivery, reply, turn, receipt, enqueue };
 }
 
 export async function exchange(s: Pair, fx: Fixture, body: string, signal: AbortSignal) {
@@ -144,9 +151,16 @@ async function relay({session: s, signal}: CheckContext<Pair>) {
     return items.find(({message:m}) => m.from.name === a.name && m.to.includes(b.name) && m.body.trim().toLowerCase() === 'ping')?.message ?? null;
   });
   verified(ping, a);
+  if (ping.addressing !== 'direct' || ping.to.length !== 1 || ping.to[0] !== b.name) throw new Error('Expected direct relay');
   const ack = await answered(s, b, ping, signal);
-  const routes = (await s.client.request('deliveries', {messageId:ack.reply.id})).deliveries;
-  if (routes.length !== 1 || !target(routes[0]!, a)) throw new Error('Wrong native relay return route');
+  await observe(s, signal, async () => {
+    const routes = (await s.client.request('deliveries', {messageId:ack.reply.id})).deliveries;
+    const back = routes[0];
+    if (routes.length !== 1 || !back || !target(back, a)) throw new Error('Wrong native relay return route');
+    if (back.state === 'queued') return null;
+    if (back.state !== 'submitted') throw new Error('Relay acknowledgement did not settle as submitted');
+    return submission(back, a).receipt;
+  });
   return [fact('verified relay', Date.parse(ping.createdAt), ping.id), ...times(ack)];
 }
 
@@ -169,14 +183,16 @@ async function unavailable({session: s, signal, now}: CheckContext<Pair>) {
   const [healthy, victim] = s.fixtures;
   await victim.stop();
   const msg = await send(s, 'offline target', [victim.name], signal);
-  const reason = await observe(s, signal, async () => {
+  const held = async () => {
     const rows = (await s.client.request('deliveries', {messageId:msg.id})).deliveries;
     const row = rows.find((d) => target(d, victim));
     if (!row || row.state !== 'queued') throw new Error('Unavailable target did not stay queued');
     return row.waiting === 'offline' || row.waiting === 'rebind_needed' ? row.waiting : null;
-  });
+  };
+  const reason = await observe(s, signal, held);
   const observedAt = now();
   const ok = await exchange(s, healthy, 'healthy target: reply ack', signal);
+  if (!(await held())) throw new Error('Unavailable target no longer held');
   return [...times(ok), fact('unavailable target', observedAt, reason)];
 }
 

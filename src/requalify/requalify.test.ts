@@ -214,7 +214,7 @@ test('exit codes and acceptance follow the report, including what was left behin
 
 test('an interrupted partial launch accounts for resources and keeps credentials and raw frames out of both reports', async () => {
   const secret = 'fixture-SENSITIVE-value';
-  for (const text of ['--token ' + secret, 'passwd=' + secret, JSON.stringify(JSON.stringify({token:secret})),
+  for (const text of ['https://alice:' + secret + '@example.invalid', 'abcd'.repeat(8), '--token ' + secret, 'passwd=' + secret, JSON.stringify(JSON.stringify({token:secret})),
     JSON.stringify({code:-1, message:'failed', data:{session_key:secret}})]) assert.equal(safeText(text), '[redacted]');
   const resources = new Set<string>();
   const stop = new AbortController();

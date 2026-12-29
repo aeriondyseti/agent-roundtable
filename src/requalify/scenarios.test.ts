@@ -4,7 +4,7 @@ import { sharedChecks } from './scenarios.js';
 import { judge } from './runner.js';
 
 type Pair = Parameters<ReturnType<typeof sharedChecks>[number]['run']>[0]['session'];
-type Fault = 'none' | 'late' | 'combined' | 'wrong target' | 'bad identity' | 'unknown' | 'missing receipt' | 'uncertain' | 'late reply' | 'gap' | 'stale' | 'simulated' | 'preexisting' | 'misdirected' | 'early' | 'wrong receipt';
+type Fault = 'none' | 'late' | 'combined' | 'wrong target' | 'bad identity' | 'unknown' | 'missing receipt' | 'uncertain' | 'late reply' | 'gap' | 'stale' | 'simulated' | 'preexisting' | 'misdirected' | 'early' | 'wrong receipt' | 'broadcast' | 'failed ack' | 'later loss';
 const iso = (ms: number) => new Date(ms).toISOString();
 
 function script(harness: 'codex' | 'claude', fault: Fault) {
@@ -38,7 +38,7 @@ function script(harness: 'codex' | 'claude', fault: Fault) {
         return {message:{id:label, seq:1, createdAt:iso(fault === 'preexisting' ? 3 : 0), from:{name:'human'}, to:p.to ?? sessions, addressing:p.to ? 'direct' : 'broadcast'}};
       }
       case 'read': {
-        if (!id) return {items:[{message:{id:'ping', createdAt:iso(1), from:from('a'), body:'ping', to:['b'], addressing:'direct'}}]};
+        if (!id) return {items:[{message:{id:'ping', createdAt:iso(1), from:from('a'), body:'ping', to:['b'], addressing:fault === 'broadcast' ? 'broadcast' : 'direct'}}]};
         const replyTo = id.slice(1);
         const second = replyTo === 'busy 2';
         return {items:[{message:{id, from:from(replyTo === 'ping' || replyTo === 'wake b' ? 'b' : 'a'),
@@ -46,15 +46,15 @@ function script(harness: 'codex' | 'claude', fault: Fault) {
       }
       case 'deliveries': {
         const target = (name:string) => ({recipient:name, target:{harness, sessionId:fault === 'wrong target' ? 'other' : name + '-id'}});
-        if (id === '!ping') return {deliveries:[target('a')]};
-        if (stopped && id === 'offline target') return {deliveries:[{...target('b'), state:fault === 'uncertain' ? 'uncertain' : 'queued',
+        if (id === '!ping' && fault === 'failed ack') return {deliveries:[{...target('a'),state:'failed'}]};
+        if (stopped && id === 'offline target') return {deliveries:[{...target('b'), state:fault === 'uncertain' || (fault === 'later loss' && sent.includes('healthy target')) ? 'uncertain' : 'queued',
           waiting:harness === 'codex' ? 'rebind_needed' : 'offline'}]};
         if (fault === 'early' && early) {
           early = false;
           return {deliveries:[{...target(to),state:'replied',repliedBy:'!' + id,attempts:[{outcome:'in_flight'}]}]};
         }
         const finishedAt = iso(id === 'busy 2' ? fault === 'late' ? 11 : 5 : 1);
-        const row = {...target(to), state:'replied', repliedBy:'!' + id, attempts:[{outcome:'submitted',finishedAt,
+        const row = {...target(to), state:id === '!ping' ? 'submitted' : 'replied', repliedBy:'!' + id, attempts:[{outcome:'submitted',finishedAt,
           evidence:fault === 'missing receipt' ? null : harness === 'claude' && fault !== 'wrong receipt'
             ? {kind:'claude-pipe-write', pid:45} : {kind:'codex-queue', nativeId:'q'}}]};
         return {deliveries:[row]};
@@ -97,5 +97,8 @@ test('missing idle, ambiguous identity, misrouting, false busy evidence and unce
   await assert.rejects(script('claude','wrong receipt').run('wake'), /native receipt/);
   await assert.rejects(script('codex','preexisting').run('wake'), /predates/);
   await assert.rejects(script('codex','misdirected').run('relay'), /addressed/);
+  await assert.rejects(script('codex','broadcast').run('relay'), /direct relay/);
+  await assert.rejects(script('codex','failed ack').run('relay'), /acknowledgement/);
+  await assert.rejects(script('codex','later loss').run('unavailable'), /queued/);
   await assert.rejects(script('codex','uncertain').run('unavailable'), /queued/);
 });

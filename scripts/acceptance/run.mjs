@@ -159,7 +159,7 @@ try {
   // ---- Done-when scenarios ----
   if (cfg.scenarios) {
     const names = fixtures.map((f) => f.name);
-    const record = (name, pass, detail) => { results.scenarios.push({ name, pass, ...detail }); log('scenario', name, pass ? 'PASS' : 'FAIL'); };
+    const record = (name, pass, detail) => { results.scenarios.push({ name, pass, ...detail }); log('scenario', name, pass === null ? 'UNVERIFIED' : pass ? 'PASS' : 'FAIL'); };
     for (const fx of fixtures) await waitIdle(fx);
 
     // 1. Broadcast from the human reaches every fixture.
