@@ -288,3 +288,13 @@ the first prompt, then compares the observed models, turn boundaries and native 
 envelope at the configured limit and a reference one character over. Its failure check pairs a live control delivery
 with two simulated cases, invalid input and a lost acknowledgement. It deletes its own threads and closes its proxies.
 The shared daemon stays running.
+
+The Claude Code suite starts its two sessions with `claude --bg` on Haiku, with four room tools allowed by a launch
+flag and no settings changed. It reads turns from the session's transcript. Claude Code 2.1.358 does not run a message
+that arrives mid-turn as a later turn: it attaches the message to the running turn, so the session still gets both in
+the order they were sent. So the Claude suite has its own check for that case, which passes on either behaviour and
+reports which one it saw. It records the order of the two replies without judging it, because that order is the
+model's choice. An optional check reports `unsupported` when no later turn opens. The envelope check reads what Claude
+handed to the session, and runs against a small limit set for the scratch room only, because a Haiku session cannot
+read a body near the real limit. A session counts as cleaned up only when Claude's session registry could be read in
+full and no longer lists it.
