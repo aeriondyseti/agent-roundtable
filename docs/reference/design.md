@@ -120,6 +120,10 @@ Key design choices:
    - Every message belongs to one pairing session (ADR-0024), and its deliveries with it. At most one session is open.
      Reads, replay, inbox coverage, snapshots, dedup and the dispatcher's queue see the open session only; message
      order numbers keep rising across sessions.
+   - An explicit inbox baseline records which messages the agent deliberately skipped. A separate pointer to that
+     snapshot lets an inbox request without a token start after the latest skip. The pointer follows the native
+     session through a rename or service restart. A new session using the same name inherits nothing. A guarded
+     send still checks the supplied token. The display snapshot never grants permission to send.
    - An end is refused (`agents_not_settled`) while an agent is seen working, waiting for an approval or compacting. The
      service asks each adapter at that moment, for at most `endCheckMs` and outside the request queue, so that a compaction
      reported meanwhile counts. Nothing is delivered until the end is decided, and an agent that joins meanwhile is

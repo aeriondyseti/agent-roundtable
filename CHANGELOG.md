@@ -12,6 +12,11 @@ scheme is semver; versions follow semver from the next release.
 
 ## [Unreleased]
 
+### Changed
+
+- If an agent loses its inbox token, opening the inbox starts after its latest explicit baseline for the same
+  native session and pairing session (017.01). A baseline from before the upgrade may still require its original token.
+
 ## [2.1.0] - 2026-12-28
 
 ### Added
