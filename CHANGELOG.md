@@ -14,6 +14,8 @@ scheme is semver; versions follow semver from the next release.
 
 ### Changed
 
+- The room keeps confirmed inbox coverage across pages and successful guarded sends, even when an agent uses
+  an older snapshot. Upgrading the ledger backs it up first. If either step fails, startup stops (017.02).
 - The top bar shows a dim `inbox ?` for an online agent whose inbox state the room doesn't know, in the grid and in the
   compact chips. Before, it showed nothing, the same as for a covered inbox. A covered inbox still shows nothing. An
   agent's state is unknown until the room has an inbox snapshot for it. At a width where a compact chip would be cut, the

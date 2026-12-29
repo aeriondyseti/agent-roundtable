@@ -228,6 +228,20 @@ TUI keep working. To move a running room to a new build, Kevin follows these ste
 **Note:** Agents can't restart their own MCP server or session. Kevin does these steps. No `/end` and no deletion of an
 agent session is part of this.
 
+### Inbox ledger upgrade
+
+When upgrading an existing ledger to schema 4, the service first creates a verified SQLite backup under
+`.roundtable/backups/room-v<old-version>-<uuid>.db`. The backup includes committed changes still in the write-ahead
+log. It contains private room history. Keep it with the same care as the original. An unfinished file ending in
+`.partial` is unusable for recovery.
+
+The upgrade runs in one transaction. If the backup or upgrade fails, startup stops and the original ledger stays
+intact. Fix the reported problem before retrying. Older services cannot open the upgraded ledger. Returning to a
+pre-upgrade backup loses any activity after the upgrade.
+
+Valid tokens keep working. The last saved inbox page supplies the initial confirmed coverage. An older gap may
+require one review because earlier releases didn't distinguish every review token from an unacknowledged delivery.
+
 ## Replying with less syntax
 
 `roundtable reply <message-id> --file reply.txt` targets that message's original sender and sets its reply reference. `roundtable send --reply-to <id> --stdin` does the same when `--to` is omitted. An explicit `--to` still wins. MCP callers can use `roundtable_send({reply_to: "<id>", text: "..."})` with no `to`; an unaddressed non-reply is still refused. Reply to the specific sender rather than broadcasting acknowledgements.
