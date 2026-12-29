@@ -145,6 +145,12 @@ export interface RoomConfig {
   monitorStopGraceMs: number;
   /** A usage reading older than this is shown as stale (values kept, labelled). */
   accountsStaleMs: number;
+  /** Requalify: how long one check may run before it is recorded as failed. */
+  requalifyCheckTimeoutMs: number;
+  /** Requalify: the only model a Claude Code fixture may run on. */
+  requalifyClaudeModel: string;
+  /** Requalify: the only model a Codex fixture may run on. */
+  requalifyCodexModel: string;
 }
 
 export const DEFAULT_CONFIG: Readonly<RoomConfig> = Object.freeze({
@@ -219,6 +225,9 @@ export const DEFAULT_CONFIG: Readonly<RoomConfig> = Object.freeze({
   accountsPollMs: 120_000,
   monitorStopGraceMs: 500,
   accountsStaleMs: 15 * 60_000,
+  requalifyCheckTimeoutMs: 180_000,
+  requalifyClaudeModel: 'haiku',
+  requalifyCodexModel: 'gpt-6-luna',
 });
 
 const ENV_KEYS: Record<keyof RoomConfig, string> = {
@@ -292,6 +301,9 @@ const ENV_KEYS: Record<keyof RoomConfig, string> = {
   accountsPollMs: 'ROUNDTABLE_ACCOUNTS_POLL_MS',
   monitorStopGraceMs: 'ROUNDTABLE_MONITOR_STOP_GRACE_MS',
   accountsStaleMs: 'ROUNDTABLE_ACCOUNTS_STALE_MS',
+  requalifyCheckTimeoutMs: 'ROUNDTABLE_REQUALIFY_CHECK_TIMEOUT_MS',
+  requalifyClaudeModel: 'ROUNDTABLE_REQUALIFY_CLAUDE_MODEL',
+  requalifyCodexModel: 'ROUNDTABLE_REQUALIFY_CODEX_MODEL',
 };
 
 /** Doubling reconnect schedule from min to max (inclusive), e.g. 250, 500, 1000, 2000, 4000, 5000. */

@@ -12,6 +12,13 @@ scheme is semver; versions follow semver from the next release.
 
 ## [Unreleased]
 
+### Added
+
+- A requalify command, `node dist/requalify/main.js --harness claude|codex`, for checking a harness after it updates.
+  It reports each check as pass, fail, unsupported or not tested, lists everything the run created and whether it was
+  cleaned up, and compares the result with the last accepted baseline. The checks for each harness are not included
+  yet, so the command exits 2 until they are (009.01).
+
 ## [2.0.0] - 2026-12-28
 
 ### Added

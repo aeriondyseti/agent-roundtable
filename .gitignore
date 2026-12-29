@@ -11,6 +11,8 @@ node_modules/
 dist/
 # Frozen dist copy for long acceptance runs (scripts/acceptance/run.mjs, VP_DIST)
 .acceptance-dist/
+# Requalify reports (the baselines beside this folder are tracked)
+probes/requalify/reports/
 # Node
 *.tsbuildinfo
 
