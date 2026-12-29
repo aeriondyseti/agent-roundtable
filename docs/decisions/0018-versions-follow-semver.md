@@ -7,7 +7,7 @@ supersedes: [ADR-0003]
 superseded-by:
 tags: [versions]
 ---
-# Versions follow semver from the next release
+# Versions follow semver
 
 ## Context and Problem Statement
 
@@ -21,15 +21,18 @@ valid `vX.Y.Z` cuts over rather than retagging.
 
 - Versions are plain [semver](https://semver.org/), tagged `vMAJOR.MINOR.PATCH`, measured against the public API
   named in `docs/reference/design.md`.
-- Cut over: every existing tag stays as it is. The next release is `v1.0.0` (ADR-0022), and its CHANGELOG entry says
-  versions follow semver from there.
+- Cut over: every existing tag stays as it is. The first release under this record was `v1.0.0`, and its CHANGELOG
+  entry says versions follow semver from there.
 - Merged changes collect under `[Unreleased]` in CHANGELOG. A release, its version and its tag are cut only on
-  Kevin's word. Before 1.0.0 the bump is read from `[Unreleased]`: Removed or a Changed line marked **BREAKING** →
-  MINOR; Added or Deprecated → PATCH; only Fixed, Security or other Changed → PATCH.
+  Kevin's word.
 - Versions are assigned by the release command (named in `AGENTS.md`) when a release is cut; nothing is reserved in
   advance, and no task id appears in a version.
 - The version stays single-sourced in `package.json`.
-- Moving to 1.0.0 is Kevin's call, recorded as a decision, and needs the release gate (only the release command tags).
+- From 1.0.0 the public API named in `docs/reference/design.md` is covered by semver: a breaking change to it is a major
+  version.
+- Within a major version, a newer Roundtable service must keep working with older Roundtable clients: the TUI, the CLI and
+  the MCP server. If a change breaks that compatibility, it requires a major release. Across major versions,
+  compatibility isn't guaranteed.
 
 ### Consequences
 
@@ -38,7 +41,12 @@ needed; the rule "one merge into `main` at a time, `npm test` on `main` after th
 
 ## More Information
 
-Drafted at the docs migration of 2026-11-03 from Kevin's global versioning rule. Proposed: ADR-0003 stays in force
-until Kevin accepts this record, which then supersedes it. Altered in place on 2026-11-09 (still proposed): a
+Drafted at the docs migration of 2026-11-03 from Kevin's global versioning rule, as a proposal. It became active at the
+grooming of 2026-11-30 (commit 1f8b674). Altered in place on 2026-11-09 (still proposed): a
 release is cut on Kevin's word, where the draft made every merged task a release. Altered in place on 2026-11-13
 (still proposed): the next release is `v1.0.0`, where the draft named `v0.10.0`.
+
+## Changes
+
+- 2026-12-28: took in ADR-0022's rule (from 1.0.0, a breaking change to the public API is a major version); removed the bump rule for versions before 1.0.0 and the rule for moving to 1.0.0, which are finished; the title no longer says "from the next release" (Kevin's ruling; ADR-0022 is retired).
+- 2026-12-28: added the compatibility rule for a newer service and older clients within a major version (Kevin's ruling).

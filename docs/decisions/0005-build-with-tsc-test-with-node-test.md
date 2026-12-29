@@ -5,28 +5,29 @@ date: 2026-09-28
 made-in: trunk
 supersedes: []
 superseded-by:
-tags: [build]
+tags: [build, dependencies]
 ---
-# Build with tsc; tests with node:test on the compiled output
+# Storage, transport and process launching use Node built-ins
 
 ## Context and Problem Statement
 
-Ink needs JSX, and Node's built-in type stripping can't handle `.tsx`. We want few dependencies and a standard
-toolchain.
+We want few dependencies.
 
 ## Decision Outcome
 
-- TypeScript (strict, ESM, `jsx: react-jsx`), compiled by `tsc` to `dist/`.
-- Tests use `node --test` on `dist/**/*.test.js`.
-- Typecheck is the lint gate.
-- Runtime dependencies: `ink`, `react`, `@modelcontextprotocol/sdk`, and a TOML library if needed (decided by 0.2's
-  owner).
-- Dev dependencies: `typescript`, `@types/node`, `@types/react`, `ink-testing-library`.
+- Storage, transport and process launching use Node built-ins: `node:sqlite`, `node:net` and `node:child_process`.
+- The package lists are in `package.json`, and the toolchain (compile, test and lint) is in `AGENTS.md`; neither is part of
+  this record.
 
 ### Consequences
 
-The service stays built-in-only (`node:sqlite`, `node:net`); the TUI and MCP carry the dependencies.
+The rule covers the code that stores, transports and launches. Parsing and display code may use packages, as the
+service does today for TOML and string width.
 
 ## More Information
 
 Decision-makers, as first recorded: Claude.
+
+## Changes
+
+- 2026-12-28: retitled and trimmed to the built-ins rule for storage, transport and process launching; the toolchain moved to `AGENTS.md`, as Kevin ruled.

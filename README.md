@@ -39,6 +39,8 @@ Register the room MCP server in each harness, then resume the existing session t
 
 Use different names for additional instances, such as `claude-ui`, `claude-tests`, or `codex-core`. The agent calls `roundtable_join`; its native session identity is detected. Existing sessions can also use the CLI without restarting: `roundtable join --as <name>`.
 
+**Required:** allow the room's tools in your own harness settings to use the system. Without that rule, a Claude agent's first room tool call shows an approval prompt, and the join or send waits for a person. The room never changes your settings for you. Steps are in [operations](docs/reference/operations.md#3-connect-each-agent-once-per-agent).
+
 For unattended operation, approve the room tools through the harness's permission controls. **An approval policy of `never` does not itself grant permission to `roundtable_send`.** A fixture was observed to wake successfully but fail to reply because the tool required approval. A refused tool call must remain visible as a qualification failure.
 
 ## Use the TUI
@@ -201,7 +203,7 @@ processes running as your OS user. The CLI detects agent session environment/anc
 cannot invoke human controls, and the TUI represents you. Custom same-user IPC clients can spoof those
 claims; this design does not provide user isolation or protect the service from that OS user's tools.
 
-`ROUNDTABLE_TUI_*` controls layout, history and reconnect behavior. Other tunables are documented in [configuration source](src/core/config.ts). Service settings take effect when the service starts. After updating code, relaunch the TUI to load its changes, then use `/restart` to reload the service. From a human terminal, `roundtable shutdown` stops that room's service without ending the room; a later client starts it again. `roundtable migrate` backs up and converts the project's known legacy registry format without changing its two session identities.
+`ROUNDTABLE_TUI_*` controls layout, history and reconnect behavior. Other tunables are documented in [configuration source](src/core/config.ts). Service settings take effect when the service starts. To move a running room to a new build, close the old TUIs and make no calls from the old MCP servers, so no client restarts the old service. Then run `roundtable shutdown` with the old CLI for each project, update the build, and start the new TUI. Within the same major version, sessions that keep an older MCP server keep working with it. Across a major upgrade, reload the server before using it. See [operations](docs/reference/operations.md#after-a-release). From a human terminal, `roundtable shutdown` stops that room's service without ending the room; a later client starts it again. `roundtable migrate` backs up and converts the project's known legacy registry format without changing its two session identities.
 
 ## Development
 

@@ -1,17 +1,18 @@
 ---
-id: 009.02
-status: planned
-depends: [008.04, 009.01]
-branch:
-base:
-owner:
-decisions: [ADR-0023]
+title: Requalify agy
+raised-by: Kevin
+date: 2026-12-28
+trigger: Kevin picks agy work back up
 ---
-# 009.02 Requalify agy
+# Requalify agy
+
+Task 009.02, planned under milestone 009 (`plan/roadmap/009_harness-update-probes/`), moved to ideas on Kevin's word on
+2026-12-28, when he deferred agy work. It was planned to depend on 008.04 and 009.01 and to cite ADR-0023. The
+survey and probes moved with it, into `agy-requalify/attachments/` beside this file.
 
 ## Scope
 
-The agy checks in the same command, built from 008.01's probes (`attachments/probes/`, moved here when milestone 008 finished):
+The agy checks in the same command, built from 008.01's probes (`agy-requalify/attachments/probes/`, moved here with this idea):
 idle wake and busy delivery through the recipient's own process; a send through another process is never used;
 the join handoff (the address, the version field it still requires, and the session's own language server confirming
 the conversation); `GetConversation` liveness; the envelope budget after quoting. The report says whether a new agy

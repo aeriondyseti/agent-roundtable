@@ -30,6 +30,11 @@ An urgent message doesn't reach an agent that is compacting its context. It is a
 (or until the room stops waiting for its end), and then goes first. Kevin's own messages wait in the same way. Only a stop
 request is delivered during a compaction.
 
+- The surfaces always route agent sends through `guarded_send`. There is no silent fallback to `send` on an older
+  service, because an unknown method there is a generic `bad_request`, indistinguishable from a real input error.
+- The CLI exits **4** when the guard refused a send (nothing queued) or a withdraw cancelled nothing. This is
+  distinct from input errors (2) and service errors (3).
+
 ## More Information
 
 The old log gave this record no status line, author or sprint; it is converted as accepted (it shipped in v0.8.0
@@ -40,3 +45,4 @@ Decision-makers, as first recorded: Kevin, Astra.
 ## Changes
 
 - 2026-12-18: an urgent message, and one from Kevin, waits for an agent that is compacting; a stop request doesn't (Kevin's ruling).
+- 2026-12-28: the guarded-send rule and CLI exit 4 moved in from ADR-0014, which is retired (Kevin's ruling: retire it if the parts that still apply fit another record).

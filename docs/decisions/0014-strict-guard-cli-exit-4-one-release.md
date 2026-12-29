@@ -1,6 +1,6 @@
 ---
 id: ADR-0014
-status: active
+status: retired
 date: 2026-09-28
 made-in: M7
 supersedes: []
@@ -36,3 +36,7 @@ because they leave main red in between.
 The old log gave this record no status line or author; it is converted as accepted (it shipped in v0.8.0).
 
 Decision-makers, as first recorded: Claude, Astra.
+
+## Changes
+
+- 2026-12-28: retired (Kevin's ruling: retire it if the parts that still apply fit another record). The guarded-send rule and CLI exit 4 moved into ADR-0013; the restart rule stays in `AGENTS.md`.

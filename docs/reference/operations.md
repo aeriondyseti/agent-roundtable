@@ -213,6 +213,21 @@ accepted, exits 4 if nothing was cancelled, and reports each recipient. The huma
 
 For the old hand-written registry, the human can run `roundtable migrate`. It makes a backup under `.roundtable/`, preserves both original session identities, and writes only the minimal participant fields. Unknown legacy formats are refused without rewriting.
 
+## After a release
+
+Within a major version, a newer service keeps working with older clients, so sessions that keep an older MCP server or
+TUI keep working. To move a running room to a new build, Kevin follows these steps in order:
+
+1. Close the old TUIs. Old TUIs reconnect automatically and can start the old service again, so they must close first.
+2. Make no calls from the old MCP servers during the switch. A loaded MCP server that makes no calls stays loaded.
+3. For each running project, run `roundtable shutdown` with the old CLI.
+4. Update the build.
+5. Start the new TUI. The service starts when a client needs it.
+6. Restart or resume each agent session so its MCP server loads the new build. Within the same major version, a session that keeps its older MCP server can keep using it. Across a major upgrade, reload before using it.
+
+**Note:** Agents can't restart their own MCP server or session. Kevin does these steps. No `/end` and no deletion of an
+agent session is part of this.
+
 ## Replying with less syntax
 
 `roundtable reply <message-id> --file reply.txt` targets that message's original sender and sets its reply reference. `roundtable send --reply-to <id> --stdin` does the same when `--to` is omitted. An explicit `--to` still wins. MCP callers can use `roundtable_send({reply_to: "<id>", text: "..."})` with no `to`; an unaddressed non-reply is still refused. Reply to the specific sender rather than broadcasting acknowledgements.

@@ -64,7 +64,8 @@ Versions (semver, see `AGENTS.md`) are measured against these surfaces; breaking
 - **The MCP tools** agents call: `roundtable_join`, `roundtable_send`, `roundtable_read`, `roundtable_who`, `roundtable_inbox`, `roundtable_withdraw`,
   `roundtable_rename` and `roundtable_kick`, with their parameters and results (`src/mcp/server.ts`).
 - **The `roundtable` CLI:** its commands, flags, `--json` output and exit codes (2 input error, 3 service error, 4 agent send
-  not sent, by the guard or because every agent it is for is compacting, or nothing withdrawn, ADR-0014) (`src/cli/commands.ts`).
+  not sent, by the guard or because every agent it is for is compacting; nothing withdrawn; a rename to the current name;
+  a kick or vote that changed nothing; ADR-0013) (`src/cli/commands.ts`).
   `roundtable where` lists the project worktrees without starting or querying the service. Its `--json` result
   has `root`, `cwd`, `dataDir`, `registry` and `worktrees`. The inventory has status `ok` with `entries`, or
   `unknown` with a reason. Each entry has its path, whether it lies outside the room root (`outside`), and
@@ -73,8 +74,11 @@ Versions (semver, see `AGENTS.md`) are measured against these surfaces; breaking
 - **Stored data:** the `session.toml` registry format, and the room's `.roundtable/` data (the SQLite ledger schema,
   `settings.json`, `tui.json`), which a newer service must open or migrate.
 
-The IPC protocol between the service and its own clients (`src/contracts/ipc.ts`) ships in the same package and is
-not a public surface on its own.
+Within a major version, a newer Roundtable service must keep working with older Roundtable clients: the TUI, the CLI and
+the MCP server. If a change breaks that compatibility, it requires a major release. Across major versions, compatibility
+isn't guaranteed. A pipe rename that prevents an older client from finding the newer service counts as a breaking change.
+The IPC protocol between the service and its clients (`src/contracts/ipc.ts`) ships in the same package, and this rule
+covers it.
 
 ## Architecture
 
@@ -153,7 +157,7 @@ Key design choices:
    session's next join from its shell releases them.
 6. **Pause is cooperative.** It holds future deliveries and sends one stop-request message, which is exempt from the
    hold. It never claims an agent has stopped.
-7. **Stack.** TypeScript (strict, ESM) on Node 24, built with `tsc` (ADR-0005); `node:sqlite`, Ink and React, the
+7. **Stack.** TypeScript (strict, ESM) on Node 24, built with `tsc`; `node:sqlite`, Ink and React, the
    official MCP SDK; `node:test`. Tunables live in `src/core/config.ts`, overridable by `ROUNDTABLE_*` environment
    variables.
 

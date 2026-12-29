@@ -1,28 +1,24 @@
 # 009 Harness-update compatibility probes
 
 Promoted 2026-11-30 at grooming, on Kevin's word, from the idea of the same name (raised by Kevin 2026-09-28). The
-gate's seventh answer, the decomposition into tasks, is the `009.NN_slug.md` files beside this one. Answers 1 to 6
-are drafts for Kevin to confirm.
+gate's seventh answer, the decomposition into tasks, is the `009.NN_slug.md` files beside this one. Kevin confirmed
+answers 1 to 6 on 2026-12-28.
 
 ## 1. The problem, and the evidence
 
 The room depends on harness behaviour that no harness documents as stable: Claude's messaging pipe and its frames,
-`codex queue` and its argv, and now agy's undocumented `agentapi send-message` (ADR-0023). Each harness updates
-often: Claude Code was qualified at 2.1.283 and was at 2.1.358 on 2026-12-28; Codex was qualified at 0.157.1 and was at
-0.180.0 then. Nothing re-checks
-the room's assumptions after an update; the qualification evidence is scattered across `scripts/acceptance/`,
-`scripts/probes/`, git history (for example `git show v0.9.0:probes/4.1-acceptance.md`) and 008.01's probes (now in
-`attachments/probes/`). agy matters most: its transport is undocumented, and the room accepts any agy build (ADR-0023),
-so a build that changed the transport is found only when a delivery goes wrong. agy was checked live on 1.5.20 and on
-1.6.0, and was at 1.6.4 on 2026-12-28. The existing scripts can be rerun one by one, but no single command compares a
-new build with the last qualified baseline.
+`codex queue` and its argv. Each harness updates often: Claude Code was qualified at 2.1.283 and was at 2.1.358 on
+2026-12-28; Codex was qualified at 0.157.1 and was at 0.180.0 then. Nothing re-checks the room's assumptions after an
+update; the qualification evidence is scattered across `scripts/acceptance/`, `scripts/probes/` and git history (for
+example `git show v0.9.0:probes/4.1-acceptance.md`). The existing scripts can be rerun one by one, but no single command
+compares a new build with the last qualified baseline.
 
 ## 2. The narrowest behaviour that relieves it
 
 One documented command requalifies one harness at a time against throwaway fixtures, and writes a report that says,
 per check, pass, fail, unsupported or not tested, compared with the last qualified baseline (the harness versions it
 was qualified on). It does not change any harness's config, and it gates nothing: the room keeps no list of
-qualified builds (ADR-0023), so the report is evidence for Kevin.
+qualified builds, so the report is evidence for Kevin.
 
 ## 3. Out of scope
 
@@ -32,9 +28,8 @@ to how the room delivers.
 
 ## 4. Decisions it touches or supersedes
 
-ADR-0023 (the room accepts any agy build, and the qualified builds are recorded as evidence: this is how that evidence
-is produced); ADR-0013, ADR-0014 and ADR-0015 (the delivery,
-guard and hold behaviour the checks assert). No conflict with a rule in force.
+ADR-0013 (the urgent lane and the native cancellation cutoff) and ADR-0015 (the delivery hold and batching): the
+delivery, guard and hold behaviour the checks assert. No conflict with a rule in force.
 
 ## 5. New invariants
 
@@ -62,6 +57,21 @@ left. Nothing secret is written: tokens and keys are redacted before anything is
 - Changed: answer 4 cites ADR-0023 as it reads now.
 - Changed: 008.01's probes and the agy 1.5.20 survey are in this milestone's `attachments/`, moved when milestone 008
   finished.
+
+### 2026-12-28: agy moved out of this milestone (Kevin's word)
+
+Kevin, 2026-12-28, deferred agy work. Task 009.02 moved to `plan/ideas/agy-requalify.md` on his word ("move the task
+to ideas"), and the survey and probes moved with it to `plan/ideas/agy-requalify/attachments/`. This milestone now
+covers Claude Code and Codex only (009.01). Answers 1, 2 and 4 no longer name agy. Before this amendment, answer 1
+said agy's undocumented `agentapi send-message` was the main risk and cited ADR-0023 for it; that text is history, and
+ADR-0023 still covers agy. agy stays a supported harness, and its existing checks stay in `scripts/`.
+
+### 2026-12-28: milestone 009 approved to start (Kevin's word)
+
+Kevin, 2026-12-28, relayed by liaison: "Yes to all. Also the config has been updated." He confirmed the six draft answers
+and approved: a temporary Codex fixture setup that pre-approves four room tools, in disposable test sessions only;
+Haiku and Luna models only for fixtures; four pieces (the command and report; the Claude checks; the Codex checks;
+shared cleanup and scenario fixes), with fable owning the first two and astra the last two, each reviewing the other.
 
 ## The idea, as raised
 

@@ -126,16 +126,17 @@ node probes/smoke-test.mjs                     the identity probe's own plumbing
 ### Hands off harness state
 
 Tests use fakes, fixtures and throwaway sessions. Never message, stop or reconfigure Kevin's or another agent's live
-sessions, except through the room's own messaging. Kevin restarts the live room service after a release (as in
-ADR-0014); agents don't. `session.toml` and `.roundtable/` at the room root are the live room's runtime state (other repos
+sessions, except through the room's own messaging. Kevin restarts the live room service after a release; agents don't. Older clients of the same major version keep working
+with a newer service (ADR-0018). `session.toml` and `.roundtable/` at the room root are the live room's runtime state (other repos
 keep theirs too): never edit, move or commit them by hand; the room's own commands write them.
 
 ### Conventions
 
-- TypeScript, `strict`, ESM (`"type": "module"`), Node **24.18** (see `engines`), compiled by `tsc` to `dist/`
-  (ADR-0005). Import paths use `.js` extensions. Tests sit next to the code as `*.test.ts(x)`.
-- The service uses built-ins only (`node:sqlite`, `node:net`, `node:child_process`). The TUI uses Ink and React; the
-  MCP server uses `@modelcontextprotocol/sdk`.
+- TypeScript, `strict`, ESM (`"type": "module"`), Node **24.18** (see `engines`), compiled by `tsc` to `dist/`, with
+  `jsx: react-jsx`. Import paths use `.js` extensions. Tests sit next to the code as `*.test.ts(x)` and run with
+  `node --test` on `dist/**/*.test.js`. Typecheck is the lint gate. Runtime and dev package lists are in `package.json`.
+- Storage, transport and process launching use Node built-ins (`node:sqlite`, `node:net`, `node:child_process`), per
+  ADR-0005. The TUI uses Ink and React; the MCP server uses `@modelcontextprotocol/sdk`.
 - **Every harness branch is exhaustive** (Kevin, 2026-11-30): code that branches on a `Harness` value is a `switch`
   ending in `default: return unhandledHarness(h)` (`src/contracts/domain.ts`), or a `Record<Harness, …>`; never a
   two-way ternary, an `else` that means "the other harness", or a fallback default. A new harness is then a compile
@@ -275,7 +276,7 @@ only as an argv array.
   ```
 - Standing permission recorded in the old CLAUDE.md (2026-09-28): push `main` only after a merge and its tests, and
   push tags with their releases; never push task branches by default.
-- Versions: semver, tagged `vX.Y.Z`. 1.x: in use (ADR-0022); a breaking change to the public API named in
+- Versions: semver, tagged `vX.Y.Z`. In use since 1.0.0 (ADR-0018); a breaking change to the public API named in
   `docs/reference/design.md` is a major version. A release, its version and its tag are cut only on Kevin's word, by
   the release command. The old tags (`v0.0.1`–`v0.0.23` per sprint, then `v0.1.0`–`v0.9.0`) stay; they counted
   sprints and milestones, not semver (ADR-0018, which superseded ADR-0003).
