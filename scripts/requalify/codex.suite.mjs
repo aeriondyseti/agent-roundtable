@@ -96,16 +96,17 @@ async function failure({session,signal,now}) {
   const result = await adapter.submit({target:{harness:'codex',sessionId:fx.sessionId},envelope:'\0'});
   if (result.status !== 'failed' || result.error.code !== 'bad_request') throw new Error('Pre-submit rejection missing');
   await simulatedFailure(fx.root,session.ledger);
-  return pass([live('single submitted control',observed.receipt,observed.enqueue),
+  return {...pass([live('single submitted control',observed.receipt,observed.enqueue),
     {kind:'simulated',what:'invalid argv rejected before launch',value:result.error.code,observedAt:now()},
-    {kind:'simulated',what:'lost acknowledgement',value:'uncertain, one attempt',observedAt:now()}]);
+    {kind:'simulated',what:'lost acknowledgement',value:'uncertain, one attempt',observedAt:now()}]),
+    detail:'Live control delivery. Invalid argv and lost acknowledgement are simulated.'};
 }
 
 export const suite = {
-  async launch(ledger,signal,model) {
+  async launch(ledger,signal,model,harnessVersion) {
     let halted = false;
     const pair = await launchPair({ledger,signal,model,harness:'codex',
-      start:args => start({...args,halt:()=>{halted=true;}})});
+      start:args => start({...args,harnessVersion,halt:()=>{halted=true;}})});
     for (const fx of pair.fixtures) {
       const turn = fx.turn.bind(fx);
       fx.turn = async id => {
@@ -121,8 +122,8 @@ export const suite = {
     return {...pair, ledger, halted:()=>halted};
   },
   checks:[
-    check('models','Created and observed models',async ({session,now}) => pass(session.fixtures.map(f =>
-      live(f.name + ' created and turn model',f.model + ' / ' + f.turnModel,now())))),
+    check('models','Daemon version and join models',async ({session}) => pass(session.fixtures.map(f =>
+      live(f.name + ' created and join model',f.cliVersion + ' ' + f.model + ' / ' + f.turnModel,f.modelAt)))),
     ...sharedChecks('codex'),
     check('argv','Quotes, newlines and Unicode',argv),
     check('failure','Pre-submit rejection and simulated ambiguity',failure),

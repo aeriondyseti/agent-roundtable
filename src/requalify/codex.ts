@@ -28,6 +28,9 @@ export function fixtureTurns(text: string, thread: string, room: string, name: s
       owned = true;
     }
     if (!owned || !p) continue;
+    if (p.type === 'SubAgentActivity' || p.item?.type === 'SubAgentActivity' ||
+        /^collab_agent_spawn/.test(p.type) || (p.type === 'function_call' && /(?:^|[.])spawn_agent$/.test(p.name)))
+      throw new Error('Unexpected subagent activity in fixture');
     const at = Date.parse(row.timestamp);
     const current = turns.at(-1);
     if (row.type === 'turn_context' && typeof p.model === 'string') {

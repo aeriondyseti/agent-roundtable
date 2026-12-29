@@ -14,7 +14,7 @@ const never = new AbortController().signal;
 function clock(): { deps: RunDeps; fire: () => void } {
   let fire = (): void => {};
   const sleep: RunDeps['sleep'] = (_ms, signal) => new Promise((done, stop) => { fire = done; signal.addEventListener('abort', () => stop(new Error('stopped'))); });
-  return { deps: { now: () => 1000, sleep, checkTimeoutMs: 50, launchTimeoutMs: 70, cleanupTimeoutMs: 30, requiredModel: 'haiku' }, fire: () => fire() };
+  return { deps: { now: () => 1000, sleep, checkTimeoutMs: 50, launchTimeoutMs: 70, cleanupTimeoutMs: 30, requiredModel: 'haiku', harnessVersion:'2.1.358' }, fire: () => fire() };
 }
 const live = (value: string): CheckResult => ({ outcome: 'pass', evidence: [{ kind: 'live', what: 'reply', observedAt: 1000, value }], detail: '' });
 const check = (id: string, run: Check<Session>['run'], extra: Partial<Pick<Check<Session>, 'required' | 'removesFixture'>>): Check<Session> =>

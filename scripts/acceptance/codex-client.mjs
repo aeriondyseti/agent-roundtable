@@ -14,6 +14,10 @@ export class ProbeClient {
     this.proxy.stderr.on('data', () => this.log('proxy-stderr', { client: this.label }));
     this.socket = Duplex.from({ readable: this.proxy.stdout, writable: this.proxy.stdin });
     this.socket.on('error', () => this.log('socket-error', {client:this.label}));
+    this.socket.once('close', () => {
+      for (const finish of this.pending.values()) finish({});
+      this.pending.clear();
+    });
     const key = randomBytes(16).toString('base64');
     await new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('upgrade timeout')), 10000);
@@ -77,6 +81,7 @@ export class ProbeClient {
     }
   }
   async rpc(method, params = {}) {
+    if (this.socket.destroyed || this.socket.writableEnded) throw new Error('Codex proxy closed');
     if (params.threadId && !this.owned.has(params.threadId)) throw new Error('Not a probe thread');
     return new Promise((resolve, reject) => {
       const id = ++this.seq;

@@ -9,7 +9,7 @@ export interface Suite<S extends Session> {
    * Starts the scratch room and the fixtures, each fixture on `model`. It registers each thing in the ledger before it
    * starts it, and a fixture under its own name.
    */
-  launch(ledger: CleanupLedger, signal: AbortSignal, model: string): Promise<S>;
+  launch(ledger: CleanupLedger, signal: AbortSignal, model: string, harnessVersion: string): Promise<S>;
 }
 
 export interface RunDeps {
@@ -21,6 +21,7 @@ export interface RunDeps {
   cleanupTimeoutMs: number;
   /** The only model a fixture may run on. */
   requiredModel: string;
+  harnessVersion: string;
 }
 
 export interface RunResult {
@@ -127,7 +128,7 @@ async function attempt<S extends Session>(suite: Suite<S>, deps: RunDeps, signal
   let session: S | typeof timedOut;
   const launching = new AbortController();
   try {
-    session = await within(suite.launch(ledger, AbortSignal.any([signal, launching.signal]), deps.requiredModel), deps.launchTimeoutMs, deps, launching);
+    session = await within(suite.launch(ledger, AbortSignal.any([signal, launching.signal]), deps.requiredModel, deps.harnessVersion), deps.launchTimeoutMs, deps, launching);
   } catch (error) {
     return stop(`the fixtures could not start: ${message(error)}`, []);
   }

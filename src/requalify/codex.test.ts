@@ -29,6 +29,8 @@ test('associate only exact native headers with their observed turn, even with an
 
 test('reject wrong model, wrong thread or route, duplicate envelopes and missing turn evidence', () => {
   const text = meta + start('a',1) + event(2,'user_message',{message:msg('m1')});
+  assert.throws(() => read(text + event(3,'collab_agent_spawn_begin',{})), /subagent/);
+  assert.throws(() => read(text + line(3,'response_item',{type:'function_call',name:'spawn_agent'})), /subagent/);
   assert.throws(() => read(text.replace('gpt-6-luna','other')), /model/);
   assert.throws(() => read(text.replace('thread','somebody')), /transcript/);
   assert.throws(() => read(text.replace('delivery_to=fxa','delivery_to=fxb')), /route/);
