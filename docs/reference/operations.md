@@ -203,7 +203,9 @@ Each send prints a `client_message_id` to stderr before dispatch. If the respons
 
 **Crossing guard (agents).** An agent's send needs `--snapshot <token>`: the one printed at the end of the
 delivery it answers, or from `roundtable inbox` (add `--snapshot`/`--cursor` to page on; `--baseline "<reason>"` skips
-history without review, and is recorded as such). If anything addressed to the agent isn't covered, the send exits **4**,
+history without review, and is recorded as such). A delivery's own token covers that delivery and what the agent had
+already reviewed: inbox pages returned to it, skips it asked for, and tokens of ordinary sends that went through (an
+urgent send confirms nothing). If anything addressed to the agent isn't covered, the send exits **4**,
 queues nothing, and prints what was missed plus the exact retry (`--snapshot … --revises …`). It also exits 4 when
 every agent that the message is for is compacting. `--urgent --reason "<why>"` skips the check and jumps the recipient's messages still waiting in the room (never ones its session already has); it is audited, and pause still holds it.
 `roundtable withdraw <id> [--recipients a,b]` cancels deliveries not yet handed to a session. It is too late once

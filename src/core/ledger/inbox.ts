@@ -74,12 +74,26 @@ export class InboxStore {
     const done=new Set([...state.covered,...state.exempted]);
     return this.ledger.inbox(scope).filter(i=>!done.has(i.message.id)).length;
   }
-  /** Only called when the service returns the complete immutable body. */
+  /**
+   * The token a delivery carries. Only called when the service returns the complete immutable body.
+   *
+   * 017.03: it covers those messages and the review this binding has confirmed so far (`reviewedToken`), so a reply to
+   * the delivery isn't refused over content the agent already handled. A message that arrived since, and one the agent
+   * never reviewed, are in neither, so they still block. Always a new record of its own, never the reviewed token
+   * itself: the dispatcher discards a token it could not fit in the envelope, and that must not remove the review.
+   * A whole body in the envelope completes a message that was partly reviewed, so its part progress is dropped.
+   */
   envelopeToken(scope:string,messageId:string|string[]):string {
-    const ids=typeof messageId==='string'?[messageId]:messageId;
+    const ids=[...new Set(typeof messageId==='string'?[messageId]:messageId)];
     const addressed=new Set(this.ledger.inbox(scope).map(i=>i.message.id));
     if(!ids.length||ids.some(id=>!addressed.has(id)))throw new RoomError('not_found','Message is not addressed to this binding.');
-    return this.issue(scope,{version:1,covered:[...new Set(ids)],exempted:[],parts:{}});
+    const parent=this.reviewedToken(scope);
+    // A review that can't be read grants nothing: the token then covers the delivery only, as it did before 017.03.
+    const reviewed=parent===undefined?null:this.snapshot(scope,parent);
+    const known=new Set(reviewed?.covered);
+    const stored:StoredSnapshot={version:2,parent:reviewed?parent!:null,covered:ids.filter(value=>!known.has(value)),exempted:[],
+      parts:Object.fromEntries(Object.entries(reviewed?.parts??{}).filter(([key])=>!ids.includes(key)))};
+    const token=id();this.ledger.putCrossing(token,scope,'snapshot',stored);return token;
   }
   private remember(key:string,state:Snapshot):void {
     this.cache.delete(key);this.cache.set(key,structuredClone(state));

@@ -68,3 +68,28 @@ test('unchanged review reuses its token and growing coverage stores deltas rathe
  assert.equal(new InboxStore(ledger).uncovered('codex:one',second.snapshot),0);
  ledger.discardCrossing(second.snapshot,'codex:one','snapshot');assert.equal(store.uncovered('codex:one',second.snapshot),null);
 });
+
+test('017.03: a delivery that carries a partly reviewed message whole completes it, without changing the review', t => {
+  const root = mkdtempSync(join(tmpdir(), 'vp-inbox-'));
+  const ledger = new Ledger(root);
+  t.after(() => { ledger.close(); rmSync(root, { recursive: true, force: true, maxRetries: 10 }); });
+  const post = (body: string) => ledger.enqueue({ sender: { name: 'human', kind: 'human', identity: { mode: 'human', source: 'tui' } }, senderScope: 'human', body, requestedRecipients: ['a'], recipients: [{ name: 'a', target: { harness: 'codex', sessionId: 'one' } }], addressing: 'direct' });
+  const scope = 'codex:one';
+  const long = post('long body. '.repeat(4000)).message.id;
+  const store = new InboxStore(ledger, 8192, 512);
+  const first = store.review(scope, { limit: 1 });
+  assert.equal(first.items[0]?.kind, 'message_part');
+  assert.ok(first.hasMore, 'only the first part was returned');
+  const reviewed = store.reviewedToken(scope)!;
+  assert.ok(store.snapshot(scope, reviewed)!.parts[long], 'the review holds part progress for the long message');
+  assert.equal(store.uncovered(scope, reviewed), 1);
+  const short = post('short').message.id;
+  const other = store.envelopeToken(scope, short);
+  assert.ok(store.snapshot(scope, other)!.parts[long], 'a delivery of another message keeps the progress, and the gap');
+  assert.equal(store.uncovered(scope, other), 1);
+  const whole = store.envelopeToken(scope, [long, short]);
+  assert.deepEqual(store.snapshot(scope, whole)!.parts, {}, 'the whole body arrived: no part progress is left for it');
+  assert.equal(store.uncovered(scope, whole), 0);
+  assert.equal(store.reviewedToken(scope), reviewed, 'issuing a delivery token never moves the review');
+  assert.ok(store.snapshot(scope, reviewed)!.parts[long], 'and the review itself is unchanged');
+});

@@ -52,7 +52,10 @@ All commands accept --json. Exit: 0 success, 2 input/identity error, 3 unavailab
 4 agent send not sent (nothing queued): by the crossing guard, and the output shows what to read first, or because
 every agent it is for is compacting its context, and a room notice says when one is back; or a withdraw that
 cancelled nothing.
-Agent sends need --snapshot from roundtable inbox or the delivery being answered. --urgent (with --reason)
+Agent sends need --snapshot from roundtable inbox or the delivery being answered. A delivery's own token covers
+that delivery and what the agent had already reviewed: inbox pages returned to it, skips it asked for, and tokens of
+ordinary sends that went through. So the guard stops a reply with it only over a message that is new or was never
+reviewed. --urgent (with --reason)
 skips that check and goes ahead of ordinary messages still waiting in the room (never ones a session already
 has); it is audited, and it still waits for an agent that is compacting. The human is never guarded.
 withdraw cancels only deliveries not yet handed to a recipient's session; after that it is too late.
