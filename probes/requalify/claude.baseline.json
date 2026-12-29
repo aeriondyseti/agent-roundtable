@@ -1,0 +1,52 @@
+{
+ "harness": "claude",
+ "harnessVersion": "2.1.358",
+ "roomVersion": "2.0.0",
+ "acceptedAt": "2026-12-29T02:46:05.160Z",
+ "checks": [
+  {
+   "id": "wake",
+   "outcome": "pass"
+  },
+  {
+   "id": "relay",
+   "outcome": "pass"
+  },
+  {
+   "id": "busy-order",
+   "outcome": "pass"
+  },
+  {
+   "id": "later-turn",
+   "outcome": "unsupported"
+  },
+  {
+   "id": "envelope-budget",
+   "outcome": "pass"
+  },
+  {
+   "id": "unavailable",
+   "outcome": "pass"
+  },
+  {
+   "id": "stopped-session",
+   "outcome": "pass"
+  },
+  {
+   "id": "write-failure",
+   "outcome": "not_tested"
+  },
+  {
+   "id": "resume",
+   "outcome": "not_tested"
+  },
+  {
+   "id": "identity-rotation",
+   "outcome": "not_tested"
+  },
+  {
+   "id": "approval-waits",
+   "outcome": "not_tested"
+  }
+ ]
+}

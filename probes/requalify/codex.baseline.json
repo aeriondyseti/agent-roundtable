@@ -1,0 +1,56 @@
+{
+ "harness": "codex",
+ "harnessVersion": "0.180.0",
+ "roomVersion": "2.0.0",
+ "acceptedAt": "2026-12-29T02:47:23.525Z",
+ "checks": [
+  {
+   "id": "models",
+   "outcome": "pass"
+  },
+  {
+   "id": "wake",
+   "outcome": "pass"
+  },
+  {
+   "id": "relay",
+   "outcome": "pass"
+  },
+  {
+   "id": "busy",
+   "outcome": "pass"
+  },
+  {
+   "id": "unavailable",
+   "outcome": "pass"
+  },
+  {
+   "id": "argv",
+   "outcome": "pass"
+  },
+  {
+   "id": "failure",
+   "outcome": "pass"
+  },
+  {
+   "id": "boundary",
+   "outcome": "pass"
+  },
+  {
+   "id": "resume",
+   "outcome": "not_tested"
+  },
+  {
+   "id": "approval",
+   "outcome": "not_tested"
+  },
+  {
+   "id": "interrupt",
+   "outcome": "not_tested"
+  },
+  {
+   "id": "observer",
+   "outcome": "not_tested"
+  }
+ ]
+}
