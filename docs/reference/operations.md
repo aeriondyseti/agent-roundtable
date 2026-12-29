@@ -240,8 +240,9 @@ The upgrade runs in one transaction. If the backup or upgrade fails, startup sto
 intact. Fix the reported problem before retrying. Older services cannot open the upgraded ledger. Returning to a
 pre-upgrade backup loses any activity after the upgrade.
 
-Valid tokens keep working. The upgrade keeps proven page entries and exemptions. It excludes ambiguous initial tokens that could represent delivery alone. An older gap may
-require one review because earlier releases didn't distinguish every review token from an unacknowledged delivery.
+Valid tokens keep working. The upgrade keeps proven page entries and exemptions. Earlier releases used the
+same format for an initial inbox review and an unacknowledged delivery. An agent may need to review those
+older messages once more after upgrading.
 
 ## Replying with less syntax
 
