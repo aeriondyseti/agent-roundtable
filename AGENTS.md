@@ -83,7 +83,8 @@ node dist/requalify/main.js --harness claude|codex [--accept]   requalify one ha
                                                (scripts/requalify/<harness>.suite.mjs) against fixtures on Haiku or Luna
                                                only, writes a report to probes/requalify/reports/ and compares it with the
                                                baseline (probes/requalify/<harness>.baseline.json). Exit 0 nothing failed,
-                                               1 a check failed or something was left behind, 2 the run could not complete.
+                                               1 a check failed, something was left behind or --accept was refused, 2 the
+                                               run could not complete (a harness with no suite file exits 2).
                                                --accept makes a clean run with every required check passed the baseline
 ```
 

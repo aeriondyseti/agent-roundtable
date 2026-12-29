@@ -5,7 +5,7 @@ import { compare, parseBaseline, refusal, toBaseline } from './baseline.js';
 import { parseSuite, requalify, requiredModel, type CommandDeps, type Options } from './command.js';
 import type { CleanupLedger } from './ledger.js';
 import { exitCode, renderReport } from './report.js';
-import { runSuite, type RunDeps, type Suite } from './runner.js';
+import { modelMatches, runSuite, type RunDeps, type Suite } from './runner.js';
 import type { Check, CheckResult, Session } from './types.js';
 
 const never = new AbortController().signal;
@@ -13,11 +13,11 @@ const never = new AbortController().signal;
 function clock(): { deps: RunDeps; fire: () => void } {
   let fire = (): void => {};
   const sleep: RunDeps['sleep'] = (_ms, signal) => new Promise((done, stop) => { fire = done; signal.addEventListener('abort', () => stop(new Error('stopped'))); });
-  return { deps: { now: () => 1000, sleep, checkTimeoutMs: 50, requiredModel: 'haiku' }, fire: () => fire() };
+  return { deps: { now: () => 1000, sleep, checkTimeoutMs: 50, launchTimeoutMs: 70, cleanupTimeoutMs: 30, requiredModel: 'haiku' }, fire: () => fire() };
 }
 const live = (value: string): CheckResult => ({ outcome: 'pass', evidence: [{ kind: 'live', what: 'reply', observedAt: 1000, value }], detail: '' });
-const check = (id: string, run: Check<Session>['run'], extra: Partial<Check<Session>>): Check<Session> =>
-  ({ id, title: id, affects: 'the Claude adapter', required: true, removesFixture: false, run, ...extra });
+const check = (id: string, run: Check<Session>['run'], extra: Partial<Pick<Check<Session>, 'required' | 'removesFixture'>>): Check<Session> =>
+  ({ id, title: id, affects: 'the Claude adapter', nextStep: 'run the pipe probe', required: true, removesFixture: false, run, ...extra });
 /** A launch that registers a folder, a service and one fixture per model, as a real suite does. */
 function suiteOf(checks: Check<Session>[], models: (string | null)[], stopped: string[]): Suite<Session> {
   return { checks, launch: async (ledger: CleanupLedger) => {
@@ -41,27 +41,33 @@ test('a working fixture passes, a broken one fails, and an ambiguous result neve
     check('claimed', note('claimed', { outcome: 'pass', evidence: [{ kind: 'simulated', what: 'reply', observedAt: 1, value: 'x' }], detail: '' }), {}),
     check('vague', note('vague', { outcome: 'probably', evidence: [], detail: '' }), {}),
     check('silent', note('silent', undefined), {}),
+    check('timeless', note('timeless', { outcome: 'pass', evidence: [{ kind: 'live', what: 'reply', observedAt: Number.NaN, value: 'x' }], detail: '' }), {}),
+    check('leaky', note('leaky', { outcome: 'unsupported', evidence: [{ kind: 'live', what: 'frame', observedAt: 5, value: 'Bearer abcdefghijklmnop1234', raw: 'whole response' }], detail: 'saw ghp_abcdefghijklmnopqrstuv' }), {}),
     check('threw', async () => { throw new Error('pipe closed'); }, {}),
     check('optional', note('optional', { outcome: 'not_tested', evidence: [], detail: 'needs a resumed session' }), { required: false }),
-  ], ['haiku', 'haiku'], stopped);
+  ], ['haiku', 'claude-haiku-5-5'], stopped);
   const result = await runSuite(suite, clock().deps, never);
   assert.equal(result.incomplete, null);
   assert.deepEqual(result.checks.map((c) => [c.id, c.outcome]), [
-    ['offline', 'pass'], ['wake', 'pass'], ['broken', 'fail'], ['claimed', 'fail'], ['vague', 'fail'], ['silent', 'fail'], ['threw', 'fail'], ['optional', 'not_tested'],
+    ['offline', 'pass'], ['wake', 'pass'], ['broken', 'fail'], ['claimed', 'fail'], ['vague', 'fail'], ['silent', 'fail'], ['timeless', 'fail'], ['leaky', 'unsupported'], ['threw', 'fail'], ['optional', 'not_tested'],
   ]);
   assert.match(result.checks[3]!.detail, /no live evidence/);
-  assert.match(result.checks[6]!.detail, /pipe closed/);
+  assert.match(result.checks[8]!.detail, /pipe closed/);
+  assert.deepEqual(result.checks[7]!.evidence, [{ kind: 'live', what: 'frame', observedAt: 5, value: '[redacted]' }], 'only the four fields, with tokens masked');
+  assert.equal(result.checks[7]!.detail, 'saw [redacted]');
+  assert.deepEqual([modelMatches('claude-haiku-5-5', 'haiku'), modelMatches('claude-haikuish-5', 'haiku'), modelMatches('gpt-6-luna', 'gpt-6-luna'), modelMatches(null, 'haiku')], [true, false, true, false]);
   assert.equal(ran.at(-1), 'offline', 'the check that takes a fixture away runs last');
   assert.deepEqual(stopped, ['fx1', 'fx0', 'service', 'folder'], 'newest first');
   assert.ok(result.cleanup.every((e) => e.state === 'cleaned'));
 });
 
-test('a check that does not answer in time fails, and is told to stop', async () => {
+test('a check that does not answer in time fails, is told to stop, and nothing runs after it', async () => {
   const time = clock();
   let told = false;
   const hung = check('hung', ({ signal }) => new Promise(() => { signal.addEventListener('abort', () => { told = true; }); queueMicrotask(time.fire); }), {}); // the timer exists once run() has returned
-  const result = await runSuite(suiteOf([hung], ['haiku'], []), time.deps, never);
+  const result = await runSuite(suiteOf([hung, check('after', async () => live('x'), {})], ['haiku'], []), time.deps, never);
   assert.deepEqual([result.checks[0]!.outcome, result.checks[0]!.detail, told], ['fail', 'no result within 50 ms', true]);
+  assert.deepEqual([result.checks[1]!.outcome, result.checks[1]!.detail], ['not_tested', 'check hung timed out and may still be using the fixtures']);
 });
 
 test('a run that cannot test anything is incomplete, and still cleans up', async () => {
@@ -77,6 +83,11 @@ test('a run that cannot test anything is incomplete, and still cleans up', async
   assert.match(wrong.incomplete ?? '', /fx1 runs on opus, and only haiku is allowed/);
   assert.deepEqual([wrong.checks[0]!.outcome, stopped.length], ['not_tested', 4]);
   assert.match(await reason(suiteOf(one, [null], [])) ?? '', /no reported model/);
+  assert.match(await reason({ checks: one, launch: async () => ({ fixtures: [{ name: 'fxa', model: 'haiku' }] }) }) ?? '', /fixture fxa has no entry with an id in the cleanup list/);
+  assert.match(await reason({ checks: one, launch: async () => undefined as unknown as Session }) ?? '', /did not return a list of fixtures/);
+  const slow = clock();
+  const stuck: Suite<Session> = { checks: one, launch: () => new Promise(() => { queueMicrotask(slow.fire); }) };
+  assert.equal((await runSuite(stuck, slow.deps, never)).incomplete, 'the fixtures did not start within 70 ms');
 });
 
 test('a start that fails partway lists what it began, and never calls an unconfirmed thing cleaned', async () => {
@@ -89,6 +100,8 @@ test('a start that fails partway lists what it began, and never calls an unconfi
     gone.attach('pid 42');
     gone.setCleanup(async () => ({ state: 'left', detail: 'still running' }));
     ledger.register('thread', 'fxa');
+    ledger.register('thread', 'fxb').setCleanup(async () => ({ state: 'cleaned', detail: null }));
+    assert.throws(() => ledger.register('thread', 'fxc').attach(' '), /blank/);
     throw new Error('thread/start timed out');
   } };
   const result = await runSuite(suite, clock().deps, never);
@@ -98,14 +111,23 @@ test('a start that fails partway lists what it began, and never calls an unconfi
     ['room', 'pid 41', 'unknown', 'cleanup failed: access denied'],
     ['proxy', 'pid 42', 'left', 'still running'],
     ['fxa', null, 'unknown', 'its creation was never confirmed'],
+    ['fxb', null, 'unknown', 'its creation was never confirmed'],
+    ['fxc', null, 'unknown', 'its creation was never confirmed'],
   ]);
 });
 
-test('an interrupted run marks the checks it skipped as not tested', async () => {
+test('an interrupted run records no failure for the check it stopped, and a hung cleanup is unknown', async () => {
   const stop = new AbortController();
-  const suite = suiteOf([check('first', async () => { stop.abort(); return live('woke'); }, {}), check('second', async () => live('x'), {})], ['haiku'], []);
-  const result = await runSuite(suite, clock().deps, stop.signal);
-  assert.deepEqual([result.incomplete, ...result.checks.map((c) => c.outcome)], ['the run was interrupted', 'pass', 'not_tested']);
+  const time = clock();
+  const suite: Suite<Session> = { checks: [check('first', async () => { stop.abort(); throw new Error('aborted'); }, {}), check('second', async () => live('x'), {})], launch: async (ledger) => {
+    const entry = ledger.register('session', 'fxa');
+    entry.attach('s-1');
+    entry.setCleanup(() => new Promise(() => { queueMicrotask(time.fire); }));
+    return { fixtures: [{ name: 'fxa', model: 'haiku' }] };
+  } };
+  const result = await runSuite(suite, time.deps, stop.signal);
+  assert.deepEqual([result.incomplete, ...result.checks.map((c) => c.outcome)], ['the run was interrupted', 'not_tested', 'not_tested']);
+  assert.deepEqual([result.cleanup[0]!.state, result.cleanup[0]!.detail], ['unknown', 'cleanup did not finish in time']);
 });
 
 test('a baseline is parsed where it enters, and compared check by check', () => {
@@ -141,6 +163,11 @@ test('the command writes the report, and accepts a baseline only from a clean ru
   assert.equal(await requalify(options, bad.deps, never), 1, 'a refused accept is not a success');
   assert.ok(bad.printed.some((line) => /Not accepted as the baseline: required checks did not pass: wake \(unsupported\)/.test(line)));
   assert.ok(bad.printed.some((line) => /Baseline: claude 2.1.358.*\n- wake: pass → unsupported/.test(line)), 'the report names what changed');
+  assert.ok(bad.printed.some((line) => line.includes('the pipe is gone Affects: the Claude adapter. Next: run the pipe probe')));
+  const full = command(good, files);
+  full.deps.writeText = () => { throw new Error('disk full'); };
+  assert.equal(await requalify(options, full.deps, never), 2);
+  assert.ok(full.printed.some((line) => /could not be written to out: disk full/.test(line)));
   assert.equal(parseBaseline(files.get('claude.baseline.json')!).checks[0]!.outcome, 'pass', 'the old baseline stays');
 });
 
@@ -152,7 +179,7 @@ test('the command exits 2 with the reason when it cannot start or complete', asy
   assert.equal(files.size, 0, 'nothing is written for a run that never started');
   const agy = command(null, files);
   assert.equal(await requalify({ ...options, harness: 'agy' }, agy.deps, never), 2);
-  assert.equal(requiredModel('codex', DEFAULT_CONFIG), 'gpt-6-luna');
+  assert.deepEqual([requiredModel('claude'), requiredModel('codex'), requiredModel('agy')], ['haiku', 'gpt-6-luna', null]);
   const empty = command({ suite: suiteOf([], [], []) }, files);
   assert.equal(await requalify(options, empty.deps, never), 2);
   assert.ok(empty.printed.some((line) => /Not accepted as the baseline: the run did not complete/.test(line)));

@@ -41,8 +41,10 @@ export interface CheckContext<S extends Session> {
 export interface Check<S extends Session> {
   id: string;
   title: string;
-  /** The adapter or invariant a failure points at; printed as the next thing to look at. */
+  /** The adapter or invariant a failure points at. */
   affects: string;
+  /** What to do first when this check fails. */
+  nextStep: string;
   /** A required check must pass before a run can become the baseline. */
   required: boolean;
   /** Runs after every other check, because it takes a fixture away. */
@@ -66,6 +68,7 @@ export interface CheckRecord extends CheckResult {
   id: string;
   title: string;
   affects: string;
+  nextStep: string;
   required: boolean;
 }
 

@@ -13,6 +13,7 @@ export class LedgerEntry {
 
   /** The thing exists and reported this id. */
   attach(id: string): void {
+    if (id.trim() === '') throw new Error(`${this.record.kind} ${this.record.label}: an id can't be blank`);
     this.record.id = id;
     this.record.state = 'created';
   }
@@ -21,7 +22,8 @@ export class LedgerEntry {
     this.cleanup = cleanup;
   }
 
-  async clean(): Promise<void> {
+  /** `bounded` gives the cleanup's outcome, or null when it did not finish in time. */
+  async clean(bounded: (work: Promise<CleanupOutcome>) => Promise<CleanupOutcome | null>): Promise<void> {
     if (this.record.state === 'cleaned') return;
     if (this.cleanup === null) {
       const created = this.record.state === 'created';
@@ -30,9 +32,18 @@ export class LedgerEntry {
       return;
     }
     try {
-      const outcome = await this.cleanup();
-      this.record.state = outcome.state;
-      this.record.detail = outcome.detail;
+      const outcome = await bounded(this.cleanup());
+      if (outcome === null) {
+        this.record.state = 'unknown';
+        this.record.detail = 'cleanup did not finish in time';
+      } else if (this.record.id === null && outcome.state === 'cleaned') {
+        // Nothing reported an id, so a cleanup that found nothing to stop proves nothing.
+        this.record.state = 'unknown';
+        this.record.detail = 'its creation was never confirmed';
+      } else {
+        this.record.state = outcome.state;
+        this.record.detail = outcome.detail;
+      }
     } catch (error) {
       this.record.state = 'unknown';
       this.record.detail = `cleanup failed: ${error instanceof Error ? error.message : String(error)}`;
@@ -51,8 +62,15 @@ export class CleanupLedger {
   }
 
   /** Newest first: fixtures stop before the service they talk to, and the service before its folder. */
-  async cleanAll(): Promise<void> {
-    for (const entry of [...this.entries].reverse()) await entry.clean();
+  async cleanAll(bounded: (work: Promise<CleanupOutcome>) => Promise<CleanupOutcome | null>): Promise<void> {
+    // Work that outlived its check can still register something while cleanup runs, so look again until nothing is new.
+    const seen = new Set<LedgerEntry>();
+    for (;;) {
+      const entry = this.entries.findLast((e) => !seen.has(e));
+      if (entry === undefined) return;
+      seen.add(entry);
+      await entry.clean(bounded);
+    }
   }
 
   records(): LedgerRecord[] {

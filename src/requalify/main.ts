@@ -4,7 +4,7 @@
 //   node dist/requalify/main.js --harness claude|codex [--accept] [--suite <file>] [--out <dir>] [--baseline <file>]
 //
 // Exit 0: no check failed. 1: a check failed, something was left behind, or --accept was refused. 2: the run could
-// not complete. Reports go to probes/requalify/reports/ (not tracked); a baseline is written only with --accept.
+// not complete, which includes a harness that has no suite file yet. Reports go to probes/requalify/reports/ (not tracked); a baseline is written only with --accept.
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -43,8 +43,9 @@ if (!isHarness(values.harness)) {
   process.exit(2);
 }
 const interrupt = new AbortController();
-process.once('SIGINT', () => interrupt.abort());
-process.exit(await requalify({
+// Every Ctrl+C only asks the run to stop: cleanup still runs, and each step of it is time-limited.
+process.on('SIGINT', () => interrupt.abort());
+const code = await requalify({
   harness: values.harness,
   suitePath: resolve(values.suite ?? `scripts/requalify/${values.harness}.suite.mjs`),
   outDir: resolve(values.out ?? 'probes/requalify/reports'),
@@ -59,4 +60,8 @@ process.exit(await requalify({
   readText: (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null),
   writeText: (path, text) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); },
   print: (line) => console.log(line),
-}, interrupt.signal));
+}, interrupt.signal).catch((error: unknown) => {
+  console.error(`requalify could not complete: ${error instanceof Error ? error.stack ?? error.message : String(error)}`);
+  return 2 as const;
+});
+process.exit(code);

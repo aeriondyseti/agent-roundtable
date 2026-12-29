@@ -147,10 +147,10 @@ export interface RoomConfig {
   accountsStaleMs: number;
   /** Requalify: how long one check may run before it is recorded as failed. */
   requalifyCheckTimeoutMs: number;
-  /** Requalify: the only model a Claude Code fixture may run on. */
-  requalifyClaudeModel: string;
-  /** Requalify: the only model a Codex fixture may run on. */
-  requalifyCodexModel: string;
+  /** Requalify: how long the fixtures may take to start before the run is given up. */
+  requalifyLaunchTimeoutMs: number;
+  /** Requalify: how long one cleanup step may take before its result is recorded as unknown. */
+  requalifyCleanupTimeoutMs: number;
 }
 
 export const DEFAULT_CONFIG: Readonly<RoomConfig> = Object.freeze({
@@ -226,8 +226,8 @@ export const DEFAULT_CONFIG: Readonly<RoomConfig> = Object.freeze({
   monitorStopGraceMs: 500,
   accountsStaleMs: 15 * 60_000,
   requalifyCheckTimeoutMs: 180_000,
-  requalifyClaudeModel: 'haiku',
-  requalifyCodexModel: 'gpt-6-luna',
+  requalifyLaunchTimeoutMs: 300_000,
+  requalifyCleanupTimeoutMs: 60_000,
 });
 
 const ENV_KEYS: Record<keyof RoomConfig, string> = {
@@ -302,8 +302,8 @@ const ENV_KEYS: Record<keyof RoomConfig, string> = {
   monitorStopGraceMs: 'ROUNDTABLE_MONITOR_STOP_GRACE_MS',
   accountsStaleMs: 'ROUNDTABLE_ACCOUNTS_STALE_MS',
   requalifyCheckTimeoutMs: 'ROUNDTABLE_REQUALIFY_CHECK_TIMEOUT_MS',
-  requalifyClaudeModel: 'ROUNDTABLE_REQUALIFY_CLAUDE_MODEL',
-  requalifyCodexModel: 'ROUNDTABLE_REQUALIFY_CODEX_MODEL',
+  requalifyLaunchTimeoutMs: 'ROUNDTABLE_REQUALIFY_LAUNCH_TIMEOUT_MS',
+  requalifyCleanupTimeoutMs: 'ROUNDTABLE_REQUALIFY_CLEANUP_TIMEOUT_MS',
 };
 
 /** Doubling reconnect schedule from min to max (inclusive), e.g. 250, 500, 1000, 2000, 4000, 5000. */
