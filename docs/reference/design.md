@@ -270,3 +270,10 @@ Qualification evidence from the build is kept in git, for example `git show v0.9
 (live acceptance), `git show v0.9.0:probes/failure-recovery-results.md` (recovery),
 `git show v0.9.0:probes/claude-identity-results.md` (Claude MCP identity) and
 `git show v0.9.0:probes/claude-pipe-frames.md` (the Claude pipe sends no receipt frames).
+
+The requalify runner (`src/requalify/`) re-checks those assumptions after a harness updates, for each harness that has a
+suite file (the path is in `AGENTS.md`, Commands). It runs that suite
+of checks against throwaway fixtures, records each check as pass, fail, unsupported or not tested, and compares the
+result with the last accepted baseline in `probes/requalify/`. A pass needs evidence observed on a live session; a check
+that throws, times out or answers anything else is a failure. The report gates nothing: the room keeps no list of
+qualified builds, and the report is evidence for Kevin. The command is in `AGENTS.md`, Commands.

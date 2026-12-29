@@ -12,7 +12,8 @@ picture is in `docs/reference/design.md`.
 ## Where things are
 
 ```
-src/             the room: contracts/, core/ (service), adapters/, ipc/, cli/, mcp/, tui/, observer/, presentation/
+src/             the room: contracts/, core/ (service), adapters/, ipc/, cli/, mcp/, tui/, observer/, presentation/,
+                 requalify/ (the harness requalification runner)
 scripts/         live checks, acceptance fixtures, TUI previews, the local checkout migration
 probes/          standalone identity probes and their README (live checks, not the room)
 plan/            work that comes and goes; an item leaves when it finishes
@@ -78,6 +79,13 @@ node scripts/probes/activity-live.mjs          activity reader against a throwaw
 node scripts/probes/pipe-frames.mjs <session-id> idle|burst|badtoken   frames a Claude pipe sends back (vpfix- fixtures only)
 node scripts/qualify-claude-failure.mjs, scripts/qualify-native-failure.mjs   failure qualification on a handed-off fixture
 node probes/smoke-test.mjs                     the identity probe's own plumbing (no harness)
+node dist/requalify/main.js --harness claude|codex [--accept]   requalify one harness after it updates: runs its suite
+                                               (scripts/requalify/<harness>.suite.mjs) against fixtures on Haiku or Luna
+                                               only, writes a report to probes/requalify/reports/ and compares it with the
+                                               baseline (probes/requalify/<harness>.baseline.json). Exit 0 nothing failed,
+                                               1 a check failed, something was left behind or --accept was refused, 2 the
+                                               run could not complete (a harness with no suite file exits 2).
+                                               --accept makes a clean run with every required check passed the baseline
 ```
 
 ## Rules for working here
