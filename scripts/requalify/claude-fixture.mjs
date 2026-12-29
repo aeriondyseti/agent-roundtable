@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { activityOf } from '../../dist/adapters/claude/adapter.js';
-import { claudeModel, claudeTurn } from '../../dist/requalify/claude-transcript.js';
+import { claudeBuild, claudeTurn } from '../../dist/requalify/claude-transcript.js';
 import { modelMatches } from '../../dist/requalify/runner.js';
 import { FIXTURE_PREFIX, findTranscript } from '../acceptance/claude-fixture.mjs';
 
@@ -87,13 +87,13 @@ export async function start({ name, root, dist, whoIs, ledger, signal, model }) 
   await until(signal, async () => ((await whoIs(name, sessionId)) ? true : null));
   const transcript = () => { const path = findTranscript(sessionId); return path === null ? null : readFileSync(path, 'utf8'); };
   // Claude names its model only in an answer, so the join turn has already run when it can be checked.
-  const observed = await until(signal, async () => { const text = transcript(); return text === null ? null : claudeModel(text); });
-  if (!modelMatches(observed, model)) {
+  const build = await until(signal, async () => { const text = transcript(); return text === null ? null : claudeBuild(text); });
+  if (!modelMatches(build.model, model)) {
     await stop();
-    throw new Error(`fixture ${name} answered on ${observed}, not ${model}; it was stopped`);
+    throw new Error(`fixture ${name} answered on ${build.model}, not ${model}; it was stopped`);
   }
   return {
-    kind: 'live', name, harness: 'claude', sessionId, model: observed, stop,
+    kind: 'live', name, harness: 'claude', sessionId, model: build.model, version: build.version, stop,
     /** A fresh reading of Claude's registry each call. A background session between turns reads `shell`, which is idle. */
     async status() {
       const now = records().find((r) => r.sessionId === sessionId);

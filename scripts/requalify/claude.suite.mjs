@@ -142,8 +142,13 @@ export const suite = {
     notTested('identity-rotation', 'A stale binding is detected after the session changes', 'It needs a session whose id changes, which this suite does not cause.'),
     notTested('approval-waits', 'Approval waits and refusals stay visible', 'The fixture\'s room tools are allowed at launch, so it never waits for approval.'),
   ],
-  launch(ledger, signal, model) {
+  async launch(ledger, signal, model, harnessVersion) {
     process.env.ROUNDTABLE_CLAUDE_MAX_ENVELOPE_CHARS = String(ENVELOPE_LIMIT); // read by the scratch service this run starts, and nothing else
-    return launchPair({ ledger, signal, model, harness: 'claude', start });
+    const pair = await launchPair({ ledger, signal, model, harness: 'claude', start });
+    // The report names the version `claude --version` printed. A session that ran on another build proves nothing about it.
+    for (const fx of pair.fixtures) {
+      if (!harnessVersion.split(/\s+/).includes(fx.version)) throw new Error(`fixture ${fx.name} ran on Claude Code ${fx.version}, and the report is for ${harnessVersion}`);
+    }
+    return pair;
   },
 };

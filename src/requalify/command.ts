@@ -88,7 +88,7 @@ export async function requalify(options: Options, deps: CommandDeps, signal: Abo
   }
   const startedAt = new Date(deps.now()).toISOString();
   const run = await runSuite(suite, {
-    now: deps.now, sleep: deps.sleep, requiredModel: model, checkTimeoutMs: deps.config.requalifyCheckTimeoutMs,
+    now: deps.now, sleep: deps.sleep, harnessVersion, requiredModel: model, checkTimeoutMs: deps.config.requalifyCheckTimeoutMs,
     launchTimeoutMs: deps.config.requalifyLaunchTimeoutMs, cleanupTimeoutMs: deps.config.requalifyCleanupTimeoutMs,
   }, signal);
   const raw: Report = {

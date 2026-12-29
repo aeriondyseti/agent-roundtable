@@ -16,8 +16,9 @@ scheme is semver; versions follow semver from the next release.
 
 - A requalify command, `node dist/requalify/main.js --harness claude|codex`, for checking a harness after it updates.
   It reports each check as pass, fail, unsupported or not tested, lists everything the run created and whether it was
-  cleaned up, and compares the result with the last accepted baseline. The checks for each harness are not included
-  yet, so the command exits 2 until they are (009.01).
+  cleaned up, and compares the result with the last accepted baseline (009.01).
+- The Codex suite checks two disposable Luna threads, native queue receipts, turn order, and the envelope limit.
+  It reports simulated failure cases separately from live delivery evidence (009.04).
 
 - The requalify runner checks idle wake, routing, verified MCP replies, consecutive turns, and unavailable recipients
   in an isolated pair. It tracks scratch resources through partial starts and interruptions (009.05).

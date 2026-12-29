@@ -9,8 +9,15 @@ export class ProbeClient {
     // Node's Windows pipe transport does not open AF_UNIX socket files. The
     // native Codex proxy supplies a raw byte tunnel; WebSocket framing is ours.
     this.proxy = spawn(this.executable, ['app-server', 'proxy', '--sock', this.socketPath], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    this.exited = new Promise(resolve => this.proxy.once('close', resolve));
+    this.proxy.on('error', () => this.log('proxy-error', {client:this.label}));
     this.proxy.stderr.on('data', () => this.log('proxy-stderr', { client: this.label }));
     this.socket = Duplex.from({ readable: this.proxy.stdout, writable: this.proxy.stdin });
+    this.socket.on('error', () => this.log('socket-error', {client:this.label}));
+    this.socket.once('close', () => {
+      for (const finish of this.pending.values()) finish({});
+      this.pending.clear();
+    });
     const key = randomBytes(16).toString('base64');
     await new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('upgrade timeout')), 10000);
@@ -27,7 +34,6 @@ export class ProbeClient {
       this.socket.write(`GET / HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${key}\r\nSec-WebSocket-Version: 13\r\n\r\n`);
     });
     this.socket.on('data', chunk => { this.buffer = Buffer.concat([this.buffer, chunk]); this.parse(); });
-    this.socket.on('error', error => this.log('socket-error', {error:error.message}));
     this.parse();
     const init = await this.rpc('initialize', { clientInfo: { name: 'vibe_background_probe', version: '0.1' }, capabilities: { experimentalApi: true } });
     this.send({ method: 'initialized', params: {} });
@@ -59,7 +65,14 @@ export class ProbeClient {
       if (opcode === 8) { this.socket.end(); return; }
       if (opcode !== 1 && opcode !== 0) continue;
       this.parts.push(body); if (!final) continue;
-      const msg = JSON.parse(Buffer.concat(this.parts).toString()); this.parts = [];
+      let msg;
+      try { msg = JSON.parse(Buffer.concat(this.parts).toString()); }
+      catch { this.socket.destroy(new Error('Invalid daemon frame')); return; }
+      this.parts = [];
+      if (!msg || typeof msg !== 'object' || Array.isArray(msg)) {
+        this.socket.destroy(new Error('Invalid daemon response'));
+        return;
+      }
       const event = { at: Date.now(), msg }; if(!msg.method || ['turn/started','turn/completed'].includes(msg.method)) this.events.push(event);
       // Log only events for probe threads, request responses, and targeted server requests.
       const threadId = msg.params?.threadId ?? msg.params?.thread?.id;
@@ -68,11 +81,16 @@ export class ProbeClient {
     }
   }
   async rpc(method, params = {}) {
+    if (this.socket.destroyed || this.socket.writableEnded) throw new Error('Codex proxy closed');
     if (params.threadId && !this.owned.has(params.threadId)) throw new Error('Not a probe thread');
     return new Promise((resolve, reject) => {
       const id = ++this.seq;
       const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`RPC timeout ${method}`)); }, 30000);
-      this.pending.set(id, msg => { clearTimeout(timer); msg.error ? reject(new Error(`RPC ${method} failed (code ${Number.isInteger(msg.error.code) ? msg.error.code : 'unknown'})`)) : resolve(msg.result); });
+      this.pending.set(id, msg => {
+        clearTimeout(timer);
+        if (msg.error || !Object.hasOwn(msg,'result')) reject(new Error(`RPC ${method} failed (code ${Number.isInteger(msg.error?.code) ? msg.error.code : 'unknown'})`));
+        else resolve(msg.result);
+      });
       this.send({ id, method, params });
     });
   }

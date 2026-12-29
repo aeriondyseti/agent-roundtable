@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { claudeModel, claudeTurn } from './claude-transcript.js';
+import { claudeBuild, claudeTurn } from './claude-transcript.js';
 
 const at = (s: number): string => new Date(Date.UTC(2026, 11, 29, 1, 40, s)).toISOString();
 const ms = (s: number): number => Date.parse(at(s));
 const opens = (turn: string, s: number, text: string): string => JSON.stringify({ type: 'user', timestamp: at(s), promptId: turn, turnPromptId: turn, message: { content: text } });
-const answers = (s: number): string => JSON.stringify({ type: 'assistant', timestamp: at(s), message: { model: 'claude-haiku-5-5', content: [] } });
+const answers = (s: number): string => JSON.stringify({ type: 'assistant', version: '2.1.358', timestamp: at(s), message: { model: 'claude-haiku-5-5', content: [] } });
 const result = (turn: string, s: number, text: string): string => JSON.stringify({ type: 'user', timestamp: at(s), promptId: turn, message: { content: [{ type: 'tool_result', content: text }] } });
 const queued = (s: number, text: string): string => JSON.stringify({ type: 'attachment', timestamp: at(s), attachment: { type: 'queued_command', prompt: text } });
 const over = (s: number): string => JSON.stringify({ type: 'system', subtype: 'turn_duration', timestamp: at(s) });
@@ -28,7 +28,7 @@ test('a message that opened a turn, one attached to a running turn, and one neve
   assert.equal(claudeTurn(`${lines.slice(0, 3).join('\n')}\n${result('t1', 4, 'history: #m-7')}\n{"type":"user","turnPro`, 'm-7'), null, 'a quoted id is not a delivery');
 });
 
-test('the model is the one the answers name', () => {
-  assert.equal(claudeModel(lines.join('\n')), 'claude-haiku-5-5');
-  assert.equal(claudeModel(opens('t1', 1, 'the word "assistant" in a prompt')), null);
+test('the model and version are the ones the answers name', () => {
+  assert.deepEqual(claudeBuild(lines.join('\n')), { model: 'claude-haiku-5-5', version: '2.1.358' });
+  assert.equal(claudeBuild(opens('t1', 1, 'the word "assistant" in a prompt')), null);
 });

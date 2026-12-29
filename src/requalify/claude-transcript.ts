@@ -62,12 +62,17 @@ export function claudeTurn(transcript: string, messageId: string): ClaudeTurn | 
   };
 }
 
-/** The model the session's answers name, or null when it has not answered yet. The first one is enough: a fixture never switches. */
-export function claudeModel(transcript: string): string | null {
+/**
+ * The model and the Claude Code version that the session's first answer names, or null when it has not answered yet.
+ * The first answer is enough: a fixture never switches model, and one process writes the whole transcript.
+ */
+export function claudeBuild(transcript: string): { model: string; version: string } | null {
   for (const line of transcript.split('\n')) {
     if (!line.includes('"assistant"')) continue;
-    const model = (parse(line)?.message as { model?: unknown } | undefined)?.model;
-    if (typeof model === 'string' && model !== '') return model;
+    const record = parse(line);
+    const model = (record?.message as { model?: unknown } | undefined)?.model;
+    if (record?.type === 'assistant' && typeof model === 'string' && model !== '' && typeof record.version === 'string' && record.version !== '')
+      return { model, version: record.version };
   }
   return null;
 }

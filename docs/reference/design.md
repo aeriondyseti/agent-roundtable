@@ -283,9 +283,16 @@ receipts with the intended session and verify the MCP sender of each reply. A bu
 during the first turn and a reply in each of two consecutive turns. Legacy acceptance fixtures only prove submission
 order. Cleanup runs in reverse registration order. An unknown or leftover resource prevents baseline acceptance.
 
+The Codex suite starts two disposable Luna threads through the local daemon. It verifies the creating version before
+the first prompt, then compares the observed models, turn boundaries and native queue receipts. It checks a full
+envelope at the configured limit and a reference one character over. Its failure check pairs a live control delivery
+with two simulated cases, invalid input and a lost acknowledgement. It deletes its own threads and closes its proxies.
+The shared daemon stays running.
+
 The Claude Code suite starts its two sessions with `claude --bg` on Haiku, with four room tools allowed by a launch
 flag and no settings changed. It reads turns from the session's transcript. Claude Code 2.1.358 does not run a message
-that arrives mid-turn as a later turn: it attaches the message to the running turn, so the session still gets both in the
-order they were sent. So the Claude suite has its own check for that case, which passes on either behaviour and reports
-which one it saw (it records the order of the replies without judging it: that is the model's choice), and an optional check that reports `unsupported` when no later turn opens. The envelope check runs against a
+that arrives mid-turn as a later turn: it attaches the message to the running turn, so the session still gets both in
+the order they were sent. So the Claude suite has its own check for that case, which passes on either behaviour and
+reports which one it saw. It records the order of the two replies without judging it, because that order is the
+model's choice. An optional check reports `unsupported` when no later turn opens. The envelope check runs against a
 small limit set for the scratch room only, because a Haiku session cannot read a body near the real limit.
