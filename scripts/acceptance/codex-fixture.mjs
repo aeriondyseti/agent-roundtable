@@ -47,16 +47,7 @@ export async function start({name,root,dist,cwd=root,pinRoot=true}) {
     if(errors.some(e=>e.startsWith('thread/delete')))throw Error(`Codex fixture ${name} cleanup incomplete: ${errors.join('; ')}`);
   }
   try {
-    // Disable unrelated user MCP servers in this thread's configuration only; no user config writes.
-    let user={};try{user=parse(await fs.readFile(path.join(home,'config.toml'),'utf8'));}catch(error){if(error.code!=='ENOENT')throw error;}
-    const config={model_reasoning_effort:'low'};
-    for(const server of Object.keys(user.mcp_servers??{}))config[`mcp_servers.${server}.enabled`]=false;
-    // Kevin explicitly approved these four room tools in newly created disposable fixtures only.
-    // This is a thread/start override: no user config writes, no approval changes for shell or other tools.
-    const roomTools=['roundtable_send','roundtable_read','roundtable_who','roundtable_join'];
-    config['mcp_servers.room']={command:process.execPath,args:[dist,'mcp'],env:pinRoot?{ROUNDTABLE_ROOT:root}:{},enabled:true,
-      enabled_tools:roomTools,default_tools_approval_mode:'prompt',
-      tools:Object.fromEntries(roomTools.map(tool=>[tool,{approval_mode:'approve'}]))};
+    const config=await fixtureConfig(home,dist,root,pinRoot);
     const created=await client.rpc('thread/start',{
       cwd,model:process.env.ROUNDTABLE_ACCEPTANCE_CODEX_MODEL??'gpt-6-luna',sandbox:'read-only',approvalPolicy:'never',config,
       developerInstructions:`You are disposable room qualification participant ${name}. Use only the room MCP tools. Never use shell/file/network tools, access other repositories, modify global configuration or spawn agents. First call roundtable_join with name ${name}. If an incoming room message body starts with the uppercase word "RELAY" followed by a name, call roundtable_send once with to equal that name and text "ping" (no reply_to) instead of replying to the sender; any other body (including "ping") is a trial message. For each other incoming room trial message, call roundtable_send with to equal its sender, reply_to equal its message id and text ACK. If it is already an ACK, do not reply (avoid loops). For oversized referenced content, roundtable_read the referenced id first. Do not poll or wait for messages. Native queue starts later turns. Finish each turn after the required MCP call.`,
@@ -92,4 +83,19 @@ export async function start({name,root,dist,cwd=root,pinRoot=true}) {
       },
     };
   }catch(error){await stop().catch(cleanup=>log('cleanup-error',{message:cleanup.message}));throw error;}
+}
+
+
+export async function fixtureConfig(home,dist,root,pinRoot) {
+    // Disable unrelated user MCP servers in this thread's configuration only; no user config writes.
+    let user={};try{user=parse(await fs.readFile(path.join(home,'config.toml'),'utf8'));}catch(error){if(error.code!=='ENOENT')throw error;}
+    const config={model_reasoning_effort:'low'};
+    for(const server of Object.keys(user.mcp_servers??{}))config[`mcp_servers.${server}.enabled`]=false;
+    // Kevin explicitly approved these four room tools in newly created disposable fixtures only.
+    // This is a thread/start override: no user config writes, no approval changes for shell or other tools.
+    const roomTools=['roundtable_send','roundtable_read','roundtable_who','roundtable_join'];
+    config['mcp_servers.room']={command:process.execPath,args:[dist,'mcp'],env:pinRoot?{ROUNDTABLE_ROOT:root}:{},enabled:true,
+      enabled_tools:roomTools,default_tools_approval_mode:'prompt',
+      tools:Object.fromEntries(roomTools.map(tool=>[tool,{approval_mode:'approve'}]))};
+    return config;
 }

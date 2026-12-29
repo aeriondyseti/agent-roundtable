@@ -282,3 +282,9 @@ The shared checks use two disposable sessions of the selected harness in a scrat
 receipts with the intended session and verify the MCP sender of each reply. A busy trial needs a second submission
 during the first turn and a reply in each of two consecutive turns. Legacy acceptance fixtures only prove submission
 order. Cleanup runs in reverse registration order. An unknown or leftover resource prevents baseline acceptance.
+
+The Codex suite starts two disposable Luna threads through the local daemon. It verifies the creating version before
+the first prompt, then compares the observed models, turn boundaries and native queue receipts. It checks a full
+envelope at the configured limit and a reference one character over. Its failure check pairs a live control delivery
+with two simulated cases, invalid input and a lost acknowledgement. It deletes its own threads and closes its proxies.
+The shared daemon stays running.
