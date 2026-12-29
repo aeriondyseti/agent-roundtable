@@ -19,6 +19,11 @@ test('associate only exact native headers with their observed turn, even with an
   assert.deepEqual([b?.previousTurnId,b?.endedAt,b?.messages.get('m2')],['a',null,msg('m2')]);
   const response = line(2,'response_item',{type:'message',role:'user',content:[{type:'input_text',text:msg('m3')}]});
   assert.equal(read(meta + start('c',1) + response)[0]?.messages.get('m3'),msg('m3'));
+  const eventCopy = event(3,'user_message',{message:msg('m3')});
+  const mirrored = meta + start('c',1) + response + eventCopy;
+  assert.equal(read(mirrored)[0]?.messages.size,1);
+  assert.throws(() => read(mirrored + eventCopy), /Duplicate/);
+  assert.throws(() => read(mirrored + start('d',4) + response), /Duplicate/);
   assert.deepEqual(read(meta + event(1,'user_message',{message:msg('missing')})),[]);
 });
 

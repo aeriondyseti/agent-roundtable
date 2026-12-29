@@ -22,7 +22,8 @@ async function argv({session,signal,now}) {
   const text = 'Reply ack. Test data: "quotes" \\ $ & |\nUnicode — 東京 🌌';
   const r = await exchange(session,a,text,signal);
   const receipt = await session.receipt(r.message.id,a);
-  if (!receipt || receipt !== r.receipt || !r.turn.messages.get(r.message.id)?.includes('\n'+text+'\n--\n') ||
+  const envelope = r.turn.messages.get(r.message.id);
+  if (!receipt || receipt !== r.receipt || !envelope?.slice(envelope.indexOf('\n')+1).startsWith(text+'\n--\n') ||
       r.delivery.referenced || await b.turn(r.message.id) !== null) throw new Error('Queue receipt or argv mismatch');
   return pass([live('queue argv and matching receipt',receipt,now())]);
 }

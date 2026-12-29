@@ -10,6 +10,7 @@ export interface CodexTurn {
 
 export function fixtureTurns(text: string, thread: string, room: string, name: string): CodexTurn[] {
   const turns: CodexTurn[] = [];
+  const sources = new Map<string, Set<string>>();
   let owned = false;
   const lines = text.split('\n');
   for (const [i, line] of lines.entries()) {
@@ -48,7 +49,11 @@ export function fixtureTurns(text: string, thread: string, room: string, name: s
         if (!header) continue;
         if (header[1] !== room || header[3] !== name) throw new Error('Wrong Codex delivery route');
         const id = header[2]!;
-        if (turns.some((turn) => turn.messages.has(id))) throw new Error('Duplicate native envelope');
+        // Codex can record one user input as both a response item and an event.
+        // Only coalesce identical text from the other source within the same turn.
+        const seen = sources.get(id);
+        if (seen && (seen.has(row.type) || current.messages.get(id) !== p.message)) throw new Error('Duplicate native envelope');
+        sources.set(id, (seen ?? new Set<string>()).add(row.type));
         current.messages.set(id, p.message);
       }
     }
