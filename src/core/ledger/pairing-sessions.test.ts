@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
@@ -225,7 +226,10 @@ test('upgrading a live WAL preserves valid tokens and seeds only the last explic
     ledger.enqueue(input({ body: 'skipped' }));
     const review = store.review(scope, { baseline: { reason: 'start here' } }).snapshot;
     const latest = ledger.enqueue(input({ body: 'delivered only' }));
-    return { review, envelope: store.envelopeToken(scope, latest.message.id) };
+    // A schema 3 delivery token stood alone: it covered its own message and had no parent (017.03 changed that).
+    const envelope = randomBytes(24).toString('base64url');
+    ledger.putCrossing(envelope, scope, 'snapshot', { version: 1, covered: [latest.message.id], exempted: [], parts: {} });
+    return { review, envelope };
   });
   // Reproduce a v3 room. Its baseline audit and display exist but it has no saved skip pointer.
   const writer = new DatabaseSync(file);
