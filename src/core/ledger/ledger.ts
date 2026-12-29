@@ -1,5 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
-import { closeSync, fsyncSync, mkdirSync, openSync, renameSync } from 'node:fs';
+import { closeSync, fsyncSync, mkdirSync, openSync, readSync, renameSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { legacyReview } from './inbox.js';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type { Delivery, DeliveryAttempt, MessageWithDeliveries, ParticipantRegistration, ParticipantState, RoomMessage, RoomState, Sender, TargetSnapshot, WaitingReason } from '../../contracts/domain.js';
@@ -36,6 +38,12 @@ export interface HumanKickIntent { id:string; target:ParticipantRegistration; re
 export interface SessionEndIntent { session:string; requestedAt:string; agents:string[]; farewellId:string|null }
 interface MessageRow { seq: number; id: string; payload: string; fingerprint: string }
 interface DeliveryRow { payload: string }
+
+function upgradeError(context: string, cause: unknown): RoomError {
+  const detail = cause instanceof Error ? cause.message : String(cause);
+  return new RoomError(cause instanceof RoomError ? cause.code : 'internal', `${context} ${detail}`,
+    cause instanceof RoomError ? cause.hint : undefined);
+}
 
 const SCHEMA_VERSION = 4;
 /** The open pairing session's id. At most one session is open; none is when the room is closed, and then nothing matches. */
@@ -84,16 +92,25 @@ export class Ledger {
         try {
           this.initialize(version.user_version);
           if (upgrade) {
-            // The last explicit inbox page is evidence. Anonymous delivery snapshots and skip counts are not.
+            // Keep old tokens usable, but never promote an unconfirmed envelope to review.
             this.db.exec(`INSERT INTO inbox_reviews(pairing_session,scope,snapshot)
               SELECT c.pairing_session,d.scope,d.snapshot FROM crossing_display d
               JOIN crossing_records c ON c.id=d.snapshot AND c.scope=d.scope AND c.kind='snapshot'
               WHERE c.pairing_session=${CURRENT}`);
+            const rows = this.db.prepare(`SELECT scope,snapshot FROM inbox_reviews WHERE pairing_session=${CURRENT}`).all();
+            for (const row of rows) {
+              if (typeof row.scope !== 'string' || typeof row.snapshot !== 'string') throw new Error('Invalid review entry.');
+              const seed = legacyReview(this, row.scope, row.snapshot);
+              if (seed !== row.snapshot) {
+                this.setReviewedToken(row.scope, seed);
+                this.db.prepare('UPDATE crossing_display SET snapshot=? WHERE scope=?').run(seed, row.scope);
+              }
+            }
             if (this.db.prepare('PRAGMA foreign_key_check').get()) throw new Error('Invalid ledger references.');
           }
         } catch (error) {
           if (!backup) throw error;
-          throw new Error(`Ledger upgrade failed. The pre-upgrade backup is at ${backup}.`, { cause: error });
+          throw upgradeError(`Ledger upgrade failed. The pre-upgrade backup is at ${backup}.`, error);
         }
       });
       if (rebuild) this.db.exec('PRAGMA foreign_keys = ON');
@@ -103,8 +120,7 @@ export class Ledger {
   // The writer holds BEGIN IMMEDIATE. A separate reader sees every committed page, including the WAL.
   private backupBeforeUpgrade(version: number): string {
     const dir = path.join(path.dirname(this.file), 'backups');
-    const backup = path.join(dir, `room-v${version}-${randomUUID()}.db`);
-    const pending = backup + '.partial';
+    const pending = path.join(dir, `room-v${version}-${randomUUID()}.partial`);
     try {
       mkdirSync(dir, { recursive: true });
       const reader = new DatabaseSync(this.file, { readOnly: true });
@@ -116,11 +132,25 @@ export class Ledger {
           throw new Error('The ledger backup could not be verified.');
       } finally { copy.close(); }
       const fd = openSync(pending, 'r+');
-      try { fsyncSync(fd); } finally { closeSync(fd); }
+      // An unchanged ledger must not leave another full copy on each automatic startup retry.
+      const digest = createHash('sha256');
+      try {
+        fsyncSync(fd);
+        const block = Buffer.alloc(64 * 1024);
+        for (;;) {
+          const bytes = readSync(fd, block);
+          if (!bytes) break;
+          digest.update(block.subarray(0, bytes));
+        }
+      } finally { closeSync(fd); }
+      const backup = path.join(dir, `room-v${version}-${digest.digest('hex')}.db`);
       renameSync(pending, backup);
       return backup;
     } catch (error) {
-      throw new Error(`Could not back up the ledger to ${backup}. Upgrade cancelled.`, { cause: error });
+      try { rmSync(pending, { force: true }); } catch (cleanup) {
+        throw upgradeError(`Could not remove unfinished backup ${pending}. ${String(cleanup)}. Could not back up ledger.`, error);
+      }
+      throw upgradeError(`Could not back up the ledger in ${dir}. Upgrade cancelled.`, error);
     }
   }
 

@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { InboxReviewPage, InboxReviewItem, InboxRequest } from '../../contracts/crossing.js';
 import { RoomError } from '../../contracts/errors.js';
-import { Ledger } from './ledger.js';
+import type { Ledger } from './ledger.js';
 import { loadConfig } from '../config.js';
 
 interface Snapshot {
@@ -15,6 +15,31 @@ interface StoredSnapshot extends Omit<Snapshot,'version'> { version:2; parent:st
 type ReviewOptions = Pick<InboxRequest,'snapshot'|'cursor'|'limit'|'baseline'>;
 const id=()=>randomBytes(24).toString('base64url');
 const bytes=(v:unknown)=>Buffer.byteLength(JSON.stringify(v),'utf8');
+
+/** In schema 3 an empty refusal page could store an unchanged delivery token as the display
+ * snapshot. Only page deltas, partial returns and explicit exemptions prove prior review.
+ * Keep the original chain untouched for clients that can still present it. */
+export function legacyReview(ledger: Ledger, scope: string, token: string): string {
+  const visited = new Set<string>();
+  const covered = new Set<string>();
+  let parts: Snapshot['parts'] | undefined;
+  for (let key = token; ; ) {
+    const node = ledger.crossing<StoredSnapshot | Snapshot>(key, scope, 'snapshot');
+    if (!node || visited.has(key) || (node.version !== 1 && node.version !== 2))
+      throw new RoomError('invalid_state', 'Invalid saved inbox snapshot during upgrade.');
+    visited.add(key);
+    parts ??= node.parts;
+    if (node.version === 1 || node.parent === null) {
+      if (!node.covered.length || Object.keys(node.parts).length) return token;
+      const seed = id();
+      const snapshot: StoredSnapshot = { version: 2, parent: null, covered: [...covered], exempted: node.exempted, parts };
+      ledger.putCrossing(seed, scope, 'snapshot', snapshot);
+      return seed;
+    }
+    for (const message of node.covered) covered.add(message);
+    key = node.parent;
+  }
+}
 
 /** Service-owned coverage evidence, independent of transcript observation. All
  * operations are synchronous so eligibility and send commit share a transaction.
@@ -99,17 +124,25 @@ export class InboxStore {
   }
 
   /** Called inside the transaction that returns a page or commits an ordinary guarded send. */
-  confirm(scope: string, token: string): void {
+  confirm(scope: string, token: string, source: 'send' | InboxReviewPage): void {
     const prior = this.reviewedToken(scope);
     const next = this.snapshot(scope, token);
     if (!next) throw new RoomError('invalid_state', 'Cannot confirm an invalid inbox snapshot.');
-    let confirmed = token;
-    if (prior !== undefined && prior !== token) {
+    // A page proves only what it returned. Its input token can include a delivery
+    // that the caller presented on a refused send. Keep that token valid but separate.
+    let incoming = next;
+    if (source !== 'send') {
+      const completed = source.items.flatMap(item => item.kind === 'full_message' ? [item.value.message.id]
+        : item.partIndex === item.partCount ? [item.message.id] : []);
+      incoming = { ...next, covered: completed };
+    }
+    let combined = incoming;
+    if (prior !== undefined) {
       const previous = this.snapshot(scope, prior);
       if (!previous) throw new RoomError('invalid_state', 'The saved inbox review is unavailable.');
-      const combined = this.combine(previous, next);
-      if (JSON.stringify(combined) !== JSON.stringify(next)) confirmed = this.issue(scope, combined, prior);
+      combined = this.combine(previous, incoming);
     }
+    const confirmed = JSON.stringify(combined) === JSON.stringify(next) ? token : this.issue(scope, combined, prior);
     this.ledger.setReviewedToken(scope, confirmed);
     this.ledger.setInboxDisplay(scope, confirmed);
   }
@@ -147,7 +180,7 @@ export class InboxStore {
         this.ledger.discardCrossing(key, scope, 'baseline_pointer');
         this.ledger.putCrossing(key, scope, 'baseline_pointer', page.snapshot);
       }
-      this.confirm(scope, page.snapshot);
+      this.confirm(scope, page.snapshot, page);
       return page;
     });
   }

@@ -268,13 +268,16 @@ test('backup failure prevents all upgrade writes, and migration failure leaves a
   const dir = path.join(root, '.roundtable', 'backups');
   const before = dump(file);
   writeFileSync(dir, 'file blocking backup creation');
-  assert.throws(() => new Ledger(root), /Could not back up/);
+  assert.throws(() => new Ledger(root), /Could not back up.*(?:EEXIST|ENOTDIR|EPERM)/);
   assert.deepEqual(dump(file), before);
   rmSync(dir);
   const db = new DatabaseSync(file);
   try { db.exec('CREATE TABLE inbox_reviews(unexpected TEXT)'); } finally { db.close(); }
   const broken = dump(file);
-  assert.throws(() => new Ledger(root), /Ledger upgrade failed/);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    assert.throws(() => new Ledger(root), /Ledger upgrade failed.*inbox_reviews/);
+    assert.equal(readdirSync(dir).length, 1, 'automatic retries retain one verified copy');
+  }
   assert.deepEqual(dump(file), broken, 'roll back the pairing-session migration as well');
   const backup = readdirSync(dir).find(name => name.endsWith('.db'))!;
   assert.deepEqual(dump(path.join(dir, backup)), broken);
@@ -324,5 +327,29 @@ test('a shorter partial review never advances or resets a longer one across chun
     const confirmed = a.reviewedToken(scope);
     assert.equal(a.uncovered(scope, confirmed), 0);
     assert.deepEqual(a.snapshot(scope, confirmed)?.parts, {});
+  });
+});
+
+test('a legacy page proves its delta but cannot vouch for a parent delivery', t => {
+  const root = tempRoot(t);
+  const { token, page } = withLedger(root, ledger => {
+    const store = new InboxStore(ledger);
+    const initial = ledger.enqueue(input({ body: 'delivered A' }));
+    const token = store.envelopeToken(scope, initial.message.id);
+    ledger.enqueue(input({ body: 'returned B' }));
+    const page = store.review(scope, { snapshot: token });
+    ledger.setInboxDisplay(scope, page.snapshot); // what v3 stored for a refusal
+    return { token, page };
+  });
+  const db = new DatabaseSync(ledgerFile(root));
+  try { db.exec('DROP TABLE inbox_reviews; PRAGMA user_version=3;'); } finally { db.close(); }
+  withLedger(root, ledger => {
+    const store = new InboxStore(ledger);
+    assert.equal(store.uncovered(scope, token), 1);
+    assert.equal(store.uncovered(scope, page.snapshot), 0);
+    const reviewed = store.reviewedToken(scope);
+    assert.equal(store.uncovered(scope, reviewed), 1);
+    const [missing] = store.review(scope, { snapshot: reviewed }).items;
+    assert.equal(missing?.kind === 'full_message' && missing.value.message.body, 'delivered A');
   });
 });

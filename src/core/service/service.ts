@@ -278,7 +278,7 @@ export class RoomService {
             recipients:targets.filter(t=>!refused.includes(t)).map(t=>away.includes(t)?{...t,waiting:'compacting' as const}:t),addressing:broadcast?'broadcast':'direct',replyTo:optionalText(p.replyTo,'replyTo'),
             clientMessageId:optionalText(p.clientMessageId,'clientMessageId'),holdMs:this.options.sendHoldMs??deliverySettings.deliveryHoldMs,batchHeld:deliverySettings.batchHeld,batchMaxHoldMs:Math.max(deliverySettings.batchMaxHoldMs,this.options.sendHoldMs??0),held:this.ledger.roomState().paused});
           if (!result.deduplicated && guarded && caller.sender.kind === 'agent' && !urgent && snapshot !== undefined) {
-            this.inbox.confirm(caller.scope, snapshot);
+            this.inbox.confirm(caller.scope, snapshot, 'send');
           }
           let replyDelivery=null;
           if(!result.deduplicated&&result.message.replyTo&&caller.sender.kind==='agent'){
