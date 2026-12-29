@@ -14,7 +14,7 @@ export function refine(results) {
     row.receivedMs ??= ms(t.receivedAt);
     row.promptMs ??= ms(t.promptAt);
     row.turnStartMs ??= ms(t.turnStartAt);
-    if (row.outcome === 'turn_unconfirmed' && Number.isFinite(row.turnStartMs) && row.turnStartMs >= 0 &&
+    if (row.outcome === 'turn_unconfirmed' && Number.isFinite(row.enqueueMs) && row.enqueueMs >= 0 && Number.isFinite(row.turnStartMs) && row.turnStartMs >= 0 &&
         Number.isFinite(row.replyMs) && row.turnStartMs <= row.replyMs) row.outcome = 'ok';
   }
   return results;

@@ -84,9 +84,11 @@ function submission(delivery: Delivery, fx: Fixture) {
   const submitted = delivery.attempts.find((a) => a.outcome === 'submitted');
   if (!submitted?.finishedAt || !submitted.evidence) throw new Error('Missing submission evidence');
   const proof = submitted.evidence;
-  const receipt = fx.harness === 'codex'
-    ? proof.kind === 'codex-queue' && proof.nativeId?.trim()
-    : proof.kind === 'claude-pipe-write' && Number.isSafeInteger(proof.pid) && proof.pid > 0 && String(proof.pid);
+  const byHarness: Record<Supported, string | false | null | undefined> = {
+    codex: proof.kind === 'codex-queue' && proof.nativeId?.trim(),
+    claude: proof.kind === 'claude-pipe-write' && Number.isSafeInteger(proof.pid) && proof.pid > 0 && String(proof.pid),
+  };
+  const receipt = byHarness[fx.harness];
   if (!receipt) throw new Error('Missing matching native receipt');
   const enqueue = Date.parse(submitted.finishedAt);
   if (!Number.isFinite(enqueue)) throw new Error('Invalid submission time');
@@ -133,12 +135,15 @@ const times = (r: Trial) => [fact('enqueue', r.enqueue, r.message.id + ' receipt
 async function wake({session: s, signal}: CheckContext<Pair>) {
   const [a,b] = s.fixtures;
   const result: Evidence[] = [];
+  const other: [Fixture,string][] = [];
   for (const fx of [a,b]) {
     const at = await idle(s, fx, signal);
     const r = await answered(s, fx, await send(s, 'wake: reply ack', [fx.name], signal), signal);
     if (r.message.addressing !== 'direct' || await (fx === a ? b : a).turn(r.message.id)) throw new Error('Cross-session delivery');
+    other.push([fx === a ? b : a, r.message.id]);
     result.push(fact('idle', at, fx.name), ...times(r));
   }
+  for (const [fx, id] of other) if (await fx.turn(id)) throw new Error('Delayed cross-session delivery');
   return result;
 }
 
@@ -146,6 +151,7 @@ async function relay({session: s, signal}: CheckContext<Pair>) {
   const [a,b] = s.fixtures;
   await idle(s, a, signal);
   const trigger = await send(s, 'RELAY ' + b.name, [a.name], signal);
+  const triggerReceipt = await relayReceipt(s, trigger.id, a, signal);
   const ping = await observe(s, signal, async () => {
     const {items} = await s.client.request('read', {afterSeq: trigger.seq});
     return items.find(({message:m}) => m.from.name === a.name && m.to.includes(b.name) && m.body.trim().toLowerCase() === 'ping')?.message ?? null;
@@ -153,15 +159,20 @@ async function relay({session: s, signal}: CheckContext<Pair>) {
   verified(ping, a);
   if (ping.addressing !== 'direct' || ping.to.length !== 1 || ping.to[0] !== b.name) throw new Error('Expected direct relay');
   const ack = await answered(s, b, ping, signal);
-  await observe(s, signal, async () => {
-    const routes = (await s.client.request('deliveries', {messageId:ack.reply.id})).deliveries;
+  const returned = await relayReceipt(s, ack.reply.id, a, signal);
+  return [triggerReceipt, fact('verified relay', Date.parse(ping.createdAt), ping.id), ...times(ack), returned];
+}
+
+async function relayReceipt(s: Pair, messageId: string, fx: Fixture, signal: AbortSignal) {
+  return observe(s, signal, async () => {
+    const routes = (await s.client.request('deliveries', {messageId})).deliveries;
     const back = routes[0];
-    if (routes.length !== 1 || !back || !target(back, a)) throw new Error('Wrong native relay return route');
+    if (routes.length !== 1 || !back || !target(back, fx)) throw new Error('Wrong native relay return route');
     if (back.state === 'queued') return null;
     if (back.state !== 'submitted') throw new Error('Relay acknowledgement did not settle as submitted');
-    return submission(back, a).receipt;
+    const {enqueue, receipt} = submission(back, fx);
+    return fact('relay receipt', enqueue, receipt);
   });
-  return [fact('verified relay', Date.parse(ping.createdAt), ping.id), ...times(ack)];
 }
 
 async function busy({session: s, signal}: CheckContext<Pair>) {

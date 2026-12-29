@@ -27,6 +27,7 @@ const cfg = {
 const distRoot = resolve(process.env.VP_DIST ?? 'dist');
 const dist = join(distRoot, 'cli', 'main.js');
 const { RoomClient } = await import(pathToFileURL(join(distRoot, 'ipc', 'client.js')).href);
+const { activityOf } = await import(pathToFileURL(join(distRoot, 'adapters', 'claude', 'adapter.js')).href);
 const { safeText } = await import(pathToFileURL(join(distRoot, 'requalify', 'diagnostics.js')).href);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const now = () => Date.now();
@@ -65,7 +66,7 @@ async function awaitReplies(msg, recipients, timeoutMs = cfg.replyTimeoutMs) {
 }
 async function waitIdle(fx, timeoutMs = 120_000) {
   const deadline = now() + timeoutMs;
-  while (now() < deadline) { if (fx.status?.() === 'idle') return true; await sleep(500); }
+  while (now() < deadline) { const status = fx.status?.(); if ((fx.harness === 'claude' ? activityOf({status,waitingFor:null}) : status) === 'idle') return true; await sleep(500); }
   return false;
 }
 function evidence(fx, msg, delivery, reply, times) {
@@ -90,7 +91,8 @@ async function directTrial(fx, label) {
   const { replies, deliveries } = await awaitReplies(msg, [fx.name]);
   const times = fx.times ? await fx.times(msg.id, Date.parse(msg.createdAt)) : { turnStartAt: await fx.turnStartedAt(msg.id, Date.parse(msg.createdAt)) };
   const e = evidence(fx, msg, deliveries.find((d) => d.recipient === fx.name), replies[fx.name], times);
-  if (e.outcome === 'ok' && !(Number.isFinite(e.turnStartMs) && e.turnStartMs >= 0)) e.outcome = 'turn_unconfirmed';
+  if (e.outcome === 'ok' && !(Number.isFinite(e.enqueueMs) && e.enqueueMs >= 0)) e.outcome = 'submission_unconfirmed';
+  if (e.outcome === 'ok' && !(Number.isFinite(e.turnStartMs) && e.turnStartMs >= 0 && e.turnStartMs <= e.replyMs)) e.outcome = 'turn_unconfirmed';
   log(label, fx.name, e.outcome, `enqueue=${e.enqueueMs} turn=${e.turnStartMs} reply=${e.replyMs}`);
   return e;
 }

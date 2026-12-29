@@ -54,7 +54,7 @@ function script(harness: 'codex' | 'claude', fault: Fault) {
           return {deliveries:[{...target(to),state:'replied',repliedBy:'!' + id,attempts:[{outcome:'in_flight'}]}]};
         }
         const finishedAt = iso(id === 'busy 2' ? fault === 'late' ? 11 : 5 : 1);
-        const row = {...target(to), state:id === '!ping' ? 'submitted' : 'replied', repliedBy:'!' + id, attempts:[{outcome:'submitted',finishedAt,
+        const row = {...target(to), state:id === '!ping' || id.startsWith('RELAY') ? 'submitted' : 'replied', repliedBy:'!' + id, attempts:[{outcome:'submitted',finishedAt,
           evidence:fault === 'missing receipt' ? null : harness === 'claude' && fault !== 'wrong receipt'
             ? {kind:'claude-pipe-write', pid:45} : {kind:'codex-queue', nativeId:'q'}}]};
         return {deliveries:[row]};
