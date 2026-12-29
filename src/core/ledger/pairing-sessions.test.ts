@@ -226,9 +226,9 @@ test('upgrading a live WAL preserves valid tokens and seeds only the last explic
     ledger.enqueue(input({ body: 'skipped' }));
     const review = store.review(scope, { baseline: { reason: 'start here' } }).snapshot;
     const latest = ledger.enqueue(input({ body: 'delivered only' }));
-    // A schema 3 delivery token stood alone: it covered its own message and had no parent (017.03 changed that).
+    // A schema 3 delivery token stood alone: its own message and no parent, stored as version 2 (017.03 changed that).
     const envelope = randomBytes(24).toString('base64url');
-    ledger.putCrossing(envelope, scope, 'snapshot', { version: 1, covered: [latest.message.id], exempted: [], parts: {} });
+    ledger.putCrossing(envelope, scope, 'snapshot', { version: 2, parent: null, covered: [latest.message.id], exempted: [], parts: {} });
     return { review, envelope };
   });
   // Reproduce a v3 room. Its baseline audit and display exist but it has no saved skip pointer.

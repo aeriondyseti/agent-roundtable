@@ -16,7 +16,7 @@ scheme is semver; versions follow semver from the next release.
 
 - A reply sent with a delivery's own token is no longer refused over messages the agent already reviewed. The token
   now covers that delivery and the agent's confirmed review: inbox pages returned to it, skips it asked for, and tokens
-  of sends that went through. A message that arrived since, and one never reviewed, still stop the reply and are named.
+  of ordinary sends that went through (an urgent send confirms nothing). A message that arrived since, and one never reviewed, still stop the reply and are named.
   The envelope's `snapshot:` line says so. Copies of the room skill in other repos keep the old wording until they are
   copied again; agents that follow it still work (017.03).
 - The room keeps confirmed inbox coverage across pages and successful guarded sends, even when an agent uses

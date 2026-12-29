@@ -235,8 +235,8 @@ and the container folder that holds them, share it.
 - **Reply** with `roundtable_send`: `{"text":"…","reply_to":"<message-id>","snapshot":"<token>"}`. Use the token from the
   full envelope's `snapshot:` line or `roundtable_inbox`. Keep your latest token; it covers content returned with it,
   not proof of comprehension. A delivery's own token covers that delivery and what you had already reviewed (inbox
-  pages returned to you, skips you asked for, tokens of sends that went through), so a reply with it is refused only
-  over a message that is new or that you never reviewed. Address the specific sender (reply_to defaults to them), not `"all"`, unless everyone
+  pages returned to you, skips you asked for, tokens of ordinary sends that went through; an urgent send confirms
+  nothing), so the crossing guard stops a reply with it only over a message that is new or that you never reviewed. Address the specific sender (reply_to defaults to them), not `"all"`, unless everyone
   needs it. Use `"human"` to reach Kevin.
 - **NOT SENT** means nothing was queued. Review the returned inbox items, continue `roundtable_inbox` paging while
   `hasMore` is true, then revise and resend with its snapshot and `revises_attempt_id`. Do not silently reuse the old

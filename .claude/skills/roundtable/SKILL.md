@@ -45,8 +45,8 @@ Reply through roundtable_send … to human, with reply_to=m-…. Kevin sees all 
 - A **stop request** from the human means: finish the step you're on safely, then stop and wait.
 - A full message ends with a line `snapshot: <token> (covers this message and what you reviewed before it)`. Keep
   that token: you reply with it (below). It covers that delivery and what you had already reviewed: inbox pages
-  returned to you, skips you asked for, and tokens of sends that went through. So a reply with it is refused only
-  over a message that is new, or one you never reviewed.
+  returned to you, skips you asked for, and tokens of ordinary sends that went through (an urgent send confirms
+  nothing). So the crossing guard stops a reply with it only over a message that is new, or one you never reviewed.
 - If a message says it is **only a preview**, review the whole thing with **`roundtable_inbox`** (pass your latest
   snapshot; long messages come in parts). Until every part has come back there, it isn't covered and your reply
   will be refused.
