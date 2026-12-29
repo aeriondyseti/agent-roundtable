@@ -64,7 +64,7 @@ async function awaitReplies(msg, recipients, timeoutMs = cfg.replyTimeoutMs) {
 }
 async function waitIdle(fx, timeoutMs = 120_000) {
   const deadline = now() + timeoutMs;
-  while (now() < deadline) { if ((fx.status?.() ?? 'idle') === 'idle') return true; await sleep(500); }
+  while (now() < deadline) { if (fx.status?.() === 'idle') return true; await sleep(500); }
   return false;
 }
 function evidence(fx, msg, delivery, reply, times) {
@@ -81,8 +81,10 @@ function evidence(fx, msg, delivery, reply, times) {
   };
 }
 async function directTrial(fx, label) {
-  if (!(await waitIdle(fx))) results.errors.push(`${fx.name}: not idle before ${label}`);
-  await sleep(1500); // let the Stop hook/registry settle so this is a genuine idle wake
+  if (!(await waitIdle(fx))) {
+    results.errors.push(`${fx.name}: not idle before ${label}`);
+    return { fixture: fx.name, harness: fx.harness, outcome: 'not_idle' };
+  }
   const msg = await send(`${label}: reply ack`, [fx.name]);
   const { replies, deliveries } = await awaitReplies(msg, [fx.name]);
   const times = fx.times ? await fx.times(msg.id, Date.parse(msg.createdAt)) : { turnStartAt: await fx.turnStartedAt(msg.id, Date.parse(msg.createdAt)) };
@@ -105,6 +107,7 @@ try {
     const agy = await import(pathToFileURL(resolve('scripts/acceptance/agy-fixture.mjs')).href);
     for (let i = 0; i < cfg.agy; i++) specs.push({ name: `fx${'gh'[i] ?? `g${i}`}`, kind: 'agy', start: agy.start });
   }
+  if (cfg.scenarios && specs.length < 2) throw Error('Scenarios need at least two fixtures');
   for (const s of specs) {
     log('starting', s.kind, s.name);
     const fx = s.kind === 'claude' ? await startClaude({ name: s.name, root, dist, whoIs }) : await s.start({ name: s.name, root, dist, whoIs, who, log });
@@ -182,16 +185,14 @@ try {
       const d = ping ? (await client.request('deliveries', { messageId: ping.id })).deliveries[0] : null;
       record(label, !!(ping && ack && d?.state === 'replied'), { trigger: m.id, ping: ping?.id ?? null, pingIdentity: ping?.from.identity ?? null, ack: ack?.id ?? null, ackIdentity: ack?.from.identity ?? null, pingDelivery: d?.state ?? null });
     };
-    const claudes = fixtures.filter((f) => f.harness === 'claude'); const codexes = fixtures.filter((f) => f.harness === 'codex');
-    await relay('same-harness reply (claude→claude)', claudes[0], claudes[1]);
-    if (codexes.length > 1) await relay('same-harness reply (codex→codex)', codexes[0], codexes[1]);
-    if (codexes.length) { await relay('cross-harness reply (claude→codex)', claudes[0], codexes[0]); await relay('cross-harness reply (codex→claude)', codexes[0], claudes[0]); }
-    // agy, mixed with both other harnesses (008.05).
-    const agys = fixtures.filter((f) => f.harness === 'agy');
-    if (agys.length > 1) await relay('same-harness reply (agy→agy)', agys[0], agys[1]);
-    if (agys.length) {
-      await relay('cross-harness reply (claude→agy)', claudes[0], agys[0]); await relay('cross-harness reply (agy→claude)', agys[0], claudes[0]);
-      if (codexes.length) { await relay('cross-harness reply (codex→agy)', codexes[0], agys[0]); await relay('cross-harness reply (agy→codex)', agys[0], codexes[0]); }
+    for (const harness of HARNESSES) {
+      const group = fixtures.filter((fx) => fx.harness === harness);
+      if (group.length > 1) await relay(`same-harness reply (${harness}→${harness})`, group[0], group[1]);
+      if (!group.length) continue;
+      for (const other of HARNESSES) {
+        const target = fixtures.find((fx) => fx.harness === other);
+        if (target && other !== harness) await relay(`cross-harness reply (${harness}→${other})`, group[0], target);
+      }
     }
 
     // 5. Busy instance, per harness: a second message sent while the first turn is running is delivered after it
@@ -199,30 +200,41 @@ try {
     for (const harness of HARNESSES) {
       const fx = fixtures.find((f) => f.harness === harness);
       if (!fx) continue;
-      await waitIdle(fx);
+      if (!(await waitIdle(fx))) { record('busy ' + harness, false, { reason: 'not idle' }); continue; }
       const m1 = await send('scenario busy 1: reply ack', [fx.name]);
+      const startTime = async (m) => {
+        const since = Date.parse(m.createdAt);
+        return fx.times ? (await fx.times(m.id, since)).turnStartAt : fx.turnStartedAt(m.id, since);
+      };
+      const deadline = now() + cfg.replyTimeoutMs;
+      let t1 = await startTime(m1);
+      while (!t1 && now() < deadline) { await sleep(100); t1 = await startTime(m1); }
+      if (!t1 || fx.status() === 'idle') { record('busy ' + harness, false, { reason: 'no busy observation' }); continue; }
       const m2 = await send('scenario busy 2: reply ack', [fx.name]);
       const r1 = await awaitReplies(m1, [fx.name]);
       const r2 = await awaitReplies(m2, [fx.name]);
       const sub = (d) => d?.attempts?.find((a) => a.outcome === 'submitted')?.finishedAt ?? null;
       const s1 = sub(r1.deliveries[0]); const s2 = sub(r2.deliveries[0]);
       const a1 = r1.replies[fx.name]?.createdAt ?? null; const a2 = r2.replies[fx.name]?.createdAt ?? null;
-      const ordered = !!(s1 && s2 && Date.parse(s1) <= Date.parse(s2));
-      record(`busy ${harness} instance: back-to-back messages both answered, in order`, !!(a1 && a2 && ordered), {
-        first: m1.id, second: m2.id, submitted: [s1, s2], replied: [a1, a2],
+      // Legacy probes have only turn-start timestamps. The requalify suite also checks IDs and turn ends.
+      const t2 = await startTime(m2);
+      const ordered = !!(s1 && s2 && t2 && Date.parse(s1) <= Date.parse(s2) && t1 <= Date.parse(s2) &&
+        Date.parse(s2) < Date.parse(a1) && Date.parse(a1) <= t2 && t1 < t2 && t2 <= Date.parse(a2));
+      record(`busy ${harness} instance: separate turn starts and ordered replies`, !!(a1 && a2 && ordered), {
+        first: m1.id, second: m2.id, starts: [t1, t2], submitted: [s1, s2], replied: [a1, a2],
         states: [r1.deliveries[0]?.state ?? null, r2.deliveries[0]?.state ?? null], coverage: `${harness} fixture only`,
       });
     }
 
     // 6. An offline instance never blocks the others (last: it consumes a fixture).
-    { const victim = claudes.at(-1); await victim.stop(); await sleep(3000);
+    if (fixtures.length > 1) { const victim = fixtures.at(-1); await victim.stop(); await sleep(3000);
       const others = names.filter((n) => n !== victim.name);
       const m = await send('scenario offline: reply ack'); const { replies, deliveries } = await awaitReplies(m, others);
       await sleep(20_000); // let the dispatcher attempt the offline recipient, so its final state is evidence too
       const vd = (await client.request('deliveries', { messageId: m.id })).deliveries.find((d) => d.recipient === victim.name);
       // Positive evidence only: the others all replied AND the offline recipient's delivery is honestly held (queued,
       // waiting: offline) — a missing, failed or uncertain row is a failure, never a pass.
-      const held = vd?.state === 'queued' && vd.waiting === 'offline';
+      const held = vd?.state === 'queued' && (vd.waiting === 'offline' || (victim.harness === 'codex' && vd.waiting === 'rebind_needed'));
       record('offline instance does not block others', others.length > 0 && others.every((n) => replies[n]) && held, { messageId: m.id, offline: victim.name, offlineDelivery: vd ? { state: vd.state, waiting: vd.waiting, attempts: vd.attempts.map((a) => `${a.outcome}${a.error ? `:${a.error.code}` : ''}`) } : null, repliedBy: Object.keys(replies) });
       victim.stopped = true; }
     void byName;

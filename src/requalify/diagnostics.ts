@@ -1,0 +1,10 @@
+import { redactText } from '../observer/activity-text.js';
+
+/** Discard the whole diagnostic when it looks like a credential assignment or raw daemon frame.
+ * Values may contain quotes, whitespace and nested objects. Don't try to locate the end of a secret.
+ */
+export function safeText(value: string): string {
+  if (/(?:token|password|secret|api[_-]?key|authorization|cookie|credential|private[_-]?key)["']?\s*[:=]|["'](?:jsonrpc|params|result|method)["']\s*:/i.test(value))
+    return '[redacted]';
+  return redactText(value);
+}

@@ -93,6 +93,7 @@ async function runCheck<S extends Session>(check: Check<S>, session: S, deps: Ru
 /** Reports are logs: mask anything shaped like a token before it is recorded. */
 const describe = <S extends Session>(check: Check<S>, result: CheckResult): CheckRecord => ({
   id: check.id, title: check.title, affects: check.affects, nextStep: check.nextStep, required: check.required,
+  launchMode: check.launchMode, transport: check.transport, trials: check.trials,
   outcome: result.outcome, detail: redactText(result.detail),
   evidence: result.evidence.map((e) => ({ ...e, what: redactText(e.what), value: redactText(e.value) })),
 });

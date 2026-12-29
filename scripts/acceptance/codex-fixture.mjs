@@ -24,7 +24,8 @@ export async function start({name,root,dist,cwd=root,pinRoot=true}) {
   const executable=resolveCodexExecutable(process.env.ROUNDTABLE_CODEX_EXECUTABLE??null,root);
   if(!executable)throw Error('Native Codex executable unavailable.');
   const evidence=path.join(root,`${name}-codex-events.jsonl`);
-  const log=(kind,data)=>appendFileSync(evidence,JSON.stringify({at:Date.now(),kind,...data})+'\n');
+  // Never persist daemon frames, tool arguments, stderr or arbitrary error text.
+  const log=(kind,data)=>appendFileSync(evidence,JSON.stringify({at:Date.now(),kind,sessionId:data.sessionId,deleted:data.deleted})+'\n');
   const client=await new ProbeClient({executable,socketPath:path.join(home,'app-server-control','app-server-control.sock'),log}).connect();
   let sessionId;let rollout;let room;let stopped=false;
   async function stop(){
@@ -38,7 +39,6 @@ export async function start({name,root,dist,cwd=root,pinRoot=true}) {
           const active=read.thread?.turns?.find(t=>t.status==='inProgress');
           if(active)await client.rpc('turn/interrupt',{threadId:sessionId,turnId:active.id});
         }catch(error){errors.push(`read/interrupt: ${error.message}`);}
-        if(rollout)await fs.copyFile(rollout,path.join(root,`${name}-rollout.jsonl`)).catch(()=>{});
         try{await client.rpc('thread/delete',{threadId:sessionId});log('cleanup',{sessionId,deleted:true});}
         catch(error){errors.push(`thread/delete: ${error.message}`);log('cleanup-error',{sessionId,message:error.message});}
       }

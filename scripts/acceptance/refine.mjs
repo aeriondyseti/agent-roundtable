@@ -7,7 +7,7 @@ import { report } from './report.mjs';
 export function refine(results) {
   const sid = Object.fromEntries(results.fixtures.map((f) => [f.name, f.sessionId]));
   for (const row of [...results.trials, ...results.soak]) {
-    if (row.harness !== 'claude' || !sid[row.fixture]) continue;
+    if (row.outcome === 'not_idle' || row.harness !== 'claude' || !sid[row.fixture]) continue;
     const t0 = Date.parse(row.createdAt);
     const t = transcriptTimes(sid[row.fixture], row.messageId, t0);
     const ms = (v) => (v == null ? null : v - t0);

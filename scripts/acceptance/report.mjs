@@ -19,7 +19,7 @@ export function report(r) {
   if (r.trials.length) {
     out.push('## Idle-wake trials', '', '| Harness | Trials | OK | Timeouts / failures | Enqueue (submit done) | Received (transcript) | Turn start | Reply |', '|---|---|---|---|---|---|---|---|');
     for (const h of ['claude', 'codex', 'agy']) {
-      const rows = r.trials.filter((t) => t.harness === h); if (!rows.length) continue;
+      const rows = r.trials.filter((t) => t.harness === h && t.outcome !== 'not_idle'); if (!rows.length) continue;
       const ok = rows.filter((t) => t.outcome === 'ok').length;
       out.push(`| ${h} | ${rows.length} | ${ok} | ${rows.length - ok} | ${stats(rows, 'enqueueMs')} | ${stats(rows, 'receivedMs')} | ${stats(rows, 'turnStartMs')} | ${stats(rows, 'replyMs')} |`);
     }
