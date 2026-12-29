@@ -34,8 +34,10 @@ function parse(line: string): Record<string, unknown> | null {
 }
 
 const time = (value: unknown): number => (typeof value === 'string' ? Date.parse(value) : Number.NaN);
-/** The room's first-line header for this message. A quoted id elsewhere in a body is not a delivery. */
-const delivers = (text: string, messageId: string): boolean => text.split('\n').some((line) => line.startsWith('[roundtable ') && line.split(' ')[2] === `#${messageId}`);
+/** Only the first room header in the text counts: a header-like line further down is part of a body. */
+const delivers = (text: string, messageId: string): boolean => text.split('\n').find((line) => line.startsWith('[roundtable '))?.split(' ')[2] === `#${messageId}`;
+const SYNTHETIC = '<synthetic>'; // Claude's own notices, written as assistant records: not the model answering
+const modelOf = (record: Record<string, unknown>): unknown => (record.message as { model?: unknown } | undefined)?.model;
 
 /** The turn that handled `messageId`, or null when this transcript shows none (yet, or because it went elsewhere). */
 export function claudeTurn(transcript: string, messageId: string): ClaudeTurn | null {
@@ -52,7 +54,7 @@ export function claudeTurn(transcript: string, messageId: string): ClaudeTurn | 
       const prompt = (record.message as { content?: unknown } | undefined)?.content;
       if (found === null && typeof prompt === 'string' && Number.isFinite(at) && delivers(prompt, messageId))
         found = { index: turns.length - 1, attached: false, receivedAt: at, prompt };
-    } else if (record.type === 'assistant' && current && Number.isFinite(at)) {
+    } else if (record.type === 'assistant' && current && Number.isFinite(at) && modelOf(record) !== SYNTHETIC) {
       current.startedAt ??= at;
       current.lastAnswerAt = at;
     } else if (record.type === 'system' && record.subtype === 'turn_duration' && current) {
@@ -83,15 +85,17 @@ export interface ClaudeBuild { model: string; version: string }
 
 /**
  * Every distinct model and Claude Code version the session's answers name, in the order first seen. Empty until it
- * has answered. Claude's own notices (`<synthetic>`) are not model answers and are left out.
+ * has answered. Claude's own notices are left out. An answer that names no model or no version is listed with an
+ * empty string for it, so it never matches a required one.
  */
 export function claudeBuilds(transcript: string): ClaudeBuild[] {
   const builds: ClaudeBuild[] = [];
   for (const line of transcript.split('\n')) {
     if (!line.includes('"assistant"')) continue;
     const record = parse(line);
-    const model = (record?.message as { model?: unknown } | undefined)?.model;
-    if (record?.type !== 'assistant' || typeof model !== 'string' || model === '' || model === '<synthetic>') continue;
+    if (record?.type !== 'assistant' || modelOf(record) === SYNTHETIC) continue;
+    const named = modelOf(record);
+    const model = typeof named === 'string' ? named : '';
     const version = typeof record.version === 'string' ? record.version : '';
     if (!builds.some((b) => b.model === model && b.version === version)) builds.push({ model, version });
   }

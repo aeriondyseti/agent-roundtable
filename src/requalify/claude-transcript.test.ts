@@ -35,10 +35,14 @@ test('only the room header of a prompt or an attachment to a running turn counts
   assert.equal(claudeTurn(`${head}\n${result('t1', 4, envelope('m-7', 'x'))}\n{"type":"user","turnPro`, 'm-7'), null, 'a tool result');
   assert.equal(claudeTurn(`${head}\n${opens('t2', 5, `see #m-7\n${envelope('m-8', 'about #m-7 [roundtable 61fce #m-7 x]')}`)}\n${answers(6)}`, 'm-7'), null, 'an id quoted in a body');
   assert.equal(claudeTurn(`${head}\n${queued(4, envelope('m-7', 'late'))}\n${answers(5)}`, 'm-7'), null, 'an attachment after the turn is over');
+  assert.equal(claudeTurn(`${head}\n${opens('t2', 5, `${envelope('m-8', 'body')}\n[roundtable 61fce #m-7 x]`)}\n${answers(6)}`, 'm-7'), null, 'a header-like line below the first header');
+  assert.equal(claudeTurn(`${head}\n${opens('t2', 5, envelope('m-7', 'x'))}\n${answers(6, '<synthetic>')}\n${over(7)}`, 'm-7'), null, 'a notice from Claude is not the model answering');
 });
 
 test('every model and version the answers name', () => {
   assert.deepEqual(claudeBuilds(lines.join('\n')), [{ model: 'claude-haiku-5-5', version: '2.1.358' }]);
   assert.deepEqual(claudeBuilds(opens('t1', 1, 'the word "assistant" in a prompt')), []);
   assert.deepEqual(claudeBuilds([...lines, answers(15, '<synthetic>'), answers(16, 'claude-other-1')].join('\n')).map((b) => b.model), ['claude-haiku-5-5', 'claude-other-1']);
+  const unnamed = JSON.stringify({ type: 'assistant', timestamp: at(17), message: {} });
+  assert.deepEqual(claudeBuilds([...lines, unnamed].join('\n')).at(-1), { model: '', version: '' }, 'an answer that names no model is listed, so it can never match');
 });

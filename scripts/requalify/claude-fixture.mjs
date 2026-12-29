@@ -3,7 +3,7 @@
 // (no settings are changed), and told to answer every room message with a one-word reply. It is listed in the run's
 // cleanup list before it starts. Used by scripts/requalify/claude.suite.mjs; not run by itself.
 import { execFile } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -29,17 +29,22 @@ const RULES = (name) => `You are "${name}", a throwaway test fixture in a chat r
 - Never call any other tool, never write files, never explain.`;
 
 /**
- * Claude's own session registry. A file that can't be read (it is being rewritten) is counted, never skipped silently:
- * with one unread, nobody can say a session is absent.
+ * Claude's own session registry. A record that can't be read, or that names no session (it is being rewritten), is
+ * counted, never skipped silently: with one unread, nobody can say a session is absent. A folder that can't be listed
+ * counts the same way; only a folder that does not exist is an empty registry.
  */
 function registry() {
   const dir = join(CLAUDE_DIR, 'sessions');
   const list = [];
+  let files;
+  try { files = readdirSync(dir); } catch (error) { return { list, unreadable: error.code === 'ENOENT' ? 0 : 1 }; }
   let unreadable = 0;
-  if (!existsSync(dir)) return { list, unreadable };
-  for (const file of readdirSync(dir)) {
+  for (const file of files) {
     if (!file.endsWith('.json')) continue;
-    try { list.push(JSON.parse(readFileSync(join(dir, file), 'utf8'))); } catch (error) { if (error.code !== 'ENOENT') unreadable += 1; }
+    try {
+      const record = JSON.parse(readFileSync(join(dir, file), 'utf8'));
+      if (typeof record?.sessionId === 'string' && record.sessionId !== '') list.push(record); else unreadable += 1;
+    } catch (error) { if (error.code !== 'ENOENT') unreadable += 1; } // ENOENT: the session ended between the listing and the read
   }
   return { list, unreadable };
 }
@@ -135,8 +140,11 @@ export async function start({ name, root, dist, whoIs, ledger, signal, model }) 
     /** Throws when any answer so far, a measured one included, names another model or version than the first did. */
     async turn(messageId) {
       const text = transcript();
-      const other = claudeBuilds(text).find((b) => b.model !== build.model || b.version !== build.version);
-      if (other) throw new Error(`fixture ${name} answered on ${other.model} (Claude Code ${other.version}) after starting on ${build.model} (${build.version})`);
+      const builds = claudeBuilds(text);
+      // The join turn answered, so a transcript with no answer in it is not this session's whole transcript.
+      if (builds.length === 0) throw new Error(`fixture ${name}'s transcript no longer shows its answers`);
+      const other = builds.find((b) => b.model !== build.model || b.version !== build.version);
+      if (other) throw new Error(`fixture ${name} answered on ${other.model || 'no named model'} (Claude Code ${other.version || 'no named version'}) after starting on ${build.model} (${build.version})`);
       return claudeTurn(text, messageId);
     },
   };
