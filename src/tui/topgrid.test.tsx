@@ -27,7 +27,7 @@ const tick = (ms = 40) => new Promise((r) => setTimeout(r, ms));
 const plain = (s: string | undefined) => (s ?? '').replace(/\u001B\[[0-9;]*m/g, '');
 const NOW = Date.parse('2026-09-28T16:00:00Z');
 const agent = (name: string, over: Partial<ParticipantState> = {}): ParticipantState => ({
-  name, harness: 'codex', sessionId: name, liveness: 'online', livenessCheckedAt: null, activity: 'idle', pending: 0,
+  name, harness: 'codex', sessionId: name, liveness: 'online', livenessCheckedAt: null, activity: 'idle', pending: 0, inbox: { snapshot: 's', uncovered: 0, checkedAt: '2026-09-28T10:00:00Z' },
   usage: { source: 'codex-token-count', status: 'ok', observedAt: null, cumulative: null, context: { usedTokens: 59, limitTokens: 100, percent: 59 } }, ...over,
 });
 const withWs = (model: string, branch: string, dirty = 0): Partial<ParticipantState> => ({ workspace: { model, cwd: null, cwdSource: null, observedAt: null,
