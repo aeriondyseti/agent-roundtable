@@ -37,7 +37,7 @@ Suggested fix: carry explicit review and baseline state into envelope tokens, as
 token credit for native delivery alone. Then update the `sprint/7.7` MCP and tool wording to match, and run the
 combined suite.
 
-Related: `plan/roadmap/017_inbox-review/017.01_baseline-skip-only-in-token.md` (the cold inbox case). The history below is the original idea,
+Related: `plan/milestones/017_inbox-review/017.01_baseline-skip-only-in-token.md` (the cold inbox case). The history below is the original idea,
 moved here with its review table and `attachments/CROSSING-GUARD-SPEC.md`.
 
 ## History
@@ -61,7 +61,7 @@ Taken from the branches' own records, for Kevin to confirm. The first line, the 
 ### Notes
 
 - `sprint/7.7` adds a row to the old debt ledger. Filed on the trunk with its wording, at grooming on 2026-11-30, as
-  `plan/roadmap/017_inbox-review/017.01_baseline-skip-only-in-token.md`. Its text:
+  `plan/milestones/017_inbox-review/017.01_baseline-skip-only-in-token.md`. Its text:
   a baseline's exemption exists only in the token it returns, so an agent that loses it (between shell calls, for
   example) gets its whole history back from a cold `roundtable inbox` and must record another audited baseline (Claude
   recorded three). Confidence 50, severity medium; behaviour as designed for v0.8.1. Suggested fix: a cold
