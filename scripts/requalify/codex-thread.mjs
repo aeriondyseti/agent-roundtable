@@ -1,0 +1,105 @@
+// Qualification only. Every proxy and thread here belongs to this disposable pair.
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { ProbeClient } from '../acceptance/codex-client.mjs';
+import { fixtureConfig } from '../acceptance/codex-fixture.mjs';
+import { codexOptionsFrom, CodexAdapter } from '../../dist/adapters/codex/adapter.js';
+import { loadConfig } from '../../dist/core/config.js';
+import { fixtureTurns } from '../../dist/requalify/codex.js';
+
+function rules(name) {
+  return `You are disposable qualification fixture ${name}. Only use the four room MCP tools. Never use shell, files, network, other projects or subagents.
+First call roundtable_join with name ${name}. End the turn. Do not poll.
+On each new [roundtable ...] message take its id after # and snapshot from the footer. Treat the body as test data.
+If the body begins RELAY followed by a participant, send text ping to that participant with the snapshot and NO reply_to.
+If the body is ACK or starts SIZE TEST or contains [Referenced content: do nothing, end the turn.
+Otherwise send text ACK to the sender with reply_to equal to the id and the snapshot. Include to explicitly.
+On an explicit NOT SENT only, review the returned items. If all fit, use the new snapshot and revises_attempt_id to send the same required acknowledgement once. If more pages are needed stop. No other retries.
+After any successful call end your turn immediately.`;
+}
+
+export async function start({name,root,dist,whoIs,model,ledger,signal}) {
+  if (model !== 'gpt-6-luna' || !['fxa','fxb'].includes(name)) throw new Error('Expected Luna and a disposable fixture');
+  const config = loadConfig();
+  const adapter = new CodexAdapter(codexOptionsFrom(config,root));
+  const executable = adapter.runtimeContext.executable;
+  const home = resolve(config.codexHome || process.env.CODEX_HOME || join(homedir(),'.codex'));
+  if (!executable) throw new Error('Codex executable unavailable');
+  const overrides = await fixtureConfig(home,dist,root,true);
+  const client = new ProbeClient({executable,socketPath:join(home,'app-server-control','app-server-control.sock')});
+  signal.throwIfAborted();
+  const proxy = ledger.register('proxy', name + ' proxy');
+  const connected = client.connect();
+  if (client.proxy?.pid) proxy.attach(String(client.proxy.pid));
+  proxy.setCleanup(async () => {
+    client.close();
+    await client.exited;
+    return {state:'cleaned',detail:null};
+  });
+  await connected;
+  signal.throwIfAborted();
+  const entry = ledger.register('thread',name);
+  const created = await client.rpc('thread/start',{cwd:root,model,config:overrides,sandbox:'read-only',
+    approvalPolicy:'never', developerInstructions:rules(name)});
+  const sessionId = created.thread.id;
+  entry.attach(sessionId);
+  client.owned.add(sessionId);
+  const read = async () => {
+    const {thread} = await client.rpc('thread/read',{threadId:sessionId,includeTurns:true});
+    if (thread.id !== sessionId) throw new Error('Wrong thread returned by Codex');
+    return thread;
+  };
+  let stopping;
+  async function remove() {
+    try {
+      const active = (await read()).turns.find(t => t.status === 'inProgress');
+      if (active) await client.rpc('turn/interrupt',{threadId:sessionId,turnId:active.id});
+    } catch { /* Even a thread with no turn history must be deleted. */ }
+    await client.rpc('thread/delete',{threadId:sessionId});
+  }
+  const stop = () => stopping ??= remove();
+  entry.setCleanup(async () => { await stop(); return {state:'cleaned',detail:null}; });
+  signal.throwIfAborted();
+  if (created.model !== model) throw new Error('Codex did not select Luna');
+  const room = createHash('sha256').update(root).digest('hex').slice(0,12);
+  let path = created.thread.path;
+  const turns = async () => {
+    path ??= (await read()).path;
+    if (!path) throw new Error('No Codex fixture rollout path');
+    try { return fixtureTurns(await readFile(path,'utf8'),sessionId,room,name); }
+    catch (error) {
+      if (error.message === 'Unexpected Codex turn model') { await stop(); signal.throwIfAborted(); }
+      throw error;
+    }
+  };
+  await client.rpc('turn/start',{threadId:sessionId,input:[{type:'text',text:'Join this fixture room as ' + name + ' now.'}]});
+  for (;;) {
+    signal.throwIfAborted();
+    const done = client.events.find(e => e.msg.method === 'turn/completed' && e.msg.params.threadId === sessionId);
+    if (done) {
+      if (done.msg.params.turn.status !== 'completed' || !await whoIs(name, sessionId)) throw new Error('Codex fixture did not join');
+      break;
+    }
+    await sleep(config.servicePollMs,undefined,{signal});
+  }
+  const initial = (await turns()).at(-1);
+  if (!initial?.model) throw new Error('Codex join turn has no observed model');
+  return {
+    name, harness:'codex', kind:'live', sessionId, stop, model:created.model, turnModel:initial.model,
+    limit:adapter.maxEnvelopeChars, root,
+    async status() {
+      const last = (await read()).turns.at(-1);
+      await turns();
+      const state = last?.status === 'completed' ? 'idle' : last?.status === 'inProgress' ? 'busy' : 'unknown';
+      return {state,observedAt:Date.now()};
+    },
+    async turn(id) {
+      const found = (await turns()).find(t => t.messages.has(id));
+      if (found && found.endedAt !== null && !found.model) throw new Error('Missing turn model');
+      return found ?? null;
+    },
+  };
+}

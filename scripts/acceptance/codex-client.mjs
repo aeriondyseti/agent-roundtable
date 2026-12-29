@@ -9,8 +9,11 @@ export class ProbeClient {
     // Node's Windows pipe transport does not open AF_UNIX socket files. The
     // native Codex proxy supplies a raw byte tunnel; WebSocket framing is ours.
     this.proxy = spawn(this.executable, ['app-server', 'proxy', '--sock', this.socketPath], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    this.exited = new Promise(resolve => this.proxy.once('close', resolve));
+    this.proxy.on('error', () => this.log('proxy-error', {client:this.label}));
     this.proxy.stderr.on('data', () => this.log('proxy-stderr', { client: this.label }));
     this.socket = Duplex.from({ readable: this.proxy.stdout, writable: this.proxy.stdin });
+    this.socket.on('error', () => this.log('socket-error', {client:this.label}));
     const key = randomBytes(16).toString('base64');
     await new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('upgrade timeout')), 10000);
@@ -27,7 +30,6 @@ export class ProbeClient {
       this.socket.write(`GET / HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${key}\r\nSec-WebSocket-Version: 13\r\n\r\n`);
     });
     this.socket.on('data', chunk => { this.buffer = Buffer.concat([this.buffer, chunk]); this.parse(); });
-    this.socket.on('error', error => this.log('socket-error', {error:error.message}));
     this.parse();
     const init = await this.rpc('initialize', { clientInfo: { name: 'vibe_background_probe', version: '0.1' }, capabilities: { experimentalApi: true } });
     this.send({ method: 'initialized', params: {} });
@@ -59,7 +61,10 @@ export class ProbeClient {
       if (opcode === 8) { this.socket.end(); return; }
       if (opcode !== 1 && opcode !== 0) continue;
       this.parts.push(body); if (!final) continue;
-      const msg = JSON.parse(Buffer.concat(this.parts).toString()); this.parts = [];
+      let msg;
+      try { msg = JSON.parse(Buffer.concat(this.parts).toString()); }
+      catch { this.socket.destroy(new Error('Invalid daemon frame')); return; }
+      this.parts = [];
       const event = { at: Date.now(), msg }; if(!msg.method || ['turn/started','turn/completed'].includes(msg.method)) this.events.push(event);
       // Log only events for probe threads, request responses, and targeted server requests.
       const threadId = msg.params?.threadId ?? msg.params?.thread?.id;
