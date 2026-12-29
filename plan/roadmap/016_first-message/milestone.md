@@ -53,3 +53,9 @@ join the message is "waiting for the join", never "queued" or "sent".
   delayed automatic join arrives after the room was ended and reopened.
 
 ## Amendments
+
+### 2026-12-28: development and planning paused (Kevin's word)
+
+Kevin, 2026-12-28, relayed by liaison: "Oh, pause those instead. Can we finish M009 without my live presence?" Liaison
+reads "those" as the launch work, milestones 015 and 016. Development and planning here are on hold until Kevin
+approves them. Nothing in the milestone's tasks or answers changes.

@@ -21,9 +21,9 @@ What it covers:
 
 Points to settle when this is promoted:
 
-- Whether storage and protocol names change at all. Renaming `room.db` or `room_state` needs a migration, and
-  renaming the pipe or event names breaks a client and a service built on different sides of the change. After
-  1.0.0 these are breaking changes to the public API.
+- Whether storage and protocol names change at all. A new service must open or migrate stored data, so renaming
+  `room.db` or `room_state` needs a migration. A pipe rename that stops an older client from finding the newer service
+  is a breaking change, so it needs a major release (ADR-0018, Kevin's ruling, 2026-12-28).
 - Whether the `vibe-pairing` salts and the `~/.vibe-pairing` cache are tidied in the same pass. Changing a salt
   changes derived ids, so deduplication across the change needs thought.
 - "Table" already means a database table in this codebase; the wording has to keep the two apart.

@@ -16,7 +16,7 @@ description and the room skill now tell the agent to keep the token.
 ## Why it waits
 
 The wording covers the common case; a durable fix changes the crossing guard's token rules. The related token
-inheritance is the idea `plan/ideas/baseline-token-inheritance.md`.
+inheritance is the debt item `plan/debt/baseline-token-inheritance.md`.
 
 Suggested fix: a cold `roundtable_inbox` starts from the binding's latest explicit baseline (a durable per-binding
 pointer, separate from the display snapshot; a guarded send still needs the token it supplies; messages after the

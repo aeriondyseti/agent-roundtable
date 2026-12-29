@@ -13,7 +13,8 @@ revisit-when: when service shutdown is seen hanging while transcripts are being 
 
 ## Why it waits
 
-Local reads are fast; the slow observers (probes, git, daemon and endpoint) are bounded since task 6.9.
+Local reads are fast; the slow observers (probes, git and the Codex daemon) are bounded since task 6.9. The usage endpoint was removed in
+d2407d7 (publish-prep), so it no longer counts.
 
 Suggested fix: apply the same `settleWithin` and abandoned pattern (`src/core/service/settle.ts`) to
 `ActivityService`.

@@ -80,3 +80,9 @@ None. The existing ones decide the design:
   its tab as the harness's own error, and the row ends as "join unconfirmed".
 
 ## Amendments
+
+### 2026-12-28: development and planning paused (Kevin's word)
+
+Kevin, 2026-12-28, relayed by liaison: "Oh, pause those instead. Can we finish M009 without my live presence?" Liaison
+reads "those" as this milestone and 016. Development and planning here are on hold until Kevin approves them. Nothing
+in the milestone's tasks or answers changes.

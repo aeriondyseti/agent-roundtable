@@ -36,10 +36,10 @@ Use any repository container (a folder that holds a bare `.git` and one folder p
 5. Type `/exit`. The TUI closes, and the terminal shows one line that says the room is still open and how to come
    back.
 
-## One call to confirm
+## Expected worktree labels
 
-In an ordinary checkout with one worktree, no agent row gets a label, not even `worktree ?` for an agent whose folder
-the room can't read (every agy agent). The task's line "an unknown cwd shows as unknown" therefore holds only in a
-project with several worktrees. Say if you want `worktree ?` in ordinary checkouts too.
+An ordinary checkout whose only worktree is the room root hides worktree labels, even for an agent whose folder the room
+can't read (every agy agent). A container with only `main` below its root can still show labels
+(`src/tui/worktree-label.ts:43-46`). Step 3 of the TUI check covers the labels.
 
 Done when Kevin says that both behave, or drops the Claude half. A fault becomes a fix on a branch of its own.

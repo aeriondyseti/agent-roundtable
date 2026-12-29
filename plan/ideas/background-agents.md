@@ -61,7 +61,7 @@ project was itself a background session driven by messages
 (`git show v0.9.0:findings-codex-messaging.md`); a guaranteed but less elegant fallback is `codex exec resume
 <thread> "<message>"`, serialized, one per message, for background-only agents.
 
-Checks still to run if pursued:
+Original questions, which the two attached reports answer for the versions tested:
 1. Codex: does a daemon-hosted thread consume `codex queue` items on its own, and how do you move a thread onto the
    daemon (or background it)?
 2. Claude: what happens to a permission prompt in a `--bg` session?
