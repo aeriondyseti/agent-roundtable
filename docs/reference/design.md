@@ -127,6 +127,9 @@ Key design choices:
    - Within one pairing session the service remembers each binding's confirmed coverage. An inbox page, including
      one returned with a refusal, confirms only the content it returns. The service also remembers audited skips
      and the snapshot used for a successful ordinary guarded send. A skip stays distinct from review. Receiving an envelope alone adds nothing to this record.
+     A delivery's own token is a new token whose parent is that record, so it covers the delivery and the confirmed
+     coverage, and a reply with it is refused only over a message that is new or was never reviewed. Using it on a
+     send that goes through is what adds the delivery to the record.
      Presenting an older token never removes coverage or changes what that token proves. For a partial message,
      only the longest returned prefix counts. The guard still requires all parts.
    - An end is refused (`agents_not_settled`) while an agent is seen working, waiting for an approval or compacting. The

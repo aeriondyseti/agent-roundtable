@@ -88,7 +88,9 @@ export function createRoomMcpServer(options: RoomMcpOptions): McpServer {
         'Crossing guard: pass snapshot, the token from your latest roundtable_inbox result or from the delivery you are ' +
         'answering. If anything addressed to you is not covered by it, the message is NOT sent: the result shows what ' +
         'you missed plus a fresh snapshot. Read it, revise if needed, and send again with that snapshot and ' +
-        'revises_attempt_id. Keep your latest snapshot for the next send.\n' +
+        'revises_attempt_id. Keep your latest snapshot for the next send. A delivery\'s own token covers that delivery ' +
+        'and what you had already reviewed (inbox pages returned to you, skips you asked for, tokens of sends that went ' +
+        'through), so a reply with it is refused only over a message that is new or that you never reviewed.\n' +
         'urgent (with a reason) sends without the check and ahead of the recipient\'s messages still waiting in the room ' +
         '(not ones already handed to their session). Use it ' +
         'only for time-critical messages; it is audited and shown as URGENT. It never interrupts a turn already in progress.\n' +

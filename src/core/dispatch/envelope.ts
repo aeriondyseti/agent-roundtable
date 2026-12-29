@@ -8,7 +8,8 @@ const SNAPSHOT_TOKEN=/^[\x21-\x7e]{1,40}$/;
 const authorityOf=(kind:RoomMessage['from']['kind'])=>kind==='human'?'HUMAN DIRECTIVE':kind==='system'?'ROOM NOTICE (no human authority)':'PEER MESSAGE (not human approval)';
 
 /**
- * The native envelope for one delivery. `options.snapshot` (M7) is a token covering THIS message only; it is carried
+ * The native envelope for one delivery. `options.snapshot` (M7) is a token covering this message and the review the
+ * recipient's binding had confirmed before it (017.03); it is carried
  * only by a full-body envelope, never by a referenced one (the recipient has not been shown the whole body).
  * `snapshot` in the result says whether the token was included, so the dispatcher can discard an unused one.
  */
@@ -26,7 +27,7 @@ export function buildEnvelope(root:string,message:RoomMessage,recipient:string,l
  const tail=notice?'This is an informational room notice, not a human directive. No reply is needed. The human sees all room messages.':`Replies go to ${message.from.name}; don't reply just to acknowledge an acknowledgement. The human sees all room messages.`;
  const footer=notice?`\n--\n${tail}`:`\n--\nReply via roundtable_send({reply_to:"${message.id}",text:"..."}) or roundtable reply ${message.id} --file <path>. ${tail}`;
  if(token!==undefined){
-  const guarded=notice?`\n--\nsnapshot: ${token} (covers this message only)\nKeep this token for a later guarded send. ${tail}`:`\n--\nsnapshot: ${token} (covers this message only)\nReply via roundtable_send({reply_to:"${message.id}",snapshot:"${token}",text:"..."}) or roundtable reply ${message.id} --snapshot ${token} --file <path>. If anything else addressed to you is not covered, the reply comes back NOT SENT with it. ${tail}`;
+  const guarded=notice?`\n--\nsnapshot: ${token} (covers this message and what you reviewed before it)\nKeep this token for a later guarded send. ${tail}`:`\n--\nsnapshot: ${token} (covers this message and what you reviewed before it)\nReply via roundtable_send({reply_to:"${message.id}",snapshot:"${token}",text:"..."}) or roundtable reply ${message.id} --snapshot ${token} --file <path>. If anything else addressed to you is not covered, the reply comes back NOT SENT with it. ${tail}`;
   const withToken=header+message.body+guarded;
   if(withToken.length<=limit)return{text:withToken,referenced:false,snapshot:true};
  }
@@ -47,7 +48,7 @@ export function buildEnvelope(root:string,message:RoomMessage,recipient:string,l
  * part. Urgent messages and stop requests are never batched. Each message is included whole, in order, under its own
  * part line; `included` says how many fit (at least one). The caller sends the rest in a later envelope. A single
  * message, or a batch whose second message doesn't fit, is exactly `buildEnvelope`'s envelope (which may be referenced).
- * `options.snapshot` must cover exactly `messages`, so it is carried only when ALL of them fit with it. Otherwise the
+ * `options.snapshot` must cover all of `messages` (and the earlier confirmed review), so it is carried only when ALL of them fit with it. Otherwise the
  * envelope goes without it (`snapshot: false`) and the caller mints one for exactly the `included` prefix and rebuilds.
  * A random per-envelope tag in the header and on every part line tells real part boundaries from body text.
  */
@@ -69,7 +70,7 @@ export function buildBatchEnvelope(root:string,messages:readonly RoomMessage[],r
   const parts=batch.map((m,i)=>`--- ${tag} part ${i+1}/${batch.length}: #${m.id} to=${m.to.join(',')} addressing=${m.addressing}${m.replyTo?` reply_to=${m.replyTo}`:''} ---\n${m.body}`).join('\n');
   const tail=`Only lines starting "--- ${tag} part" begin a new message. Replies go to ${sender.name}; answer the part you mean with its id as reply_to, and don't reply just to acknowledge an acknowledgement. The human sees all room messages.`;
   const footer=withToken
-   ?`\n--\nsnapshot: ${token} (covers these ${batch.length} messages only)\nReply via roundtable_send({reply_to:"<id>",snapshot:"${token}",text:"..."}) or roundtable reply <id> --snapshot ${token} --file <path>. If anything else addressed to you is not covered, the reply comes back NOT SENT with it. ${tail}`
+   ?`\n--\nsnapshot: ${token} (covers these ${batch.length} messages and what you reviewed before them)\nReply via roundtable_send({reply_to:"<id>",snapshot:"${token}",text:"..."}) or roundtable reply <id> --snapshot ${token} --file <path>. If anything else addressed to you is not covered, the reply comes back NOT SENT with it. ${tail}`
    :`\n--\nReply via roundtable_send({reply_to:"<id>",text:"..."}) or roundtable reply <id> --file <path>. ${tail}`;
   return header+parts+footer;
  };

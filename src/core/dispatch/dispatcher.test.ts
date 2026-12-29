@@ -306,3 +306,19 @@ test('an envelope token omitted for space is discarded from persistent storage',
  await room.dispatcher.idle();assert.ok(issued);assert.equal(room.ledger.crossing(issued,'codex:'+a,'snapshot'),null);
  assert.equal(room.ledger.delivery(first.message.id,'astra').state,'submitted');
 });
+
+test('017.03: the token in a delivered envelope lets the reply through once earlier content was reviewed', async t => {
+  const { room, adapter } = await setup(t);
+  const caller = { kind: 'agent' as const, native: { harness: 'codex' as const, sessionId: a, source: 'codex-env' as const }, declaredName: null };
+  const tokenIn = (envelope: string) => /\nsnapshot: (\S+) \(covers this message and what you reviewed before it\)\n/.exec(envelope)?.[1];
+  const old = await send(room, 'old');
+  await room.dispatcher.idle();
+  const first = tokenIn(adapter.sent[0]!.envelope)!;
+  assert.equal((await call(room, 'guarded_send', { caller, snapshot: first, to: ['human'], body: 'reply to old', replyTo: old.message.id })).status, 'sent');
+  const next = await send(room, 'new');
+  await room.dispatcher.idle();
+  const second = tokenIn(adapter.sent[1]!.envelope)!;
+  assert.notEqual(second, first);
+  const reply = await call(room, 'guarded_send', { caller, snapshot: second, to: ['human'], body: 'reply to new', replyTo: next.message.id });
+  assert.equal(reply.status, 'sent', 'the second delivery carried the review that the first reply confirmed');
+});
